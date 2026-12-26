@@ -1,0 +1,130 @@
+# Python API Reference (`sensbayes`)
+
+All top-level symbols are importable directly from `sensbayes` without importing any MCMC libraries (`pymc`, `pytensor`, `nutpie`, `numpyro`, `jax`, or `arviz`).
+
+## Inference & Study Design
+
+### `discrim_bayes`
+
+::: sensbayes.discrim_bayes
+
+### `hierarchical_discrim`
+
+::: sensbayes.hierarchical_discrim
+
+### `assurance`
+
+::: sensbayes.assurance
+
+### `prior_from_history`
+
+::: sensbayes.prior_from_history
+
+### `prior_ess`
+
+::: sensbayes.prior_ess
+
+### `evaluate_conflict`
+
+::: sensbayes.evaluate_conflict
+
+See the [historical prior guide](../guide/historical-priors.md) for the
+bounded model, the analysis mixture, and the conflict and prior-size estimands.
+
+## Ranking
+
+### `ranking_bayes`
+
+::: sensbayes.ranking_bayes
+
+### `ranking_mle`
+
+::: sensbayes.ranking_mle
+
+### `FrequentistRankingResult`
+
+::: sensbayes.FrequentistRankingResult
+
+### `hierarchical_ranking_bayes`
+
+::: sensbayes.hierarchical_ranking_bayes
+
+### `ranking_log_z`
+
+::: sensbayes.ranking_log_z
+
+### `ranking_probs`
+
+::: sensbayes.ranking_probs
+
+### `BayesRankingResult`
+
+::: sensbayes.BayesRankingResult
+
+`ennis2013_table3()` and `mckeon_gifts()` return rankings, counts, product labels, display order, and source metadata. See the [Bayesian ranking guide](../guide/ranking.md) for incomplete blocks, the soft PMF schema, and posterior summaries.
+
+## Priors
+
+### `Prior`
+
+::: sensbayes.Prior
+
+### Mixtures
+
+Use `Prior.mixture(components, weights)` for Tier 1 fits and assurance.
+Nested mixtures are flattened and positive weights are normalized.
+Tier 1 fits expose `log_marginal_likelihood` and, for mixture axes,
+`prior_component_weights` and `posterior_component_weights`.
+In 2D, the τ and joint fields use the `tau_` and `joint_` prefixes.
+
+### Convenience Prior Factories
+
+::: sensbayes.HalfNormal
+
+::: sensbayes.Normal
+
+::: sensbayes.TruncatedNormal
+
+::: sensbayes.Uniform
+
+## Result Containers
+
+### `BayesDiscrimResult`
+
+::: sensbayes.BayesDiscrimResult
+
+### `AssuranceResult`
+
+::: sensbayes.AssuranceResult
+
+### Historical results
+
+::: sensbayes.HistoricalPriorResult
+
+::: sensbayes.PriorConflictResult
+
+::: sensbayes.PriorESSResult
+
+## Psychometric Surrogates & Utilities
+
+### `psi`
+
+::: sensbayes.surrogates.psi
+
+### `log1m_psi`
+
+::: sensbayes.surrogates.log1m_psi
+
+### `p_guess`
+
+::: sensbayes.surrogates.p_guess
+
+### `normalize_protocol`
+
+::: sensbayes.surrogates.normalize_protocol
+
+## Visualization
+
+### `plot_posterior`
+
+::: sensbayes.plots.plot_posterior

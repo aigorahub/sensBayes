@@ -1,0 +1,49 @@
+cff-version: 1.2.0
+title: "sensBayes: Bayesian Thurstonian Models for Sensory Discrimination and Ranking in Python and R"
+version: "0.2.0"
+date-released: 2026-12-26
+repository-code: "https://github.com/aigorahub/sensBayes"
+url: "https://aigorahub.github.io/sensBayes/"
+license: GPL-2.0-or-later
+type: software
+authors:
+  - family-names: Ennis
+    given-names: John M.
+    email: john.m.ennis@aigora.com
+  - family-names: Ennis
+    given-names: Daniel M.
+keywords:
+  - sensory science
+  - sensory discrimination
+  - ranking
+  - thurstonian models
+  - bayesian statistics
+  - historical borrowing
+  - psychometrics
+  - d-prime
+message: >-
+  If you use sensBayes in your research,
+  please cite it using this metadata.
+references:
+  - type: software
+    title: "sensR: Thurstonian Models for Sensory Discrimination"
+    authors:
+      - family-names: Christensen
+        given-names: Rune Haubo Bojesen
+      - family-names: Brockhoff
+        given-names: Per Bruun
+    repository-code: "https://github.com/aigorahub/sensR"
+  - type: article
+    title: "A Thurstonian Ranking Model with Rank-Induced Dependencies"
+    authors:
+      - family-names: Ennis
+        given-names: Daniel M.
+      - family-names: Ennis
+        given-names: John M.
+    journal: "Journal of Classification"
+    volume: 30
+    issue: 1
+    start: 124
+    end: 147
+    year: 2013
+    doi: "10.1007/s00357-013-9125-8"

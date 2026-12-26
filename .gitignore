@@ -1,0 +1,40 @@
+# Byte-compiled / optimized / DLL files
+__pycache__/
+*.py[cod]
+*.so
+
+# Virtual environments
+venv/
+.env
+.venv/
+.venv*/
+python/.venv/
+python/.venv*/
+
+# Distribution / packaging
+build/
+dist/
+*.egg-info/
+
+# Misc
+.DS_Store
+
+# Build outputs
+site/
+
+# Test/cache
+.pytest_cache/
+.coverage
+coverage.xml
+htmlcov/
+
+# R build/check artifacts and compiled Stan binaries
+r/*.Rcheck/
+r/*.tar.gz
+r/src/*.o
+r/src/*.so
+r/inst/stan/*.hpp
+r/inst/stan/hierarchical_discrim
+r/inst/stan/hierarchical_ranking
+r/tests/testthat/stan/*.hpp
+r/tests/testthat/stan/unreplicated_discrim

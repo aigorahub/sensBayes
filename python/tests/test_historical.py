@@ -1,0 +1,525 @@
+import json
+import math
+import subprocess
+import sys
+import warnings
+from dataclasses import replace
+
+import numpy as np
+import pytest
+from scipy import stats
+
+from sensbayes import (
+    Prior,
+    assurance,
+    discrim_bayes,
+    hierarchical_discrim,
+    prior_ess,
+    prior_from_history,
+)
+from sensbayes.historical import (
+    _BASE_MU,
+    _BASE_SIG,
+    PriorESSResult,
+    _conditional_evidence,
+    _conflict_quadrature,
+    _em_fit,
+    _fit_hyperposterior,
+    _map_summary,
+    _study_edges,
+)
+from sensbayes.results import _hdi_from_grid
+
+CONSISTENT = [
+    (11, 29),
+    (10, 26),
+    (20, 27),
+    (16, 30),
+    (18, 26),
+    (17, 34),
+    (14, 26),
+    (18, 35),
+    (17, 32),
+    (7, 25),
+    (5, 26),
+    (21, 35),
+    (12, 30),
+    (15, 34),
+    (20, 31),
+    (15, 29),
+    (10, 26),
+    (17, 29),
+    (10, 26),
+    (9, 25),
+    (15, 33),
+    (15, 29),
+    (13, 32),
+    (15, 30),
+    (14, 35),
+]
+CONFLICT = [
+    (21, 27),
+    (22, 27),
+    (25, 29),
+    (21, 27),
+    (22, 31),
+    (26, 35),
+    (23, 31),
+    (21, 29),
+    (24, 27),
+    (25, 29),
+    (16, 25),
+    (21, 29),
+    (29, 33),
+    (19, 26),
+    (27, 32),
+    (20, 27),
+    (22, 29),
+    (25, 28),
+    (20, 31),
+    (24, 30),
+]
+
+
+def test_mixture_flattens_weights_and_masks_gaps():
+    a = Prior.uniform(0, 1)
+    b = Prior.uniform(2, 2.1)
+    inner = Prior.mixture([a, b], [0.3, 0.7])
+    mix = Prior.mixture([inner, a], [0.4, 0.6])
+    assert mix.components == (a, b, a)
+    assert mix.weights == pytest.approx((0.12, 0.28, 0.6), abs=1e-15)
+    assert np.isneginf(mix.logpdf([-0.1, 1.5, 4])).all()
+    assert np.exp(mix.logpdf([0.4, 2.05])) == pytest.approx([0.72, 2.8])
+    assert mix._mass_outside(0.0, 1.0) == pytest.approx(0.28)
+    assert mix._log_mass_inside(0.0, 1.0) == pytest.approx(math.log(0.72))
+    with pytest.raises(ValueError, match="positive"):
+        Prior.mixture([a], [0])
+    with pytest.raises(ValueError, match="16"):
+        Prior.mixture([a] * 17, [1.0] * 17)
+
+
+def test_atomic_identity_and_mixture_linearity_off_grid():
+    left, right = Prior.uniform(0, 1), Prior.uniform(2, 4)
+    a = discrim_bayes(16, 31, method="tetrad", dprime_prior=left)
+    single = discrim_bayes(
+        16, 31, method="tetrad", dprime_prior=Prior.mixture([left], [1])
+    )
+    for attribute in ("mean", "sd", "median", "hdi_95", "log_marginal_likelihood"):
+        assert getattr(a, attribute) == pytest.approx(
+            getattr(single, attribute), abs=1e-12
+        )
+    mix = Prior.mixture([left, right], [0.6, 0.4])
+    fit = discrim_bayes(16, 31, method="tetrad", dprime_prior=mix)
+    b = discrim_bayes(16, 31, method="tetrad", dprime_prior=right)
+    assert fit.posterior_component_weights is not None
+    wa, wb = fit.posterior_component_weights
+    assert fit.mean == pytest.approx(wa * a.mean + wb * b.mean, abs=1e-10)
+    for delta in (0.37231, 1.5, 2.0531, 3.9513):
+        pa = 1 - a._grid_probability_below("d_prime", delta)
+        pb = 1 - b._grid_probability_below("d_prime", delta)
+        assert fit.prob_different(delta) == pytest.approx(wa * pa + wb * pb, abs=1e-10)
+    assert fit.prob_similar(1.2) == fit.prob_similar(1.8)
+    assert fit.d_weights @ fit.d_pdf == pytest.approx(1, abs=1e-13)
+    with pytest.warns(UserWarning, match="outside integration bounds"):
+        clipped = discrim_bayes(
+            16, 31, method="tetrad", dprime_prior=mix, dprime_bounds=(0, 1)
+        )
+    assert clipped.posterior_component_weights == (1.0, 0.0)
+
+
+def test_extreme_anchor_cancellation_preserves_actual_weights():
+    a, b = Prior.normal(-1e20, 1e10), Prior.normal(1e20, 1e10)
+    values = np.array([8.0])
+    mixed = Prior.mixture([a, b], [0.5, 0.5])
+    assigned = mixed._log_kernel_on_interval(values, 0.0, 8.0)[0]
+    z, relative_a = a._density_parts(values, 0.0, 8.0)
+    z2, relative_b = b._density_parts(values, 0.0, 8.0)
+    assert z == z2
+    assert np.exp(relative_b - relative_a)[0] == pytest.approx(math.exp(16), rel=1e-12)
+    assert assigned == pytest.approx(
+        np.logaddexp(relative_a, relative_b)[0] - math.log(2)
+    )
+    for components, weights in [
+        ([b, b], [0.2, 0.8]),
+        ([b, Prior.truncated_normal(1e20, 1e10)], [0.5, 0.5]),
+    ]:
+        with pytest.warns(UserWarning, match="outside integration bounds"):
+            fit = discrim_bayes(5, 10, dprime_prior=Prior.mixture(components, weights))
+        assert fit.posterior_component_weights == pytest.approx(weights, abs=1e-12)
+
+
+@pytest.mark.parametrize(
+    "method,counts",
+    [
+        ("anota", {"hits": 4, "n_a": 6, "false_alarms": 1, "n_not_a": 5}),
+        ("samediff", {"data": [4, 2, 3, 5]}),
+        ("twoac", {"data": [3, 1, 6]}),
+    ],
+)
+def test_2d_mixture_metadata(method, counts):
+    d = Prior.mixture([Prior.uniform(0, 2), Prior.uniform(2, 4)], [0.25, 0.75])
+    tau = Prior.mixture([Prior.uniform(0.1, 1), Prior.uniform(1, 3)], [0.6, 0.4])
+    fit = discrim_bayes(method=method, dprime_prior=d, tau_prior=tau, **counts)
+    weights = fit.joint_posterior_component_weights
+    assert weights is not None
+    assert weights.shape == (2, 2)
+    assert weights.sum() == pytest.approx(1.0, abs=1e-13)
+    assert tuple(weights.sum(axis=1)) == fit.posterior_component_weights
+    assert tuple(weights.sum(axis=0)) == fit.tau_posterior_component_weights
+    assert np.isfinite(fit.log_marginal_likelihood)
+    fit = discrim_bayes(method=method, tau_prior=tau, **counts)
+    assert (
+        fit.posterior_component_weights is None
+        and fit.joint_posterior_component_weights is None
+    )
+    assert sum(fit.tau_posterior_component_weights) == pytest.approx(1)
+
+
+def test_full_evidence_sums_over_counts():
+    prior = Prior.uniform(0, 8)
+    values = [
+        discrim_bayes(k, 5, dprime_prior=prior).log_marginal_likelihood
+        for k in range(6)
+    ]
+    assert sum(map(math.exp, values)) == pytest.approx(1, abs=1e-12)
+    joint = [
+        discrim_bayes(
+            method="anota",
+            hits=j,
+            n_a=2,
+            false_alarms=k,
+            n_not_a=2,
+            dprime_prior=prior,
+            tau_prior=Prior.uniform(0, 3),
+        ).log_marginal_likelihood
+        for j in range(3)
+        for k in range(3)
+    ]
+    assert sum(map(math.exp, joint)) == pytest.approx(1, abs=1e-10)
+
+
+def test_shortest_interval_handles_bimodality_and_plateaus():
+    grid = np.array([0.0, 1.0, 2.0, 2.1, 5.0, 6.0])
+    cdf = np.array([0.0, 0.25, 0.25, 0.75, 0.75, 1.0])
+    pdf = np.array([0.25, 0.25, 5.0, 5.0, 0.25, 0.25])
+    assert _hdi_from_grid(grid, pdf, cdf, 0.5) == pytest.approx((2.0, 2.1), abs=1e-9)
+    x = np.linspace(0, 8, 4097)
+    fixtures = [
+        (
+            0.45,
+            stats.truncnorm(-0.4 / 0.15, (8 - 0.4) / 0.15, loc=0.4, scale=0.15),
+            stats.truncnorm(-3 / 0.35, (8 - 3) / 0.35, loc=3, scale=0.35),
+            (2.408282429645, 3.591717570355),
+        ),
+        (
+            0.3,
+            stats.halfnorm(scale=0.1),
+            stats.truncnorm(-3 / 0.25, (8 - 3) / 0.25, loc=3, scale=0.25),
+            (2.7331084, 3.2668916),
+        ),
+    ]
+    for w, a, b, oracle in fixtures:
+        cdf = w * a.cdf(x) + (1 - w) * b.cdf(x)
+        pdf = w * a.pdf(x) + (1 - w) * b.pdf(x)
+        lo, hi = _hdi_from_grid(x, pdf, cdf, 0.5)
+        mass = w * (a.cdf(hi) - a.cdf(lo)) + (1 - w) * (b.cdf(hi) - b.cdf(lo))
+        assert mass == pytest.approx(0.5, abs=1e-8)
+        assert (lo, hi) == pytest.approx(oracle, abs=5e-5)
+
+
+def test_mixture_assurance_and_tier2_rejection():
+    a, b = Prior.uniform(0.5, 0.50000000001), Prior.uniform(1, 2)
+    mix = Prior.mixture([a, b], [0.4, 0.6])
+    result = assurance(
+        method="tetrad", design_prior=mix, analysis_prior=mix, sample_size=30, delta=0.8
+    )
+    assert 0 < result.assurance < 1
+    with pytest.raises(ValueError, match="Tier 1"):
+        hierarchical_discrim([5, 5], [8, 8], mu_prior=mix)
+
+
+@pytest.fixture(scope="module")
+def consistent():
+    with pytest.warns(UserWarning, match="l1_error"):
+        return prior_from_history(CONSISTENT, "tetrad")
+
+
+def test_history_map_fixtures(consistent):
+    assert consistent.max_mass_error < 1e-6
+    assert consistent.map_summary["mean"] == pytest.approx(0.8809677043632074, abs=1e-8)
+    assert consistent.l1_error < 0.016
+    assert consistent.prior.weights[-1] == pytest.approx(0.2)
+    with warnings.catch_warnings():
+        warnings.filterwarnings("ignore", message="Historical mixture l1_error.*")
+        conflict = prior_from_history(CONFLICT, "tetrad", robust_weight=0)
+        mixed = prior_from_history(
+            [(8, 20, "triangle"), (10, 20, "tetrad"), (15, 20, "2-AFC")]
+        )
+    assert conflict.prior is conflict.map_prior
+    assert conflict.evaluate_conflict(16, 31).level == "strong"
+    cons_diag = consistent.evaluate_conflict(16, 31)
+    assert cons_diag.level == "none"
+    assert 1.0 - cons_diag.posterior_robust_weight == pytest.approx(0.8742, abs=5e-4)
+    with warnings.catch_warnings():
+        warnings.filterwarnings("ignore", message="Historical mixture l1_error.*")
+        conflict_robust = prior_from_history(CONFLICT, "tetrad", robust_weight=0.2)
+    conf_diag = conflict_robust.evaluate_conflict(16, 31)
+    assert conf_diag.level == "strong"
+    assert 1.0 - conf_diag.posterior_robust_weight == pytest.approx(0.2133, abs=5e-4)
+    assert consistent.evaluate_conflict(27, 31).level == "strong"
+    assert len({row[2] for row in mixed.studies}) == 3
+    with pytest.raises(ValueError, match="must agree"):
+        prior_from_history([(7, 10, "hexad")], "tetrad")
+    with pytest.warns(UserWarning) as captured:
+        one = prior_from_history([(9, 20)], "hexad", l1_tol=0.2)
+    assert len(captured) == 1 and "fewer than three" in str(captured[0].message)
+    assert one.max_mass_error < 1e-6
+
+
+def test_adaptive_boundary_and_analytic_quadrature():
+    rows = ((0, 2147483647, "twoafc"),)
+    edges, _ = _study_edges(rows)
+    assert edges[1] == pytest.approx(8.253633e-10, rel=1e-5)
+
+
+@pytest.mark.parametrize(
+    "rows",
+    (
+        tuple((k, n, "tetrad") for k, n in CONSISTENT),
+        tuple((k, n, "tetrad") for k, n in CONFLICT),
+        ((80, 100, "twoafc"),) * 500,
+        ((800, 1000, "twoafc"),),
+        ((800, 1000, "twoafc"),) * 2,
+    ),
+    ids=["consistent", "conflict", "pooled-moderate", "one-study", "two-studies"],
+)
+def test_historical_panel_doubling_converges(rows):
+    summaries = []
+    for order, d_order in ((10, 32), (20, 64)):
+        fit = _fit_hyperposterior(
+            rows, _BASE_MU, _BASE_SIG, order=order, d_order=d_order
+        )
+        assert fit.error < 1e-6
+        if order == 10:
+            assert len(fit.mu) <= 16000
+        summary = _map_summary(*fit[:3], d_order=d_order)
+        summaries.append([summary["mean"], summary["sd"], summary["median"]])
+    assert summaries[0] == pytest.approx(summaries[1], abs=1e-4)
+
+
+def test_constrained_em_does_not_decrease_objective():
+    for data, probs in [
+        ([0.001, 0.01, 2.0], [0.8, 0.15, 0.05]),
+        ([0.009, 0.01, 0.011], [0.2, 0.6, 0.2]),
+    ]:
+        prior, history = _em_fit(
+            np.array(data),
+            np.array(probs),
+            np.array([-0.6, 0.1]),
+            np.array([0.01, 0.1]),
+        )
+        assert all(
+            c.scale >= 0.02 and -c.loc / c.scale <= 20.0 + 1e-12
+            for c in prior.components
+        )
+        assert np.min(np.diff(history)) >= -1e-12
+
+
+def test_sequential_ess_and_conditional_conflict(consistent):
+    assert prior_ess(Prior.half_normal()) == 0.0
+    assert prior_ess(Prior.uniform()) == 0.0
+    p = Prior.mixture(
+        [Prior.truncated_normal(d, 0.001) for d in (1.0, 2.75)], [0.7, 0.3]
+    )
+    r = Prior.mixture(
+        [Prior.truncated_normal(d, 0.001) for d in (0.25, 4.0)], [0.15, 0.85]
+    )
+    value = prior_ess(p, "twoafc", r, 4, return_details=True)
+    assert isinstance(value, PriorESSResult)
+    assert value.ess == pytest.approx(2.495522, abs=2e-5) and not value.capped
+    narrow = prior_ess(Prior.uniform(0.500001, 0.500002), n_max=4, return_details=True)
+    assert narrow.capped and narrow.ess == 4.0
+    a, b = Prior.uniform(0, 8), Prior.uniform(0, 1e20)
+    prior = Prior.mixture([a, b], [0.8, 0.2])
+    custom = replace(consistent, map_prior=a, robust_component=b, prior=prior)
+    diagnostic = custom.evaluate_conflict(16, 31)
+    assert diagnostic.bf_conflict == pytest.approx(1.0, abs=1e-12)
+    with pytest.warns(UserWarning, match="outside integration bounds"):
+        fit = discrim_bayes(16, 31, method="tetrad", dprime_prior=prior)
+    assert diagnostic.posterior_robust_weight == pytest.approx(
+        fit.posterior_component_weights[-1], rel=1e-10, abs=0
+    )
+    assert json.loads(fit.to_json())["posterior_component_weights"][-1] > 0
+
+
+def test_historical_lazy_imports():
+    cmd = (
+        "import sys; import sensbayes; "
+        "assert not set(sys.modules) & "
+        "{'streamlit','pymc','pytensor','nutpie','numpyro','jax','arviz'}"
+    )
+    subprocess.run([sys.executable, "-c", cmd], check=True)
+
+
+def test_mixture_endpoints_are_independent_of_other_evaluation_points():
+    prior = Prior.mixture([Prior.uniform(0, 1), Prior.uniform(2, 3)], [0.5, 0.5])
+    assert prior.logpdf([1, 2]) == pytest.approx([math.log(0.5)] * 2)
+    assert prior.logpdf([1, 2]) == pytest.approx(
+        [float(prior.logpdf(1)), float(prior.logpdf(2))]
+    )
+
+
+def test_mixture_narrow_components_are_resolved_or_explicitly_rejected():
+    narrow = Prior.half_normal(1e-9)
+    wide = Prior.uniform(0, 8)
+    prior = Prior.mixture([narrow, wide], [0.5, 0.5])
+    fit = discrim_bayes(1, 1, method="twoafc", dprime_prior=prior)
+    wide_evidence = math.exp(
+        discrim_bayes(1, 1, method="twoafc", dprime_prior=wide).log_marginal_likelihood
+    )
+    assert fit.posterior_component_weights == pytest.approx(
+        [0.5 / (0.5 + wide_evidence), wide_evidence / (0.5 + wide_evidence)],
+        abs=1e-8,
+    )
+    tiny = Prior.mixture(
+        [Prior.uniform(1000, 1000 + 2e-12), Prior.uniform(1002, 1004)], [0.2, 0.8]
+    )
+    with pytest.raises(ValueError, match="unresolved positive-width component"):
+        discrim_bayes(
+            1, 1, method="twoafc", dprime_prior=tiny, dprime_bounds=(1000, 1008)
+        )
+    empty = Prior.mixture(
+        [Prior.uniform(992, 1000), Prior.uniform(1002, 1004)], [0.2, 0.8]
+    )
+    with pytest.warns(UserWarning, match="outside integration bounds"):
+        fit = discrim_bayes(
+            1, 1, method="twoafc", dprime_prior=empty, dprime_bounds=(1000, 1008)
+        )
+    assert fit.posterior_component_weights == (0.0, 1.0)
+    bad = Prior.mixture([Prior.normal(1e50, 1), wide], [0.5, 0.5])
+    with pytest.raises(ValueError, match="zero probability mass"):
+        discrim_bayes(1, 1, method="twoafc", dprime_prior=bad)
+
+
+def test_zero_weight_collapsed_component_keeps_the_uniform_posterior():
+    lo = 1e10
+    prior = Prior.mixture([Prior.half_normal(), Prior.uniform(lo, lo + 8)], [0.2, 0.8])
+    with pytest.warns(UserWarning, match="outside integration bounds"):
+        fit = discrim_bayes(
+            1, 1, method="twoafc", dprime_prior=prior, dprime_bounds=(lo, lo + 8)
+        )
+    assert fit.posterior_component_weights == (0.0, 1.0)
+    assert fit.mean == lo + 4
+    assert fit.prob_different(lo + 4) == pytest.approx(0.5, abs=1e-6)
+
+
+def test_2d_narrow_dprime_and_tau_components_retain_their_evidence():
+    d = Prior.mixture([Prior.half_normal(1e-11), Prior.uniform(0, 8)], [0.5, 0.5])
+    t_lo, t_hi, center = 1e-6, 5.0, 0.2
+    tau = Prior.mixture(
+        [Prior.truncated_normal(center, 1e-11, t_lo, t_hi), Prior.uniform(t_lo, t_hi)],
+        [0.5, 0.5],
+    )
+    fit = discrim_bayes(
+        method="samediff", data=(1, 0, 0, 0), dprime_prior=d, tau_prior=tau
+    )
+    narrow = math.erf(center / 2)
+
+    def integrated(t):
+        return t * math.erf(t / 2) + 2 / math.sqrt(math.pi) * math.exp(-t**2 / 4)
+
+    wide = (integrated(t_hi) - integrated(t_lo)) / (t_hi - t_lo)
+    assert fit.posterior_component_weights == pytest.approx([0.5, 0.5], abs=1e-9)
+    assert fit.tau_posterior_component_weights == pytest.approx(
+        [narrow / (narrow + wide), wide / (narrow + wide)], abs=2e-6
+    )
+
+
+@pytest.mark.parametrize("k", [0, 1])
+def test_distant_lower_bounds_preserve_component_evidence(k):
+    half = Prior.half_normal()
+    normal = Prior.normal(0, 1.5)
+    trunc = Prior.truncated_normal(0, 1.5)
+    for components, expected in [
+        ((half, half), (0.2, 0.8)),
+        ((normal, normal), (0.2, 0.8)),
+        ((trunc, half), (0.2, 0.8)),
+        ((half, normal), (1 / 3, 2 / 3)),
+    ]:
+        prior = Prior.mixture(components, [0.2, 0.8])
+        with pytest.warns(UserWarning, match="outside integration bounds"):
+            fit = discrim_bayes(
+                k,
+                1,
+                method="twoafc",
+                dprime_prior=prior,
+                dprime_bounds=(1e10, 1e10 + 8),
+            )
+        assert fit.posterior_component_weights == pytest.approx(expected, abs=1e-12)
+        assert 1e10 <= fit.mean <= 1e10 + 8
+
+
+def test_conflict_quadrature_resolves_likelihood_and_prior_peaks(consistent):
+    prior = Prior.truncated_normal(1, 0.02)
+    n, k = 1_000_000, 990_000
+    fit = discrim_bayes(k, n, method="twoafc", dprime_prior=prior)
+    d, log_mass = _conflict_quadrature(fit, prior, k, n, "twoafc")
+    mass = np.exp(log_mass)
+    assert mass.sum() == pytest.approx(1.0, abs=1e-12)
+    assert d @ mass == pytest.approx(1.0, abs=1e-12)
+    custom = replace(consistent, map_prior=prior, robust_component=Prior.half_normal())
+    conflict = custom.evaluate_conflict(k, n, "twoafc")
+    assert conflict.level == "strong"
+    assert conflict.p_predictive < 1e-20
+    assert conflict.log_bf_conflict > 700
+    probs = []
+    for j in range(12):
+        fit = discrim_bayes(j, 11, method="twoafc", dprime_prior=prior)
+        log_evidence, _ = _conditional_evidence(fit, prior, j, 11, "twoafc")
+        probs.append(math.exp(log_evidence))
+    assert sum(probs) == pytest.approx(1.0, abs=1e-12)
+
+
+def test_uniform_hyperprior_equal_tailed_intervals_use_panel_integrals():
+    with pytest.warns(UserWarning, match="fewer than three"):
+        fit = prior_from_history(
+            [(1, 1)],
+            "twoafc",
+            mu_prior=Prior.uniform(6, 8),
+            sigma_prior=Prior.uniform(0.02, 0.03),
+            l1_tol=2.0,
+        )
+    assert fit.hyper_summary["mu"]["ci_95"] == pytest.approx([6.05, 7.95], abs=1e-3)
+    assert fit.hyper_summary["sigma"]["ci_95"] == pytest.approx(
+        [0.02025, 0.02975], abs=2e-6
+    )
+
+
+def test_distinct_sharp_cluster_resolves_without_dense_cartesian_allocation():
+    rows = tuple((k, 1_000_000, "twoafc") for k in range(700_000, 700_500))
+    edges, _ = _study_edges(rows)
+    assert len(edges) < 400
+    fit = _fit_hyperposterior(rows, _BASE_MU, _BASE_SIG)
+    assert fit.error < 1e-6
+    assert fit.w @ fit.density == pytest.approx(1.0, abs=1e-12)
+
+
+def test_hdi_width_agrees_with_independent_quantile_oracle():
+    rng = np.random.default_rng(197)
+    grid = np.linspace(-8, 8, 6001)
+    dense = np.linspace(-8, 8, 100001)
+    for _ in range(6):
+        weights = rng.dirichlet([1, 1, 1])
+        means = rng.uniform(-3, 3, 3)
+        scales = rng.uniform(0.15, 1, 3)
+        laws = [stats.norm(m, s) for m, s in zip(means, scales, strict=True)]
+        pdf = sum(w * law.pdf(grid) for w, law in zip(weights, laws, strict=True))
+        cdf = sum(w * law.cdf(grid) for w, law in zip(weights, laws, strict=True))
+        ref = sum(w * law.cdf(dense) for w, law in zip(weights, laws, strict=True))
+        for prob in (0.5, 0.8, 0.95):
+            starts = np.linspace(0, 1 - prob, 35001)
+            widths = np.interp(starts + prob, ref, dense) - np.interp(
+                starts, ref, dense
+            )
+            lo, hi = _hdi_from_grid(grid, pdf, cdf, prob)
+            assert hi - lo == pytest.approx(min(widths), abs=2e-5)

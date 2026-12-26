@@ -1,0 +1,138 @@
+# sensBayes
+
+**Bayesian Thurstonian Models for Sensory Discrimination and Ranking in Python and R.**
+
+`sensBayes` provides fast, exact, and cross-language Bayesian inference for Thurstonian sensory discrimination, conflict-aware historical borrowing, and ranking studies in both **Python** (`sensbayes`) and **R** (`sensBayes`), backed by a single shared mathematical source of truth (`shared/chebyshev_coeffs.json`, degree-32 Chebyshev surrogates with maximum error $< 3 \times 10^{-13}$ on $d' \in [0, 8]$ and $C^1$-smooth exponential tails for $d' > 8$).
+
+## Bayesian ranking
+
+Fit complete rankings and incomplete-block designs, combine hard observations with weighted ranking PMFs, and estimate subject-level variation. Python and R share an exact log-space normalizer and offer deterministic fits for two or three products under equal dependency. [Bayesian ranking guide](guide/ranking.md)
+
+## Two-Tier Architecture
+
+- **Tier 1 — Exact Deterministic Quadrature (`discrim_bayes`, `assurance`)**
+    - Mode-centered adaptive composite Gauss-Legendre quadrature across all **9 protocols** (six 1D forced-choice + three 2D signal-detection protocols) with **zero MCMC dependencies**.
+    - **Python (`sensbayes`)**: Numba-accelerated (`< 1 ms` warmed), exact continuous HDI and ROPE similarity/difference probabilities, interactive Plotly posterior plots, plus exact discrete Bayesian `assurance()` sample-size planning.
+    - **R (`sensBayes`)**: Vectorized pure base R with **no C++ toolchain required** (`1.7–4.1 ms` warmed on typical unreplicated designs), plus S3 methods (`summary`, `print`, `hdi`, `prob_similar`, `prob_different`, `plot`).
+    - Verified to $< 10^{-4}$ posterior accuracy up to $n = 10{,}000$, including skewed 2D ridges and bounded priors.
+
+- **Tier 2 — Hierarchical Panelist Modeling (`hierarchical_discrim`)**
+    - Identical non-centered softplus hierarchical model with panelist random effects and optional `session_id`, `batch_id`, and `product_pair` random effects across all six 1D protocols.
+    - **Python (`sensbayes`)**: Lazily imported optional backends — **PyMC 6** (`nutpie` Rust NUTS or `numpyro` JAX samplers) and **native NumPyro** (JAX `float64`). Top-level `import sensbayes` never imports MCMC libraries.
+    - **R (`sensBayes`)**: Identical **Stan** model via `cmdstanr` (strictly in `Suggests`, loaded lazily).
+    - **4-Way Cross-Language Parity**: All 24 runs had zero divergences and maximum $\hat{R} < 1.01$. All 5,496 MCSE checks and 5,496 HDI checks passed. See [Benchmarks](guide/benchmarks.md).
+
+## Quick Example
+
+=== "Python"
+
+    ```python
+    from sensbayes import Prior, assurance, discrim_bayes, hierarchical_discrim
+
+    # Tier 1: Exact Bayesian inference (< 1 ms warmed, zero MCMC deps)
+    fit = discrim_bayes(18, 30, method="triangle")
+    print(fit.summary())
+    print("95% HDI:", fit.hdi(0.95))
+    print("P(d' < 1.0):", fit.prob_similar(1.0))
+    print("P(d' > 0.5):", fit.prob_different(0.5))
+
+    # Tier 1 2D: A-not-A (keyword-only counts matching sensR::AnotA)
+    anota_fit = discrim_bayes(
+        method="A-not-A", hits=16, n_a=20, false_alarms=5, n_not_a=20
+    )
+
+    # Bayesian assurance sample-size planning (zero MCMC deps)
+    plan = assurance(
+        method="tetrad",
+        design_prior=Prior.truncated_normal(1.5, 0.4, 0.0, 8.0),
+        target_assurance=0.80,
+        criterion="difference",
+        delta=0.5,
+    )
+    print(f"Required n = {plan.sample_size} (assurance = {plan.assurance:.3f})")
+
+    # Tier 2: Hierarchical panelist model (PyMC nutpie/numpyro or native NumPyro)
+    hfit = hierarchical_discrim(
+        correct=[4, 3, 5, 2, 4, 6],
+        total=[6, 6, 6, 6, 6, 6],
+        method="triangle",
+        panelist_id=["P1", "P2", "P3", "P4", "P5", "P6"],
+        backend="pymc",     # or "numpyro"
+        sampler="nutpie",   # or "numpyro" (under PyMC)
+    )
+    print(hfit.summary())
+    ```
+
+=== "R"
+
+    ```r
+    library(sensBayes)
+
+    # Tier 1: Exact Bayesian inference in pure base R (no C++ toolchain needed)
+    fit <- discrim_bayes(18, 30, method = "triangle")
+    summary(fit)
+    hdi(fit, prob = 0.95)
+    prob_similar(fit, delta = 1.0)
+    prob_different(fit, delta = 0.5)
+
+    # Tier 1 2D: A-not-A matching sensR::AnotA(x1, n1, x2, n2)
+    anota_fit <- discrim_bayes(
+      method = "AnotA", x1 = 16, n1 = 20, x2 = 5, n2 = 20
+    )
+    summary(anota_fit)
+
+    # Tier 2: Identical hierarchical model in Stan (requires optional cmdstanr)
+    hfit <- hierarchical_discrim(
+      correct = c(4, 3, 5, 2, 4, 6),
+      total = rep(6, 6),
+      method = "triangle",
+      panelist_id = paste0("P", 1:6)
+    )
+    summary(hfit)
+    ```
+
+## Supported Protocols
+
+| Protocol | Accepted Names | Dimension | Tier 1 (Exact Quadrature) | Tier 2 (Hierarchical MCMC) |
+| --- | --- | --- | :---: | :---: |
+| 2-AFC | `"2-AFC"`, `"twoafc"`, `"twoAFC"` | 1D closed-form ($p_g = 1/2$) | Python + R | PyMC + NumPyro + Stan |
+| 3-AFC | `"3-AFC"`, `"threeafc"`, `"threeAFC"` | 1D Chebyshev-32 ($p_g = 1/3$) | Python + R | PyMC + NumPyro + Stan |
+| Duo-Trio | `"duo-trio"`, `"duotrio"`, `"duo"` | 1D closed-form ($p_g = 1/2$) | Python + R | PyMC + NumPyro + Stan |
+| Triangle | `"triangle"`, `"tri"` | 1D Chebyshev-32 ($p_g = 1/3$) | Python + R | PyMC + NumPyro + Stan |
+| Tetrad | `"tetrad"` | 1D Chebyshev-32 ($p_g = 1/3$) | Python + R | PyMC + NumPyro + Stan |
+| Hexad | `"hexad"` | 1D Chebyshev-32 ($p_g = 1/10$) | Python + R | PyMC + NumPyro + Stan |
+| A-not-A | `"A-not-A"`, `"anota"`, `"AnotA"` | 2D $(d', \tau \in \mathbb{R})$ | Python + R | — |
+| Same-Different | `"same-different"`, `"samediff"` | 2D $(d' \ge 0, \tau > 0)$ | Python + R | — |
+| 2-AC | `"2-AC"`, `"twoac"`, `"twoAC"` | 2D $(d', \tau > 0)$ | Python + R | — |
+
+## Documentation Map
+
+- [Installation](getting-started/installation.md) — Python & R setup and optional Tier 2 MCMC backends
+- [Quick Start](getting-started/quickstart.md) — Side-by-side Python and R walkthrough
+- [Protocols & Surrogates](guide/protocols.md) — All nine protocols, psychometric functions, and Chebyshev surrogates
+- [Tier 1 Exact Inference & Assurance](guide/tier1.md) — Adaptive quadrature, priors, ROPE decisions, plotting, and assurance planning
+- [Tier 2 Hierarchical Models](guide/hierarchical.md) — Non-centered panelist & crossed random-effects modeling in PyMC, NumPyro, and Stan
+- [Historical Priors](guide/historical-priors.md) — Conflict-aware robust MAP priors, sensory ESS, and mixture priors
+- [Bayesian Ranking](guide/ranking.md) — Thurstonian ranking with rank-induced dependencies, incomplete blocks, soft PMFs, and frequentist MLE comparison
+- [Interactive Dashboards](guide/dashboards.md) — Local Streamlit and R Shiny side-by-side Bayesian vs. frequentist comparison workflows
+- [Modeling Conventions](guide/conventions.md) — `A-not-A` semantics, `2-AC` ordering, and hierarchical `softplus` scale notes
+- [Benchmarks](guide/benchmarks.md) — Verified 4-way cross-language MCMC timing and parity benchmarks
+- [API Reference](api/index.md) — Python (`sensbayes`) and R (`sensBayes`) function reference
+
+## Sibling Frequentist Packages
+
+Looking for frequentist maximum-likelihood estimation, profile-likelihood confidence intervals, power analysis, or Degree-of-Difference (DOD) models?
+
+- **[sensR](https://cran.r-project.org/package=sensR)** — The original R package for frequentist Thurstonian sensory discrimination by Per Bruun Brockhoff and Rune Haubo Bojesen Christensen.
+- **[sensPy](https://github.com/aigorahub/sensPy)** — The companion Python package for frequentist Thurstonian sensory discrimination.
+
+## Disclaimer
+
+!!! note "Beta Release"
+    `sensBayes` is provided "as is", without warranty of any kind. Users are responsible for independently verifying results before relying on them in production, regulatory, or research contexts.
+
+## License & Acknowledgments
+
+Licensed under the **GNU General Public License version 2.0 or later** (`GPL-2.0-or-later`).
+
+Built upon the foundational Thurstonian sensory discrimination framework of [sensR](https://cran.r-project.org/package=sensR) by Per Bruun Brockhoff and Rune Haubo Bojesen Christensen, and Ennis & Jesionka (2011).

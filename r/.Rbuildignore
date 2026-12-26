@@ -1,0 +1,6 @@
+^.*\.Rproj$
+^\.Rproj\.user$
+^inst/stan/hierarchical_discrim$
+^tests/testthat/stan/unreplicated_discrim$
+^\.DS_Store$
+\.exe$

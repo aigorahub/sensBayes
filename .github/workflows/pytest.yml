@@ -1,0 +1,180 @@
+name: Python CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  python-core:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ['3.12', '3.13']
+
+    defaults:
+      run:
+        working-directory: python
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v4
+
+      - name: Set up Python ${{ matrix.python-version }}
+        run: uv python install ${{ matrix.python-version }}
+
+      - name: Create core venv (zero MCMC deps) and install dependencies
+        run: |
+          uv venv .venv --python ${{ matrix.python-version }}
+          uv pip install --python .venv/bin/python -e . pytest pytest-cov hypothesis ruff mypy
+
+      - name: Verify lazy-import isolation (no MCMC packages loaded)
+        run: |
+          .venv/bin/python -c "
+          import sys, sensbayes
+          sensbayes.ranking_log_z([0.0, 1.0], [1.0])
+          sensbayes.ranking_bayes([('a', 'b')], counts=[10])
+          forbidden = ('pymc', 'pytensor', 'nutpie', 'numpyro', 'jax', 'arviz', 'streamlit')
+          loaded = [m for m in forbidden if any(k == m or k.startswith(m + '.') for k in sys.modules)]
+          assert not loaded, f'Eagerly imported: {loaded}'
+          print('Core lazy-import check passed')
+          "
+
+      - name: Lint and typecheck sensbayes
+        run: |
+          .venv/bin/ruff check src/sensbayes tests/test_sensbayes_core.py tests/test_sensbayes_backends.py tests/test_dashboard.py tests/test_ranking.py tests/test_historical.py
+          .venv/bin/mypy src/sensbayes
+
+      - name: Run core sensbayes tests
+        run: |
+          .venv/bin/pytest tests/ \
+            -m "not bayes_pymc and not bayes_numpyro" \
+            -v --tb=short \
+            --cov=sensbayes --cov-report=xml --cov-report=term-missing \
+            --junitxml=core-results.xml
+          .venv/bin/python - <<'PYTHON'
+          from xml.etree import ElementTree
+          cases = ElementTree.parse("core-results.xml").findall(".//testcase")
+          assert any(c.get("classname", "").endswith("test_ranking") for c in cases)
+          non_dashboard = [c for c in cases if not c.get("classname", "").endswith("test_dashboard")]
+          if any(c.find("skipped") is not None for c in non_dashboard):
+              raise SystemExit("The non-dashboard core suite must pass with zero skips.")
+          PYTHON
+
+      - name: Upload coverage reports to Codecov
+        if: matrix.python-version == '3.12'
+        uses: codecov/codecov-action@v5
+        with:
+          files: python/coverage.xml
+          token: ${{ secrets.CODECOV_TOKEN }}
+          fail_ci_if_error: false
+
+  python-dashboard:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        streamlit: ['streamlit>=1.51', 'streamlit==1.51.0']
+
+    defaults:
+      run:
+        working-directory: python
+
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install dashboard dependencies
+        env:
+          DASHBOARD_STREAMLIT: ${{ matrix.streamlit }}
+        run: |
+          uv venv --python 3.12
+          uv pip install --python .venv/bin/python -e ".[dashboard]" "$DASHBOARD_STREAMLIT" pytest ruff mypy
+
+      - name: Lint, typecheck and test the dashboard without skips
+        run: |
+          .venv/bin/ruff check src/sensbayes tests/test_dashboard.py
+          .venv/bin/mypy src/sensbayes
+          .venv/bin/pytest tests/test_dashboard.py -W error --junitxml=dashboard-results.xml
+          .venv/bin/python - <<'PYTHON'
+          from xml.etree import ElementTree
+          results = ElementTree.parse("dashboard-results.xml")
+          if not results.findall(".//testcase") or results.findall(".//skipped"):
+              raise SystemExit("Dashboard tests must run with zero skips.")
+          PYTHON
+
+  python-bayes-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    defaults:
+      run:
+        working-directory: python
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v4
+
+      - name: Set up Python 3.12
+        run: uv python install 3.12
+
+      - name: Create venv with [bayes] extras
+        run: |
+          uv venv .venv --python 3.12
+          uv pip install --python .venv/bin/python -e ".[bayes]" pytest hypothesis mypy
+
+      - name: Typecheck with Bayesian extras installed
+        run: .venv/bin/mypy src/sensbayes
+
+      - name: Run Bayesian backend smoke tests (incl. lazy-import check with extras installed)
+        run: |
+          .venv/bin/pytest tests/test_ranking.py -k test_lazy_ranking_import_with_bayes -W error
+          .venv/bin/pytest tests/test_sensbayes_backends.py tests/test_ranking.py \
+            -m "(bayes_pymc or bayes_numpyro) and not slow" \
+            -v --tb=short --junitxml=bayes-smoke-results.xml
+          .venv/bin/python - <<'PYTHON'
+          from xml.etree import ElementTree
+          results = ElementTree.parse("bayes-smoke-results.xml")
+          cases = results.findall(".//testcase")
+          names = {c.get("name") for c in cases if c.get("classname", "").endswith("test_ranking")}
+          if not {"test_pymc_ranking_likelihood_and_fit", "test_numpyro_mixed_size_hierarchical_ranking"} <= names or results.findall(".//skipped"):
+              raise SystemExit("Both ranking backend smoke tests must pass without skips.")
+          PYTHON
+
+  python-bayes-parity:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: python
+
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v4
+      - name: Create venv with Bayesian extras
+        run: |
+          uv venv .venv --python 3.12
+          uv pip install --python .venv/bin/python -e ".[bayes]" pytest
+      - name: Run slow backend parity tests
+        run: |
+          .venv/bin/pytest tests/test_sensbayes_backends.py tests/test_ranking.py \
+            -m "slow" --tb=short --junitxml=bayes-parity-results.xml
+          .venv/bin/python - <<'PYTHON'
+          from xml.etree import ElementTree
+          results = ElementTree.parse("bayes-parity-results.xml")
+          cases = results.findall(".//testcase")
+          ran = any(c.get("name") == "test_ranking_benchmarks_three_engine_contract" for c in cases)
+          if not ran or results.findall(".//skipped"):
+              raise SystemExit("Ranking benchmark parity must pass without skips.")
+          PYTHON

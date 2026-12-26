@@ -1,0 +1,269 @@
+# Tier 1 exact quadrature vs bundled shared/test_cases.json
+# reference posteriors, warmed timing across all 9 protocols, and lazy cmdstanr.
+
+load_bundled_test_cases <- function() {
+  path <- test_path("fixtures", "test_cases.json")
+  expect_true(file.exists(path))
+  jsonlite::fromJSON(path, simplifyVector = FALSE)
+}
+
+test_that("Tier 1 matches embedded brute-force reference posteriors on all 1D cases (< 1e-4)", {
+  tc <- load_bundled_test_cases()
+  tol <- 1e-4
+
+  for (proto in names(tc$unreplicated_1d)) {
+    for (case in tc$unreplicated_1d[[proto]]) {
+      ref <- case$reference_posterior
+      fit <- discrim_bayes(case$k, case$n, method = proto)
+      ci <- hdi(fit, prob = 0.95)
+      label <- sprintf("%s/%s", proto, case$name)
+
+      expect_lt(abs(fit$mean - ref$mean), tol, label = paste(label, "mean"))
+      expect_lt(abs(fit$median - ref$median), tol, label = paste(label, "median"))
+      expect_lt(abs(fit$sd - ref$sd), tol, label = paste(label, "sd"))
+      expect_lt(abs(unname(ci[1L]) - ref$hdi_95[[1L]]), tol, label = paste(label, "hdi_lo"))
+      expect_lt(abs(unname(ci[2L]) - ref$hdi_95[[2L]]), tol, label = paste(label, "hdi_hi"))
+      expect_lt(abs(prob_similar(fit, 1.0) - ref$prob_similar_1), tol, label = paste(label, "psim"))
+      expect_lt(abs(prob_different(fit, 1.0) - ref$prob_different_1), tol, label = paste(label, "pdiff"))
+    }
+  }
+})
+
+test_that("Tier 1 matches embedded brute-force reference posteriors on all 2D cases (< 1e-4)", {
+  tc <- load_bundled_test_cases()
+  tol <- 1e-4
+
+  for (proto in names(tc$unreplicated_2d)) {
+    for (case in tc$unreplicated_2d[[proto]]) {
+      ref <- case$reference_posterior
+      if (proto == "anota") {
+        fit <- discrim_bayes(
+          method = "AnotA",
+          x1 = case$hits,
+          n1 = case$n_a,
+          x2 = case$false_alarms,
+          n2 = case$n_not_a
+        )
+      } else if (proto == "samediff") {
+        fit <- discrim_bayes(
+          method = "samediff",
+          data = c(case$ss, case$ds, case$sd, case$dd)
+        )
+      } else {
+        fit <- discrim_bayes(
+          method = "twoAC",
+          data = c(case$n_a, case$n_no_pref, case$n_b)
+        )
+      }
+      ci <- hdi(fit, prob = 0.95)
+      label <- sprintf("%s/%s", proto, case$name)
+
+      expect_lt(abs(fit$mean - ref$mean), tol, label = paste(label, "mean"))
+      expect_lt(abs(fit$median - ref$median), tol, label = paste(label, "median"))
+      expect_lt(abs(fit$sd - ref$sd), tol, label = paste(label, "sd"))
+      expect_lt(abs(unname(ci[1L]) - ref$hdi_95[[1L]]), tol, label = paste(label, "hdi_lo"))
+      expect_lt(abs(unname(ci[2L]) - ref$hdi_95[[2L]]), tol, label = paste(label, "hdi_hi"))
+      expect_lt(abs(prob_similar(fit, 1.0) - ref$prob_similar_1), tol, label = paste(label, "psim"))
+      expect_lt(abs(prob_different(fit, 1.0) - ref$prob_different_1), tol, label = paste(label, "pdiff"))
+      expect_true(is.finite(fit$tau_summary$mean))
+      expect_gte(fit$tau_summary$sd, 0)
+    }
+  }
+})
+
+test_that("AnotA follows sensR::AnotA x2 = false_alarms semantics and 2-AC supports signed priors", {
+  strong <- discrim_bayes(method = "AnotA", x1 = 16, n1 = 20, x2 = 3, n2 = 20)
+  weak <- discrim_bayes(method = "AnotA", x1 = 3, n1 = 20, x2 = 16, n2 = 20)
+  expect_gt(strong$mean, 1.3)
+  expect_lt(weak$mean, 0.25)
+
+  # Alias form hits/false_alarms matches x1/x2 identically
+  strong_alias <- discrim_bayes(
+    method = "A-not-A", hits = 16, n_a = 20, false_alarms = 3, n_not_a = 20
+  )
+  expect_lt(abs(strong$mean - strong_alias$mean), 1e-12)
+
+  # Signed prior on 2-AC
+  neg_fit <- discrim_bayes(
+    method = "twoAC",
+    data = c(25, 5, 4),
+    dprime_prior = prior_normal(0, 2)
+  )
+  expect_lt(neg_fit$mean, -0.5)
+})
+
+test_that("Tier 1 2D handles narrow custom priors, small-tau ridges, and large-n accurately", {
+  # Narrow tau prior on A-not-A (must not prune posterior mass before conditional mode polish)
+  r_anota <- discrim_bayes(
+    method = "AnotA",
+    hits = 5, n_a = 10, false_alarms = 12, n_not_a = 100,
+    dprime_prior = prior_truncated_normal(2.0, 0.3, 0.0, 8.0),
+    tau_prior = prior_normal(0.5, 0.05)
+  )
+  expect_lt(abs(r_anota$mean - 1.492431), 1e-4)
+  expect_lt(abs(r_anota$sd - 0.242878), 1e-4)
+
+  # Signed Normal priors on narrow-ridge n=10,000 2-AC (must keep mode/lp_mode synchronized)
+  r_twoac1 <- discrim_bayes(
+    method = "twoAC",
+    data = c(3469, 125, 6406),
+    dprime_prior = prior_normal(0.5, 1.0)
+  )
+  expect_lt(abs(r_twoac1$mean - 0.533034), 1e-4)
+  expect_lt(abs(r_twoac1$sd - 0.018064), 1e-4)
+
+  r_twoac2 <- discrim_bayes(
+    method = "twoAC",
+    data = c(1578, 60, 8362),
+    dprime_prior = prior_normal(0.0, 0.5)
+  )
+  expect_lt(abs(r_twoac2$mean - 1.399533), 1e-4)
+  expect_lt(abs(r_twoac2$sd - 0.021138), 1e-4)
+
+  # Large-n (> 20,000) 2-AC and same-different stay finite and accurate
+  r_big_twoac <- discrim_bayes(method = "twoAC", data = c(11000, 300, 13700))
+  expect_lt(abs(r_big_twoac$mean - 0.192032), 1e-4)
+  expect_lt(abs(r_big_twoac$sd - 0.011180), 1e-4)
+
+  r_big_sd <- discrim_bayes(method = "samediff", data = c(10000, 10000, 6000, 14000))
+  expect_lt(abs(r_big_sd$mean - 1.541305), 1e-4)
+  expect_lt(abs(r_big_sd$sd - 0.020556), 1e-4)
+
+  # Upper-tau ridge-exit cliff cases (zero preference count, positive & signed)
+  r_cliff_signed <- discrim_bayes(
+    method = "twoAC",
+    data = c(2000, 8000, 0),
+    dprime_prior = prior_normal(0, 2)
+  )
+  expect_lt(abs(r_cliff_signed$mean - (-2.557973)), 1e-4)
+  expect_lt(abs(r_cliff_signed$sd - 0.434082), 1e-4)
+
+  r_cliff_3k <- discrim_bayes(method = "twoAC", data = c(0, 2700, 300))
+  expect_lt(abs(r_cliff_3k$mean - 1.958589), 1e-4)
+  expect_lt(abs(r_cliff_3k$sd - 0.405265), 1e-4)
+
+  r_cliff_10k <- discrim_bayes(method = "twoAC", data = c(0, 6500, 3500))
+  expect_lt(abs(r_cliff_10k$mean - 2.791950), 1e-4)
+  expect_lt(abs(r_cliff_10k$sd - 0.408219), 1e-4)
+
+  # Narrow-sigma tail probabilities near d' = 1 must not merge outer panels by domain span
+  r_tail1 <- discrim_bayes(method = "twoAC", data = c(1800, 1000, 7200))
+  expect_lt(abs(prob_similar(r_tail1, 1.0) - 0.000663657), 1e-4)
+
+  r_tail2 <- discrim_bayes(method = "twoAC", data = c(1600, 1000, 7400))
+  expect_lt(prob_similar(r_tail2, 1.0), 1e-5)
+})
+
+test_that("Tier 1 warmed runtime stays fast across all nine protocols", {
+  # GitHub's shared runners can exceed 5 ms even on workflow-only changes.
+  limit_ms <- if (identical(Sys.getenv("CI"), "true")) 10 else 5
+  calls <- list(
+    twoafc = function() discrim_bayes(24, 30, method = "twoAFC"),
+    threeafc = function() discrim_bayes(22, 30, method = "threeAFC"),
+    duotrio = function() discrim_bayes(21, 30, method = "duotrio"),
+    triangle = function() discrim_bayes(18, 30, method = "triangle"),
+    tetrad = function() discrim_bayes(20, 30, method = "tetrad"),
+    hexad = function() discrim_bayes(13, 30, method = "hexad"),
+    anota = function() discrim_bayes(method = "AnotA", x1 = 16, n1 = 20, x2 = 5, n2 = 20),
+    samediff = function() discrim_bayes(method = "samediff", data = c(16, 4, 7, 13)),
+    twoac = function() discrim_bayes(method = "twoAC", data = c(4, 8, 18))
+  )
+  for (nm in names(calls)) {
+    fn <- calls[[nm]]
+    for (w in seq_len(3L)) fn() # warm up R JIT byte-compiler
+    # Measure 5 batches of 10 calls to avoid 1 ms proc.time() tick quantization.
+    batch_ms <- numeric(5L)
+    for (b in seq_along(batch_ms)) {
+      t0 <- proc.time()[["elapsed"]]
+      for (i in seq_len(10L)) fn()
+      batch_ms[b] <- (proc.time()[["elapsed"]] - t0) * 100
+    }
+    med_ms <- stats::median(batch_ms)
+    expect_lt(med_ms, limit_ms, label = sprintf("%s median %.3f ms", nm, med_ms))
+  }
+})
+
+test_that("cmdstanr is strictly in Suggests (never Imports or Depends)", {
+  desc <- utils::packageDescription("sensBayes")
+  expect_false(grepl("cmdstanr", paste(desc$Depends, desc$Imports, collapse = " ")))
+  expect_true(grepl("cmdstanr", desc$Suggests))
+})
+
+
+test_that("integration rejects narrow intervals and zero-mass priors", {
+  counts <- list(method = "anota", hits = 3, n_a = 20, false_alarms = 16, n_not_a = 20)
+  expect_error(
+    do.call(discrim_bayes, c(counts, list(tau_bounds = c(1, 1 + 4e-15)))),
+    "integration width"
+  )
+  expect_error(
+    discrim_bayes(4, 10, dprime_prior = prior_normal(1e150, 1)),
+    "zero probability mass"
+  )
+  expect_error(
+    do.call(discrim_bayes, c(counts, list(tau_prior = prior_normal(1e200, 1)))),
+    "zero probability mass"
+  )
+})
+
+test_that("signed A-not-A records its domain and only custom truncation warns", {
+  counts <- list(method = "anota", hits = 3, n_a = 20, false_alarms = 16, n_not_a = 20)
+  expect_no_warning(flat <- discrim_bayes(4, 10))
+  expect_no_warning(default <- do.call(discrim_bayes, counts))
+  expect_no_warning({
+    signed <- do.call(discrim_bayes, c(counts, list(dprime_prior = prior_normal(0, 2))))
+  })
+  expect_equal(flat$integration_bounds, list(d_prime = c(0, 8)))
+  expect_equal(default$integration_bounds, list(d_prime = c(0, 8), tau = c(-5, 5)))
+  expect_equal(signed$integration_bounds, list(d_prime = c(-8, 8), tau = c(-5, 5)))
+  expect_lt(abs(signed$mean - (-1.80971)), 1e-4)
+  expect_lt(abs(signed$sd - 0.45325), 1e-4)
+  expect_warning(discrim_bayes(4, 10, dprime_prior = prior_uniform(0, 10)), "20.00% mass")
+  expect_warning(
+    do.call(discrim_bayes, c(counts, list(tau_bounds = c(-1, 1)))),
+    "tau prior.*outside"
+  )
+})
+
+test_that("priors require finite scalar location and scale and valid bounds", {
+  expect_error(prior_normal(loc = NaN), "loc")
+  expect_error(prior_half_normal(Inf), "scale")
+  expect_error(prior_truncated_normal(loc = c(0, 1)), "loc")
+  expect_error(prior_truncated_normal(scale = Inf), "scale")
+  expect_error(prior_truncated_normal(lower = c(0, -1)), "bounds")
+  expect_error(prior_uniform(NA_real_, 2), "finite")
+  expect_equal(prior_truncated_normal(0, 1.5, 0, Inf)$upper, Inf)
+  expect_equal(prior_truncated_normal(0, 1.5, -Inf, 0)$lower, -Inf)
+})
+
+test_that("extreme truncated-normal location retains the posterior tilt", {
+  prior <- prior_truncated_normal(1e20, 1e10, 0, 1)
+  fit <- discrim_bayes(10, 10, method = "twoafc", dprime_prior = prior)
+  kernel <- function(x) exp(x - 1) * stats::pnorm(x / sqrt(2))^10
+  expected <- stats::integrate(function(x) x * kernel(x), 0, 1)$value /
+    stats::integrate(kernel, 0, 1)$value
+  expect_gt(fit$mean, 0.58)
+  expect_equal(fit$mean, expected, tolerance = 1e-9)
+
+  narrow <- sensBayes:::.normal_interval_log_kernel(0, 0.0014, 0, 1)
+  reference <- stats::integrate(function(x) exp(-x^2 / 2), 0, 0.0014)$value
+  expect_equal(exp(narrow), reference, tolerance = 1e-13)
+
+  flat <- prior_truncated_normal(1e16, 1e16, 0, 1)
+  expect_equal(sensBayes:::.prior_mass_outside(c(0, 0.9999), flat), 1e-4,
+               tolerance = 1e-10)
+  expect_no_warning(discrim_bayes(10, 10, dprime_prior = flat,
+                                  dprime_bounds = c(0, 0.9999)))
+})
+
+test_that("far normal and truncated normal priors match on effective bounds", {
+  expect_warning(
+    fit <- discrim_bayes(10, 10, method = "twoafc",
+                         dprime_prior = prior_normal(1e20, 1e10), dprime_bounds = c(0, 1)),
+    "mass outside integration bounds"
+  )
+  truncated <- discrim_bayes(10, 10, method = "twoafc",
+                              dprime_prior = prior_truncated_normal(1e20, 1e10, 0, 1))
+  expect_equal(fit$mean, 0.797157296, tolerance = 1e-9)
+  expect_identical(fit$mean, truncated$mean)
+})

@@ -1,0 +1,345 @@
+test_that("mixtures normalize, flatten, and preserve disconnected support", {
+  left <- prior_uniform(0, 1)
+  right <- prior_uniform(2, 2.1)
+  inner <- prior_mixture(list(left, right), c(0.3, 0.7))
+  mix <- prior_mixture(list(inner, left), c(0.4, 0.6))
+  expect_equal(mix$weights, c(0.12, 0.28, 0.6), tolerance = 1e-15)
+  expect_equal(.log_prior_vec(c(-0.1, 1.5, 4), mix), rep(-Inf, 3))
+  expect_equal(exp(.log_prior_vec(c(0.4, 2.05), mix)), c(0.72, 2.8))
+  expect_equal(.prior_mass_outside(c(0, 1), mix), 0.28)
+  expect_equal(.prior_log_mass_inside(mix, 0, 1), log(0.72))
+  expect_error(prior_mixture(list(left), 0), "positive")
+  expect_error(prior_mixture(rep(list(left), 17), rep(1, 17)), "16")
+})
+
+test_that("atomic identity and Bayes linearity hold away from quadrature nodes", {
+  left <- prior_uniform(0, 1)
+  right <- prior_uniform(2, 4)
+  fit <- function(p) discrim_bayes(16, 31, method = "tetrad", dprime_prior = p)
+  a <- fit(left)
+  b <- fit(right)
+  single <- fit(prior_mixture(list(left), 1))
+  fields <- c("mean", "sd", "median", "hdi_95", "log_marginal_likelihood")
+  expect_equal(a[fields], single[fields], tolerance = 1e-12)
+  m <- fit(prior_mixture(list(left, right), c(0.6, 0.4)))
+  w <- m$posterior_component_weights
+  expect_equal(m$mean, sum(w * c(a$mean, b$mean)), tolerance = 1e-10)
+  for (delta in c(0.37231, 1.5, 2.0531, 3.9513)) {
+    expected <- sum(w * c(1 - .grid_probability_below(a, delta),
+                          1 - .grid_probability_below(b, delta)))
+    expect_equal(prob_different(m, delta), expected, tolerance = 1e-10)
+  }
+  expect_equal(prob_similar(m, 1.2), prob_similar(m, 1.8))
+  expect_equal(sum(m$d_weights * m$d_pdf), 1, tolerance = 1e-13)
+  expect_warning(clipped <- discrim_bayes(16, 31, method = "tetrad",
+                 dprime_prior = m$priors$d_prime, dprime_bounds = c(0, 1)), "outside integration bounds")
+  expect_equal(clipped$posterior_component_weights, c(1, 0))
+})
+
+test_that("extreme anchors cancel before weighting across normal families", {
+  a <- prior_normal(-1e20, 1e10)
+  b <- prior_normal(1e20, 1e10)
+  aa <- .prior_density_parts(8, a, c(0, 8))
+  bb <- .prior_density_parts(8, b, c(0, 8))
+  expect_equal(aa$z, bb$z)
+  expect_equal(bb$log_density - aa$log_density, 16, tolerance = 1e-12)
+  for (p in list(prior_mixture(list(b, b), c(0.2, 0.8)),
+                 prior_mixture(list(b, prior_truncated_normal(1e20, 1e10)), c(0.5, 0.5)))) {
+    expect_warning(fit <- discrim_bayes(5, 10, dprime_prior = p), "outside integration bounds")
+    expect_equal(fit$posterior_component_weights, p$weights, tolerance = 1e-12)
+  }
+})
+
+test_that("two-dimensional mixtures publish each marginal and joint weights", {
+  d <- prior_mixture(list(prior_uniform(0, 2), prior_uniform(2, 4)), c(0.25, 0.75))
+  tau <- prior_mixture(list(prior_uniform(0.1, 1), prior_uniform(1, 3)), c(0.6, 0.4))
+  counts <- list(anota = c(4, 2, 1, 4), samediff = c(4, 2, 3, 5), twoac = c(3, 1, 6))
+  fit_2d <- function(method) {
+    if (method == "anota") {
+      return(discrim_bayes(method = method, hits = 4, n_a = 6, false_alarms = 1, n_not_a = 5,
+                           dprime_prior = d, tau_prior = tau))
+    }
+    discrim_bayes(data = counts[[method]], method = method, dprime_prior = d, tau_prior = tau)
+  }
+  for (method in names(counts)) {
+    fit <- fit_2d(method)
+    w <- fit$joint_posterior_component_weights
+    expect_equal(dim(w), c(2L, 2L))
+    expect_equal(sum(w), 1, tolerance = 1e-13)
+    expect_equal(rowSums(w), fit$posterior_component_weights)
+    expect_equal(colSums(w), fit$tau_posterior_component_weights)
+    expect_true(is.finite(fit$log_marginal_likelihood))
+  }
+  tau_only <- discrim_bayes(data = counts$twoac, method = "twoac", tau_prior = tau)
+  expect_null(tau_only$posterior_component_weights)
+  expect_null(tau_only$joint_posterior_component_weights)
+  expect_equal(sum(tau_only$tau_posterior_component_weights), 1)
+  expect_error(hierarchical_discrim(c(5, 5), c(8, 8), mu_prior = d), "Tier 1")
+})
+
+test_that("full-count marginal likelihoods sum to one", {
+  p <- prior_uniform(0, 8)
+  mass <- vapply(0:5, function(k) exp(discrim_bayes(k, 5, dprime_prior = p)$log_marginal_likelihood), numeric(1))
+  expect_equal(sum(mass), 1, tolerance = 1e-12)
+  joint <- outer(0:2, 0:2, Vectorize(function(j, k) {
+    exp(discrim_bayes(hits = j, n_a = 2, false_alarms = k, n_not_a = 2, method = "anota",
+        dprime_prior = p, tau_prior = prior_uniform(0, 3))$log_marginal_likelihood)
+  }))
+  expect_equal(sum(joint), 1, tolerance = 1e-10)
+})
+
+test_that("shortest contiguous intervals handle plateaus and secondary modes", {
+  expect_equal(.hdi_from_grid(c(0, 1, 2, 2.1, 5, 6), c(0.25, 0.25, 5, 5, 0.25, 0.25),
+                              c(0, 0.25, 0.25, 0.75, 0.75, 1), 0.5), c(2, 2.1), tolerance = 1e-9)
+  x <- seq(0, 8, length.out = 4097)
+  for (fixture in list(list(w = 0.45, m = 0.4, s = 0.15, sd = 0.35, oracle = c(2.40828243, 3.59171757)),
+                       list(w = 0.3, m = 0, s = 0.1, sd = 0.25, oracle = c(2.7331084, 3.2668916)))) {
+    mass <- function(m, s) stats::pnorm(8, m, s) - stats::pnorm(0, m, s)
+    cdf <- function(x) {
+      fixture$w * (stats::pnorm(x, fixture$m, fixture$s) - stats::pnorm(0, fixture$m, fixture$s)) /
+        mass(fixture$m, fixture$s) + (1 - fixture$w) *
+        (stats::pnorm(x, 3, fixture$sd) - stats::pnorm(0, 3, fixture$sd)) / mass(3, fixture$sd)
+    }
+    pdf <- fixture$w * stats::dnorm(x, fixture$m, fixture$s) / mass(fixture$m, fixture$s) +
+      (1 - fixture$w) * stats::dnorm(x, 3, fixture$sd) / mass(3, fixture$sd)
+    hdi <- .hdi_from_grid(x, pdf, cdf(x), 0.5)
+    expect_equal(diff(cdf(hdi)), 0.5, tolerance = 1e-8)
+    expect_equal(hdi, fixture$oracle, tolerance = 5e-5)
+  }
+})
+
+test_that("historical MAP, conflict, and prior size agree with Python", {
+  studies <- data.frame(
+    correct = c(11, 10, 20, 16, 18, 17, 14, 18, 17, 7, 5, 21, 12, 15, 20, 15, 10, 17, 10, 9, 15, 15, 13, 15, 14),
+    total = c(29, 26, 27, 30, 26, 34, 26, 35, 32, 25, 26, 35, 30, 34, 31, 29, 26, 29, 26, 25, 33, 29, 32, 30, 35)
+  )
+  expect_warning(h <- prior_from_history(studies, "tetrad"), "l1_error")
+  expect_s3_class(h, "sensbayes_historical_prior")
+  expect_true(h$max_mass_error < 1e-6)
+  expect_equal(sum(h$d_weights * h$map_pdf_exact), 1, tolerance = 1e-12)
+  expect_equal(h$map_summary$mean, 0.8809677043632074, tolerance = 1e-6)
+  expect_equal(h$map_summary$sd, 0.411504183968589, tolerance = 1e-6)
+  expect_lt(abs(h$l1_error - 0.01508682531798752), 1e-8)
+  expect_equal(prior_ess(h$prior), structure(5.640661552205339, capped = FALSE), tolerance = 1e-4)
+  conflict <- prior_conflict(h, 16, 31)
+  expect_identical(conflict$level, "none")
+  expect_equal(conflict$bf_conflict, 0.5754728902437553, tolerance = 1e-6)
+  expect_equal(conflict$p_predictive, 0.7905070162308915, tolerance = 1e-8)
+  expected <- utils::tail(discrim_bayes(16, 31, method = "tetrad",
+                          dprime_prior = h$prior)$posterior_component_weights, 1)
+  expect_equal(conflict$posterior_robust_weight, expected, tolerance = 1e-10)
+  expect_identical(prior_conflict(h, 27, 31)$level, "strong")
+  expect_error(prior_from_history(transform(studies, protocol = "hexad"), "tetrad"), "must agree")
+  mixed <- prior_from_history(data.frame(correct = c(8, 10, 15), total = 20,
+      protocol = c("hexad", "tetrad", "2-AFC")), robust_weight = 0, l1_tol = 0.5)
+  expect_identical(mixed$prior, mixed$map_prior)
+  expect_equal(mixed$studies$protocol, c("hexad", "tetrad", "twoafc"))
+  expect_error(prior_conflict(mixed, 16, 31), "explicitly")
+  expect_equal(prior_conflict(mixed, 16, 31, "hexad")$posterior_robust_weight, 0)
+})
+
+test_that("window conditioning and sequential first crossing remain stable", {
+  history <- structure(list(
+    studies = data.frame(protocol = "tetrad"), map_prior = prior_uniform(0, 1e20),
+    robust_component = prior_uniform(0, 8), robust_weight = 0.2
+  ), class = "sensbayes_historical_prior")
+  conflict <- prior_conflict(history, 16, 31)
+  expect_equal(conflict$bf_conflict, 1, tolerance = 1e-12)
+  expect_equal(conflict$posterior_robust_weight, 1, tolerance = 1e-12)
+  expect_equal(.prior_log_mass_inside(history$map_prior, 0, 8), log(8 / 1e20))
+  expect_equal(prior_ess(prior_uniform(0.500001, 0.500002), n_max = 4),
+               structure(4, capped = TRUE))
+  mix <- function(means, w) prior_mixture(lapply(means, prior_truncated_normal, scale = 0.001), w)
+  expect_equal(prior_ess(mix(c(1, 2.75), c(0.7, 0.3)), "twoafc",
+                         mix(c(0.25, 4), c(0.15, 0.85)), 4),
+               structure(2.495522, capped = FALSE), tolerance = 1e-5)
+})
+
+test_that("bounded moments, constrained EM, and extreme counts are resolved", {
+  for (fixture in list(list(x = c(0.001, 0.002, 0.03, 0.12), p = c(0.70, 0.15, 0.10, 0.05)),
+                       list(x = c(0.009, 0.01, 0.011), p = c(0.2, 0.6, 0.2)))) {
+    fit <- .history_em_fit(fixture$x, fixture$p, c(-5, 0), c(0.003, 0.1))
+    expect_true(all(diff(fit$progress) >= -1e-13))
+    for (component in fit$prior$components) {
+      expect_true(component$scale >= 0.02)
+      expect_true(-component$loc / component$scale <= 20 + 1e-12)
+    }
+  }
+  extreme <- data.frame(correct = c(2147483647, 2147483647, 2147483647),
+                        total = 2147483647, protocol = "twoafc")
+  fit <- .history_hyperposterior(extreme, prior_truncated_normal(0, 2, -4, 8),
+                                prior_truncated_normal(0, 1, 0.02, 4))
+  expect_true(fit$error < 1e-6)
+  expect_equal(sum(fit$w * fit$density), 1, tolerance = 1e-12)
+})
+
+historical_convergence_samples <- function() {
+  list(
+    consistent = data.frame(
+      correct = c(11, 10, 20, 16, 18, 17, 14, 18, 17, 7, 5, 21, 12, 15, 20, 15, 10, 17, 10, 9, 15, 15, 13, 15, 14),
+      total = c(29, 26, 27, 30, 26, 34, 26, 35, 32, 25, 26, 35, 30, 34, 31, 29, 26, 29, 26, 25, 33, 29, 32, 30, 35),
+      protocol = "tetrad"),
+    conflict = data.frame(
+      correct = c(21, 22, 25, 21, 22, 26, 23, 21, 24, 25, 16, 21, 29, 19, 27, 20, 22, 25, 20, 24),
+      total = c(27, 27, 29, 27, 31, 35, 31, 29, 27, 29, 25, 29, 33, 26, 32, 27, 29, 28, 31, 30),
+      protocol = "tetrad"),
+    pooled = data.frame(correct = rep(80, 500), total = 100, protocol = "twoafc"),
+    one_study = data.frame(correct = 800, total = 1000, protocol = "twoafc"),
+    two_studies = data.frame(correct = rep(800, 2), total = 1000, protocol = "twoafc")
+  )
+}
+
+test_that("historical panels converge for broad, concentrated, and sparse histories", {
+  mu <- prior_truncated_normal(0, 2, -4, 8)
+  sigma <- prior_truncated_normal(0, 1, .02, 4)
+  for (rows in historical_convergence_samples()) {
+    standard <- .history_hyperposterior(rows, mu, sigma, 10L, 32L)
+    doubled <- .history_hyperposterior(rows, mu, sigma, 20L, 64L)
+    expect_lte(length(standard$mu), 16000L)
+    expect_lt(max(standard$error, doubled$error), 1e-6)
+    a <- .history_map_summary(standard)
+    b <- .history_map_summary(doubled)
+    expect_lt(max(abs(unlist(a[1:3]) - unlist(b[1:3]))), 1e-4)
+  }
+})
+
+test_that("concentrated distinct studies and INT32 boundary resolve", {
+  mu <- prior_truncated_normal(0, 2, -4, 8)
+  sigma <- prior_truncated_normal(0, 1, .02, 4)
+  sharp <- data.frame(correct = 700000:700499, total = 1e6, protocol = "twoafc")
+  expect_lt(length(.history_study_edges(sharp)$edges), 400)
+  fit <- .history_hyperposterior(sharp, mu, sigma)
+  expect_lt(fit$error, 1e-6)
+  expect_equal(sum(fit$w * fit$density), 1, tolerance = 1e-12)
+  boundary <- data.frame(correct = 0, total = 2147483647, protocol = "twoafc")
+  # The log likelihood has derivative -n / sqrt(pi) at d-prime zero.
+  first_drop <- .history_study_edges(boundary)$edges[2L]
+  expect_lt(abs(first_drop - sqrt(pi) / boundary$total), 1e-15)
+  fit <- .history_hyperposterior(boundary, mu, sigma)
+  expect_lt(fit$error, 1e-6)
+  expect_equal(sum(fit$w * fit$density), 1, tolerance = 1e-12)
+})
+
+test_that("normalized K=1 compression agrees with Python", {
+  rows <- historical_convergence_samples()$conflict
+  fit <- prior_from_history(rows, max_components = 1L, l1_tol = 1)
+  expect_identical(fit$map_prior$family, "truncated_normal")
+  expect_equal(fit$l1_error, 0.24733262892680874, tolerance = 1e-6)
+})
+
+test_that("mixture endpoints are independent and narrow components retain their mass", {
+  mix <- prior_mixture(list(prior_uniform(0, 1), prior_uniform(2, 3)), c(.5, .5))
+  expect_equal(.log_prior_vec(c(1, 2), mix), rep(log(.5), 2L))
+  expect_equal(.log_prior_vec(c(1, 2), mix),
+               vapply(c(1, 2), .log_prior_vec, numeric(1L), prior = mix))
+  wide <- prior_uniform(0, 8)
+  mix <- prior_mixture(list(prior_half_normal(1e-9), wide), c(.5, .5))
+  fit <- discrim_bayes(1, 1, "twoafc", dprime_prior = mix)
+  marginal_wide <- exp(discrim_bayes(1, 1, "twoafc", dprime_prior = wide)$log_marginal_likelihood)
+  expect_equal(fit$posterior_component_weights, c(.5, marginal_wide) / (.5 + marginal_wide),
+               tolerance = 1e-8)
+  tiny <- prior_mixture(list(prior_uniform(1000, 1000 + 2e-12), prior_uniform(1002, 1004)), c(.2, .8))
+  expect_error(discrim_bayes(1, 1, "twoafc", dprime_prior = tiny, dprime_bounds = c(1000, 1008)),
+               "unresolved positive-width component")
+  empty <- prior_mixture(list(prior_uniform(992, 1000), prior_uniform(1002, 1004)), c(.2, .8))
+  expect_warning(fit <- discrim_bayes(1, 1, "twoafc", dprime_prior = empty,
+    dprime_bounds = c(1000, 1008)), "outside integration bounds")
+  expect_equal(fit$posterior_component_weights, c(0, 1))
+  bad <- prior_mixture(list(prior_normal(1e50, 1), wide), c(.5, .5))
+  expect_error(discrim_bayes(1, 1, "twoafc", dprime_prior = bad), "zero probability mass")
+})
+
+test_that("zero-weight collapsed components leave the uniform posterior intact", {
+  lo <- 1e10
+  prior <- prior_mixture(list(prior_half_normal(), prior_uniform(lo, lo + 8)), c(.2, .8))
+  expect_warning(fit <- discrim_bayes(1, 1, "twoafc", dprime_prior = prior,
+    dprime_bounds = c(lo, lo + 8)), "outside integration bounds")
+  expect_equal(fit$posterior_component_weights, c(0, 1))
+  expect_identical(fit$mean, lo + 4)
+  expect_equal(prob_different(fit, lo + 4), .5, tolerance = 1e-6)
+})
+
+test_that("2D quadrature retains narrow d-prime and tau component evidence", {
+  d <- prior_mixture(list(prior_half_normal(1e-11), prior_uniform(0, 8)), c(.5, .5))
+  lo <- 1e-6
+  hi <- 5
+  center <- .2
+  tau <- prior_mixture(list(prior_truncated_normal(center, 1e-11, lo, hi),
+                            prior_uniform(lo, hi)), c(.5, .5))
+  fit <- discrim_bayes(method = "samediff", data = c(1, 0, 0, 0), dprime_prior = d, tau_prior = tau)
+  likelihood <- function(t) 2 * stats::pnorm(t / sqrt(2)) - 1
+  oracle <- c(likelihood(center), stats::integrate(likelihood, lo, hi)$value / (hi - lo))
+  expect_equal(fit$posterior_component_weights, c(.5, .5), tolerance = 1e-9)
+  expect_equal(fit$tau_posterior_component_weights, oracle / sum(oracle), tolerance = 2e-6)
+})
+
+test_that("large positive lower bounds preserve all four component ratios", {
+  half <- prior_half_normal()
+  normal <- prior_normal(0, 1.5)
+  trunc <- prior_truncated_normal(0, 1.5)
+  cases <- list(list(half, half), list(normal, normal), list(trunc, half), list(half, normal))
+  for (k in 0:1) {
+    for (i in seq_along(cases)) {
+      prior <- prior_mixture(cases[[i]], c(.2, .8))
+      expect_warning(fit <- discrim_bayes(k, 1, "twoafc", dprime_prior = prior,
+        dprime_bounds = c(1e10, 1e10 + 8)), "outside integration bounds")
+      expect_equal(fit$posterior_component_weights,
+                   if (i == 4L) c(1 / 3, 2 / 3) else c(.2, .8), tolerance = 1e-12)
+      expect_gte(fit$mean, 1e10)
+      expect_lte(fit$mean, 1e10 + 8)
+    }
+  }
+})
+
+test_that("conditional conflict resolves both the high-count likelihood and prior", {
+  prior <- prior_truncated_normal(1, .02)
+  k <- 990000
+  n <- 1000000
+  fit <- discrim_bayes(k, n, "twoafc", dprime_prior = prior)
+  grid <- .history_conflict_quadrature(fit, prior, k, n, "twoafc")
+  expect_equal(sum(exp(grid$log_w)), 1, tolerance = 1e-12)
+  expect_equal(sum(grid$d * exp(grid$log_w)), 1, tolerance = 1e-12)
+  custom <- list(map_prior = prior, robust_component = prior_half_normal(), robust_weight = .2)
+  conflict <- prior_conflict(custom, k, n, "twoafc")
+  expect_identical(conflict$level, "strong")
+  expect_lt(conflict$p_predictive, 1e-20)
+  expect_gt(conflict$log_bf_conflict, 700)
+  probabilities <- vapply(0:11, function(j) {
+    f <- discrim_bayes(j, 11, "twoafc", dprime_prior = prior)
+    exp(.history_conditional_evidence(f, prior, j, 11, "twoafc")$log_z)
+  }, numeric(1))
+  expect_equal(sum(probabilities), 1, tolerance = 1e-12)
+})
+
+test_that("hyperposterior intervals use the marginal panel CDF", {
+  expect_warning(fit <- prior_from_history(data.frame(correct = 1, total = 1), "twoafc",
+    mu_prior = prior_uniform(6, 8), sigma_prior = prior_uniform(.02, .03),
+    l1_tol = 2), "fewer than three")
+  expect_lt(max(abs(fit$hyper_summary$mu$ci_95 - c(6.05, 7.95))), 1e-3)
+  expect_lt(max(abs(fit$hyper_summary$sigma$ci_95 - c(.02025, .02975))), 2e-6)
+})
+
+test_that("HDI widths agree with independent dense quantiles on random mixtures", {
+  set.seed(197)
+  x <- seq(-8, 8, length.out = 6001L)
+  dense <- seq(-8, 8, length.out = 100001L)
+  for (i in seq_len(6L)) {
+    w <- stats::rexp(3)
+    w <- w / sum(w)
+    means <- stats::runif(3, -3, 3)
+    scales <- stats::runif(3, .15, 1)
+    mixture <- function(x, normal) {
+      as.vector(vapply(seq_along(w), function(j) normal(x, means[j], scales[j]),
+                       numeric(length(x))) %*% w)
+    }
+    pdf <- mixture(x, stats::dnorm)
+    cdf <- mixture(x, stats::pnorm)
+    ref <- mixture(dense, stats::pnorm)
+    for (prob in c(.5, .8, .95)) {
+      starts <- seq(0, 1 - prob, length.out = 35001L)
+      inv <- function(p) stats::approx(ref, dense, p, rule = 2L, ties = "ordered")$y
+      oracle <- min(inv(starts + prob) - inv(starts))
+      expect_lt(abs(diff(.hdi_from_grid(x, pdf, cdf, prob)) - oracle), 2e-5)
+    }
+  }
+})

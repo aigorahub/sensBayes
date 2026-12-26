@@ -1,0 +1,40 @@
+Package: sensBayes
+Title: Bayesian Thurstonian Models for Sensory Discrimination and Ranking
+Version: 0.2.0
+Authors@R: person(
+    "John", "Ennis",
+    email = "john.m.ennis@aigora.com",
+    role = c("aut", "cre")
+  )
+Description: Exact mode-centered adaptive Gauss-Legendre quadrature (Tier 1,
+    pure R with no C++ toolchain required), conflict-aware robust MAP
+    historical borrowing, Bayesian assurance sample-size planning, exact
+    dynamic-programming Thurstonian ranking with rank-induced dependencies
+    and frequentist MLE comparison, interactive 'Shiny' comparison dashboards,
+    and non-centered hierarchical models in 'Stan' via 'cmdstanr' (Tier 2) for
+    sensory discrimination (2-AFC, 3-AFC, duo-trio, triangle, tetrad, hexad,
+    A-not-A, same-different, 2-AC) and ranking studies.
+License: GPL (>= 2)
+URL: https://github.com/aigorahub/sensBayes,
+    https://aigorahub.github.io/sensBayes/
+BugReports: https://github.com/aigorahub/sensBayes/issues
+Encoding: UTF-8
+Depends:
+    R (>= 4.1.0)
+Additional_repositories: https://stan-dev.r-universe.dev
+Roxygen: list(markdown = TRUE)
+Imports:
+    stats,
+    graphics,
+    grDevices,
+    jsonlite,
+    posterior
+Suggests:
+    bslib,
+    cmdstanr,
+    sensR,
+    ggplot2,
+    shiny,
+    testthat (>= 3.0.0)
+Config/testthat/edition: 3
+Config/roxygen2/version: 8.1.2

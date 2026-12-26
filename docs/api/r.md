@@ -1,0 +1,206 @@
+# R API Reference (`sensBayes`)
+
+Complete reference for every exported function and `sensbayes_fit` S3 method in the standalone R package `sensBayes` (`r/`).
+
+## Local dashboard
+
+### `run_app()`
+
+Launch the [local Shiny dashboard](../guide/dashboards.md#launch-in-r). Install
+`shiny` and `bslib` before calling this function.
+
+```r
+run_app(port = getOption("shiny.port"), host = "127.0.0.1",
+        launch.browser = interactive(), ...)
+```
+
+Supply `port` to use a specific port, or leave it `NULL` to let Shiny choose.
+The launcher uses the loopback host by default. Set `launch.browser = FALSE`
+to open the URL yourself. Extra arguments pass to `shiny::runApp()`.
+
+## Inference
+
+### `discrim_bayes()`
+
+Exact deterministic Bayesian inference (Tier 1) via vectorized pure base-R mode-centered adaptive composite Gauss-Legendre quadrature (no MCMC or C++ toolchain required).
+
+```r
+discrim_bayes(
+  correct = NULL,
+  total = NULL,
+  method = "triangle",
+  x1 = NULL,
+  n1 = NULL,
+  x2 = NULL,
+  n2 = NULL,
+  hits = NULL,
+  n_a = NULL,
+  false_alarms = NULL,
+  n_not_a = NULL,
+  data = NULL,
+  dprime_prior = NULL,
+  tau_prior = NULL,
+  dprime_bounds = NULL,
+  tau_bounds = NULL,
+  hdi_prob = 0.95
+)
+```
+
+| Argument | Description |
+| --- | --- |
+| `correct`, `total` | Non-negative integer counts for 1D protocols (`0 <= correct <= total`, `total > 0`). |
+| `method` | Protocol name or alias (default `"triangle"`). Supports `"twoAFC"`, `"threeAFC"`, `"duotrio"`, `"triangle"`, `"tetrad"`, `"hexad"`, `"AnotA"`, `"samediff"`, and `"twoAC"` (plus aliases). |
+| `x1`, `n1`, `x2`, `n2` | Counts for `method = "AnotA"` following `sensR::AnotA`: `x1` = `"A"` responses on A-samples out of `n1`, `x2` = `"A"` responses on Not-A samples out of `n2`. |
+| `hits`, `n_a`, `false_alarms`, `n_not_a` | Explicit aliases for `x1`, `n1`, `x2`, `n2` in `A-not-A`. |
+| `data` | Integer count vector for `samediff` (`c(ss, ds, sd, dd)`) or `twoAC` (`c(n_a, n_no_pref, n_b)`). |
+| `dprime_prior` | `sensbayes_prior` for $d'$ (default `prior_half_normal(1.5)`). |
+| `tau_prior` | `sensbayes_prior` for $\tau$ in 2D protocols (default `prior_normal(0, 2)` for `A-not-A`; `prior_half_normal(2)` for `samediff` and `twoAC`). |
+| `dprime_bounds`, `tau_bounds` | Optional length-2 numeric integration bounds intersected with prior support. |
+| `hdi_prob` | Default credible mass in `(0, 1)` used by `summary()`, `hdi()`, and `plot()` (default `0.95`). `fit$hdi_95` always stores the 95% HDI. |
+
+**Returns:** An S3 object of class `"sensbayes_fit"` containing `protocol`, `engine = "grid"`, `is_hierarchical = FALSE`, `mean`, `median`, `sd`, `hdi_95`, `d_grid`, `d_weights`, `d_pdf`, `d_cdf`, `tau_summary` (for 2D fits), `data`, and `priors`.
+
+---
+
+### `hierarchical_discrim()`
+
+Fits the non-centered softplus hierarchical Thurstonian discrimination model in **Stan** via lazily loaded `cmdstanr` (Tier 2). Supports all six 1D protocols.
+
+```r
+hierarchical_discrim(
+  correct,
+  total,
+  method = "triangle",
+  panelist_id = NULL,
+  session_id = NULL,
+  batch_id = NULL,
+  product_pair = NULL,
+  mu_prior = NULL,
+  sigma_prior = NULL,
+  re_prior = NULL,
+  chains = 4L,
+  iter_warmup = 1000L,
+  iter_sampling = 2000L,
+  parallel_chains = chains,
+  adapt_delta = 0.95,
+  seed = NULL,
+  refresh = 0L
+)
+```
+
+| Argument | Description |
+| --- | --- |
+| `correct`, `total` | Equal-length integer vectors of correct and trial counts (`0 <= correct <= total`, `total > 0`). |
+| `method` | 1D discrimination protocol (default `"triangle"`). |
+| `panelist_id` | Optional panelist identifier vector (defaults to `seq_along(correct) - 1L`). Must have at least 2 distinct levels when supplied. |
+| `session_id`, `batch_id`, `product_pair` | Optional vectors for additional crossed/nested random effects (each requires $\ge 2$ distinct levels). |
+| `mu_prior` | Prior for latent `mu_dprime`. The default is `prior_normal(0, 1.5)`. Use `prior_half_normal(1.5)` to require a nonnegative latent mean. |
+| `sigma_prior` | `prior_half_normal()` prior for panelist SD `sigma_dprime` (default `prior_half_normal(0.5)`). |
+| `re_prior` | `prior_half_normal()` prior for optional random-effect SDs (default `prior_half_normal(0.5)`). |
+| `chains`, `iter_warmup`, `iter_sampling`, `parallel_chains`, `adapt_delta`, `seed`, `refresh` | NUTS sampling controls forwarded to `cmdstanr`. |
+
+**Returns:** An S3 object of class `"sensbayes_fit"` with `engine = "stan"`, `is_hierarchical = TRUE`, `draws` (`posterior::draws_df`), `cmdstan_fit`, and `diagnostics` (`summary_table`, `num_divergent`, `max_rhat`, `max_rhat_all`, `min_ess_bulk`, `min_ess_tail`, `compile_sec`, `sample_sec`).
+
+---
+
+## Prior Constructors
+
+All constructors return an object of class `"sensbayes_prior"`.
+
+```r
+prior_half_normal(scale = 1.5)
+prior_normal(loc = 0, scale = 2.0)
+prior_truncated_normal(loc = 0, scale = 1.5, lower = 0, upper = Inf)
+prior_uniform(lower = 0, upper = 8)
+prior_mixture(components, weights)
+```
+
+---
+
+Mixtures normalize positive weights and flatten nested components. They can
+be supplied for d′ or τ in Tier 1. Tier 1 fits report `log_marginal_likelihood`,
+including count coefficients. For a mixture d′ prior, the weights before
+and after updating are `prior_component_weights` and
+`posterior_component_weights`. For a τ mixture the fields use the `tau_`
+prefix. When both axes mix, the `joint_` weights are matrices with d′ rows
+and τ columns.
+
+## Historical priors
+
+```r
+prior_from_history(studies, method = NULL, mu_prior = NULL,
+                   sigma_prior = NULL, robust_weight = 0.2,
+                   robust_prior = NULL, max_components = 3L, l1_tol = 0.01)
+prior_ess(prior, method = "tetrad", reference_prior = NULL, n_max = 500L)
+prior_conflict(history, correct, total, method = NULL)
+```
+
+`prior_from_history()` accepts a data frame with `correct`, `total`, and
+an optional `protocol` column. Its `sensbayes_historical_prior` result
+includes the analysis `prior`, unadjusted `map_prior`, `robust_component`,
+`l1_error`, and predictive and hyperparameter summaries. Use `print()`
+or `summary()` to inspect it.
+
+`prior_ess()` returns the trial-equivalent size on [0, 8] with zero when the prior variance is at least
+the reference variance. The logical `"capped"` attribute is true only when
+no crossing occurs through `n_max`. `prior_conflict()`
+returns the conditional Bayes factor and predictive tail, the raw-evidence
+update to the safeguard weight, and the conflict level. Set `method`
+explicitly for a mixed-protocol history. See the [historical prior
+guide](../guide/historical-priors.md) for examples and interpretation.
+
+## S3 Methods for `sensbayes_fit`
+
+### `summary(object, prob = NULL, include_panelists = FALSE, ...)`
+
+Returns a `data.frame` summarizing posterior `mean`, `sd`, `median`, `hdi_low`, and `hdi_high` (plus `rhat`, `ess_bulk`, `ess_tail`, `mcse_mean`, and `mcse_sd` for Tier 2 hierarchical fits). Set `include_panelists = TRUE` on a Tier 2 fit to include individual `dprime_panelist[label]` rows with panelist identifiers.
+
+### `print(x, ...)`
+
+Prints a compact header (including `divergences` and `max_rhat` for Tier 2 fits) followed by the rounded `summary()` table, and invisibly returns `x`.
+
+### `hdi(object, prob = NULL, param = NULL, ...)`
+
+Returns a named length-2 numeric vector `c(lower = ..., upper = ...)` giving the shortest `prob` Highest Density Interval. Defaults to `param = "d_prime"` for Tier 1 and `param = "dprime_pop"` for Tier 2 (selectable via `param = "mu_dprime"`, `"sigma_dprime"`, etc.).
+
+### `prob_similar(object, delta, param = NULL, ...)`
+
+Computes the posterior similarity probability $P(\text{param} < \delta \mid y)$. Uses cubic Hermite CDF evaluation on Tier 1 fits and empirical draw proportions on Tier 2 fits. It warns when the threshold is at or below the selected parameter's lower support bound. With a signed prior, the one-sided probability includes all negative values below the threshold.
+
+### `prob_different(object, delta = 0, param = NULL, ...)`
+
+Computes the posterior difference probability $P(\text{param} > \delta \mid y)$. Both probability methods warn at or below the target's lower support bound. For `dprime_pop` under a nonnegative `mu_prior`, the bound is $\log(2)$.
+
+### `plot(x, rope = NULL, hdi_prob = NULL, param = NULL, title = NULL, ...)`
+
+Plots the posterior density with shaded HDI interval, dashed mean line, and optional dotted ROPE threshold line. Returns a `ggplot` object when `ggplot2` is installed, or draws via base R graphics and invisibly returns `x` otherwise.
+
+---
+
+## Psychometric Surrogates & Utilities
+
+```r
+normalize_protocol(protocol)
+p_guess(protocol)
+psi(d_prime, protocol)
+log1m_psi(d_prime, protocol)
+```
+
+- **`normalize_protocol(protocol)`**: Maps any supported 1D or 2D protocol name or alias to its canonical lowercase key (`"twoafc"`, `"threeafc"`, `"duotrio"`, `"triangle"`, `"tetrad"`, `"hexad"`, `"anota"`, `"samediff"`, `"twoac"`).
+- **`p_guess(protocol)`**: Returns the chance guessing probability for a 1D protocol ($1/2$, $1/3$, or $1/10$).
+- **`psi(d_prime, protocol)`**: Evaluates $\Psi(d')$ via closed forms (`twoafc`, `duotrio`) or shared degree-32 Chebyshev surrogates with $C^1$ tail extrapolation above $d' = 8$ (`triangle`, `threeafc`, `tetrad`, `hexad`).
+- **`log1m_psi(d_prime, protocol)`**: Evaluates $\log(1 - \Psi(d'))$ stably in log-space without underflowing to `-Inf` at large $d'$.
+
+
+## Bayesian ranking
+
+| Function | Return value |
+| --- | --- |
+| `ranking_bayes()` | Aggregate `sensbayes_ranking_fit` with product locations, pairwise contrasts, rank probabilities and block predictions |
+| `ranking_mle()` | Aggregate `sensbayes_ranking_mle` with product and contrast estimates, Wald intervals, and fit status |
+| `hierarchical_ranking_bayes()` | Fit with population and subject summaries, contrast SD `tau_mu`, and convergence diagnostics |
+| `ranking_log_z(mu, delta)` | Exact log normalizer for a block of 2–12 products |
+| `ranking_probs(mu, r, products, order, permutation)` | Permutations, probabilities, log probabilities, and the normalizer |
+| `ennis2013_table3()`, `mckeon_gifts()` | Published permutation matrices, counts, labels, orientation, and source |
+
+`summary()`, `print()`, and `plot()` dispatch on `sensbayes_ranking_fit`. `summary()` and `print()` also dispatch on `sensbayes_ranking_mle`. Use `?ranking_mle` for maximum likelihood options and `?ranking_bayes` for prior and sampler arguments. The [Bayesian ranking guide](../guide/ranking.md) gives the hard and soft input schemas.
