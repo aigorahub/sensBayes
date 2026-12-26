@@ -6,7 +6,7 @@ import math
 import warnings
 from collections import Counter
 from collections.abc import Iterator, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import lru_cache
 from numbers import Integral
 from typing import Literal, NamedTuple, overload
@@ -691,11 +691,13 @@ def _fit_historical_prior(
         d, w * pdf, mu, sig, hyper, max_components, l1_tol
     )
     joint_mass = hyper.reshape(len(mu_axis.x), len(sigma_axis.x))
-    prior = (
-        Prior.mixture([fitted, vague], [1.0 - robust_weight, robust_weight])
-        if robust_weight
-        else fitted
-    )
+    fitted = replace(fitted, from_history=True)
+    prior = fitted
+    if robust_weight:
+        prior = replace(
+            Prior.mixture([fitted, vague], [1.0 - robust_weight, robust_weight]),
+            from_history=True,
+        )
     return HistoricalPriorResult(
         prior,
         fitted,

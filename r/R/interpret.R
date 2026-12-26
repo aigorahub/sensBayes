@@ -35,10 +35,30 @@ interpret.default <- function(x, ...) {
   }
 }
 
-.interpret_percent <- function(x) {
+.interpret_percent <- function(x, cutoffs = c(.80, .95)) {
+  if (x == 0) return("0%")
+  if (x == 1) return("100%")
+  scaled <- 100 * x
+  compact <- sprintf("%.3g", scaled)
+  for (cutoff in cutoffs[x < cutoffs]) {
+    limit <- min(100 * cutoff, round(100 * cutoff, 12L))
+    crosses <- if (x > 0 && x < .0005) cutoff < .001 else
+      if (x >= .9995 && x < 1) TRUE else as.numeric(compact) >= limit
+    if (crosses) {
+      if (x >= .0005 && x < .9995) {
+        precise <- sprintf("%.6g", scaled)
+        if (as.numeric(precise) < limit) {
+          return(paste0(precise, "%"))
+        }
+      }
+      target <- .interpret_interval_percent(cutoff)
+      if (startsWith(target, "<") || startsWith(target, ">")) return("below the target")
+      return(paste("just below", target))
+    }
+  }
   if (x > 0 && x < .0005) return("<0.1%")
   if (x >= .9995 && x < 1) return(">99.9%")
-  sprintf("%.3g%%", 100 * x)
+  paste0(compact, "%")
 }
 
 .interpret_interval_percent <- function(x) {
@@ -86,6 +106,23 @@ interpret.default <- function(x, ...) {
 
 .interpret_internal <- "Use historical borrowing for internal R&D decisions only."
 
+.interpret_one_sided_note <- function(x, signed) {
+  if (signed) return("")
+  if (x$protocol == "twoac") {
+    note <- "The nonnegative prior excludes preference for A."
+    if (x$data$n_a > x$data$n_b) note <- paste(note, "More respondents chose A than B.")
+    return(paste(note, "Refit with prior_normal(0, 1.5) to allow preference in either direction."))
+  }
+  if (x$protocol == "anota") {
+    data <- x$data
+    if (as.double(data$hits) * data$n_not_a < as.double(data$false_alarms) * data$n_a) {
+      return(paste("The hit rate is lower than the false-alarm rate. Check the sample",
+                   "labels or refit with a signed Normal prior."))
+    }
+  }
+  ""
+}
+
 #' @rdname interpret
 #' @export
 interpret.sensbayes_fit <- function(x, delta = NULL, prob = NULL, ...) {
@@ -96,38 +133,56 @@ interpret.sensbayes_fit <- function(x, delta = NULL, prob = NULL, ...) {
   if (is.null(prob)) prob <- x$default_hdi_prob
   if (is.null(prob)) prob <- .95
   interval <- hdi(x, prob = prob)
-  bounds <- x$integration_bounds$d_prime
-  signed <- !is.null(bounds) && bounds[1L] < 0
   hierarchical <- isTRUE(x$is_hierarchical)
-  if (hierarchical) {
-    draws <- .get_draws_vec(x, "dprime_pop")
-    left_tail <- if (signed) mean(draws < -cutoff) else 0
-    right_tail <- mean(draws > cutoff)
-    similar <- mean((if (signed) abs(draws) else draws) < cutoff)
+  lo <- .probability_lower_bound(x, .resolve_param(x, NULL))$bound
+  hi <- if (hierarchical) Inf else x$d_grid[length(x$d_grid)]
+  signed <- lo < 0
+  min_magnitude <- max(lo, -hi, 0)
+  max_magnitude <- max(abs(lo), abs(hi))
+  forced <- cutoff <= min_magnitude || cutoff >= max_magnitude
+  left_tail <- right_tail <- 0
+  if (forced) {
+    different <- as.double(cutoff <= min_magnitude)
+    similar <- 1 - different
   } else {
-    upper <- .grid_probability_below(x, cutoff)
-    left_tail <- if (signed) .grid_probability_below(x, -cutoff) else 0
-    right_tail <- 1 - upper
-    similar <- upper - left_tail
+    if (hierarchical) {
+      draws <- .get_draws_vec(x, "dprime_pop")
+      left_tail <- if (signed) mean(draws < -cutoff) else 0
+      right_tail <- mean(draws > cutoff)
+      similar <- mean((if (signed) abs(draws) else draws) < cutoff)
+    } else {
+      upper <- .grid_probability_below(x, cutoff)
+      left_tail <- if (signed) .grid_probability_below(x, -cutoff) else 0
+      right_tail <- 1 - upper
+      similar <- upper - left_tail
+    }
+    different <- left_tail + right_tail
   }
-  different <- left_tail + right_tail
-  direction <- ""
-  if (signed && different >= .80) {
-    labels <- if (x$protocol == "twoac") c("favoring A", "favoring B") else
-      c("a negative d-prime", "a positive d-prime")
-    direction <- sprintf(paste(
-      " Beyond this threshold, the chance of %s is %s",
-      "and the chance of %s is %s."
-    ), labels[1L], .interpret_percent(left_tail), labels[2L], .interpret_percent(right_tail))
-  }
+  note <- .interpret_one_sided_note(x, signed)
   largest <- max(different, similar)
-  if (largest < .80) {
+  if (forced) {
+    takeaway <- sprintf(paste(
+      "The prior or model support forces these probabilities to %s above",
+      "the threshold and %s below it."
+    ), .interpret_percent(different), .interpret_percent(similar))
+  } else if (nzchar(note) && similar >= different) {
+    takeaway <- ""
+  } else if (largest < .80) {
     takeaway <- "The result is inconclusive at this threshold."
   } else {
     strength <- if (largest >= .95) "strongly supports" else "leans toward"
     conclusion <- if (different > similar) "a difference large enough to matter" else
       "a difference too small to matter"
     takeaway <- paste("The result", strength, paste0(conclusion, "."))
+  }
+  direction <- ""
+  if (!forced && signed && different >= .80) {
+    labels <- if (x$protocol == "twoac") c("favoring A", "favoring B") else
+      c("a negative d-prime", "a positive d-prime")
+    direction <- sprintf(paste(
+      "Beyond this threshold, the chance of %s is %s",
+      "and the chance of %s is %s."
+    ), labels[1L], .interpret_percent(left_tail), labels[2L], .interpret_percent(right_tail))
   }
   what <- if (hierarchical) "population-median d-prime" else "d-prime"
   protocols <- c(twoafc = "2-AFC", threeafc = "3-AFC", duotrio = "duo-trio",
@@ -139,17 +194,22 @@ interpret.sensbayes_fit <- function(x, delta = NULL, prob = NULL, ...) {
   message <- sprintf(paste(
     "For the %s test, the mean estimate of %s is %s.",
     "The %s highest-density interval runs from %s to %s.",
-    "At %s, the chance of %s above it is %s and the chance below it is %s. %s%s"
+    "At %s, the chance of %s above it is %s and the chance below it is %s."
   ), protocols[[x$protocol]], what, .interpret_dprime(x$mean),
   .interpret_interval_percent(prob), .interpret_dprime(interval[1L]),
   .interpret_dprime(interval[2L]), threshold, target, .interpret_percent(different),
-  .interpret_percent(similar), takeaway, direction)
+  .interpret_percent(similar))
+  sentences <- c(message, takeaway, note, direction)
+  message <- paste(sentences[nzchar(sentences)], collapse = " ")
   if (hierarchical) {
     chain_ids <- x$draws[[".chain"]]
     chains <- if (length(chain_ids)) length(unique(chain_ids)) else NULL
     message <- paste0(message, .interpret_sampling(x$diagnostics, chains))
   }
-  if (any(vapply(x$priors, function(prior) identical(prior$family, "mixture"), logical(1L)))) {
+  historical <- vapply(x$priors, function(prior) {
+    identical(prior$family, "mixture") || isTRUE(attr(prior, "from_history"))
+  }, logical(1L))
+  if (any(historical)) {
     message <- paste(message, .interpret_internal)
   }
   message

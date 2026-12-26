@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from functools import lru_cache
 from numbers import Real
 
@@ -48,6 +48,7 @@ class Prior:
     upper: float = math.inf
     components: tuple[Prior, ...] = ()
     _log_weights: tuple[float, ...] = ()
+    from_history: bool = field(default=False, compare=False, repr=False)
 
     def __post_init__(self) -> None:
         fam = self.family.lower()
@@ -364,27 +365,29 @@ class Prior:
 
     def to_dict(self) -> dict[str, object]:
         """Return a JSON-serializable representation of this prior."""
+        spec: dict[str, object] = {"family": self.family}
         if self.family == "mixture":
-            return {
-                "family": "mixture",
-                "components": [prior.to_dict() for prior in self.components],
-                "weights": self.weights,
-            }
-        if self.family == "half_normal":
-            return {"family": "half_normal", "scale": self.scale}
-        if self.family == "normal":
-            return {"family": "normal", "loc": self.loc, "scale": self.scale}
-        if self.family == "truncated_normal":
-            return {
-                "family": "truncated_normal",
-                "loc": self.loc,
-                "scale": self.scale,
-                "lower": self.lower if math.isfinite(self.lower) else None,
-                "upper": self.upper if math.isfinite(self.upper) else None,
-            }
-        if self.family == "uniform":
-            return {"family": "uniform", "lower": self.lower, "upper": self.upper}
-        raise ValueError(f"Unknown prior family {self.family!r}")
+            spec.update(
+                components=[p.to_dict() for p in self.components], weights=self.weights
+            )
+        elif self.family == "half_normal":
+            spec.update(scale=self.scale)
+        elif self.family == "normal":
+            spec.update(loc=self.loc, scale=self.scale)
+        elif self.family == "truncated_normal":
+            spec.update(
+                loc=self.loc,
+                scale=self.scale,
+                lower=self.lower if math.isfinite(self.lower) else None,
+                upper=self.upper if math.isfinite(self.upper) else None,
+            )
+        elif self.family == "uniform":
+            spec.update(lower=self.lower, upper=self.upper)
+        else:
+            raise ValueError(f"Unknown prior family {self.family!r}")
+        if self.from_history:
+            spec["from_history"] = True
+        return spec
 
 
 def _quadratic_difference(z: float, ref: float) -> float:

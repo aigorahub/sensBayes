@@ -50,12 +50,41 @@ def _finite(value: float, name: str) -> float:
     return number
 
 
-def _percent(value: float) -> str:
+_DECISION_CUTOFFS = (0.80, 0.95)
+
+
+def _percent(value: float, cutoffs: tuple[float, ...] = _DECISION_CUTOFFS) -> str:
+    if value == 0:
+        return "0%"
+    if value == 1:
+        return "100%"
+    scaled = 100 * value
+    compact = f"{scaled:.3g}"
+    for cutoff in cutoffs:
+        if value >= cutoff:
+            continue
+        target = _interval_percent(cutoff)
+        if 0 < value < 0.0005:
+            crosses = cutoff < 0.001
+        elif 0.9995 <= value < 1:
+            crosses = True
+        else:
+            crosses = float(compact) >= min(100 * cutoff, round(100 * cutoff, 12))
+        if crosses:
+            if 0.0005 <= value < 0.9995:
+                precise = f"{scaled:.6g}"
+                if float(precise) < min(100 * cutoff, round(100 * cutoff, 12)):
+                    return precise + "%"
+            return (
+                "below the target"
+                if target.startswith(("<", ">"))
+                else f"just below {target}"
+            )
     if 0 < value < 0.0005:
         return "<0.1%"
     if 0.9995 <= value < 1:
         return ">99.9%"
-    return f"{100 * value:.3g}%"
+    return compact + "%"
 
 
 def _interval_percent(value: float) -> str:
@@ -104,6 +133,26 @@ def _sampling_note(
     )
 
 
+def _one_sided_note(result: BayesDiscrimResult, signed: bool) -> str:
+    if signed:
+        return ""
+    if result.protocol == "twoac":
+        note = "The nonnegative prior excludes preference for A."
+        if result.data["n_a"] > result.data["n_b"]:
+            note += " More respondents chose A than B."
+        return (
+            note + " Refit with Normal(0, 1.5) to allow preference in either direction."
+        )
+    if result.protocol == "anota":
+        data = result.data
+        if data["hits"] * data["n_not_a"] < data["false_alarms"] * data["n_a"]:
+            return (
+                "The hit rate is lower than the false-alarm rate. Check the sample "
+                "labels or refit with a signed Normal prior."
+            )
+    return ""
+
+
 def _discrimination(
     result: BayesDiscrimResult, delta: float | None, prob: float | None
 ) -> str:
@@ -112,33 +161,42 @@ def _discrimination(
         raise ValueError("delta must be greater than zero")
     level = result.default_hdi_prob if prob is None else prob
     low, high = result.hdi(prob=level)
-    bounds = (result.integration_bounds or {}).get("d_prime")
-    signed = bounds is not None and bounds[0] < 0
+    lo, _ = result._probability_lower_bound(result._resolve_param(None))
+    hi = float(result.d_grid[-1]) if result.d_grid is not None else math.inf
     if result.is_hierarchical:
-        draws = result._get_draws_1d("dprime_pop")
-        left_tail = float((draws < -cutoff).mean()) if signed else 0.0
-        right_tail = float((draws > cutoff).mean())
-        similar = float(((abs(draws) if signed else draws) < cutoff).mean())
+        hi = math.inf
+    signed = lo < 0
+    min_magnitude = max(lo, -hi, 0.0)
+    max_magnitude = max(abs(lo), abs(hi))
+    forced = cutoff <= min_magnitude or cutoff >= max_magnitude
+    left_tail = right_tail = 0.0
+    if forced:
+        different = float(cutoff <= min_magnitude)
+        similar = 1.0 - different
     else:
-        upper = result._grid_probability_below("d_prime", cutoff)
-        left_tail = (
-            result._grid_probability_below("d_prime", -cutoff) if signed else 0.0
-        )
-        right_tail, similar = 1.0 - upper, upper - left_tail
-    different = left_tail + right_tail
-    direction = ""
-    if signed and different >= 0.80:
-        left, right = (
-            ("favoring A", "favoring B")
-            if result.protocol == "twoac"
-            else ("a negative d-prime", "a positive d-prime")
-        )
-        direction = (
-            f" Beyond this threshold, the chance of {left} is {_percent(left_tail)} "
-            f"and the chance of {right} is {_percent(right_tail)}."
-        )
+        if result.is_hierarchical:
+            draws = result._get_draws_1d("dprime_pop")
+            left_tail = float((draws < -cutoff).mean()) if signed else 0.0
+            right_tail = float((draws > cutoff).mean())
+            similar = float(((abs(draws) if signed else draws) < cutoff).mean())
+        else:
+            upper = result._grid_probability_below("d_prime", cutoff)
+            left_tail = (
+                result._grid_probability_below("d_prime", -cutoff) if signed else 0.0
+            )
+            right_tail, similar = 1.0 - upper, upper - left_tail
+        different = left_tail + right_tail
+    note = _one_sided_note(result, signed)
     largest = max(different, similar)
-    if largest < 0.80:
+    if forced:
+        takeaway = (
+            f"The prior or model support forces these probabilities to "
+            f"{_percent(different)} above the threshold and "
+            f"{_percent(similar)} below it."
+        )
+    elif note and similar >= different:
+        takeaway = ""
+    elif largest < 0.80:
         takeaway = "The result is inconclusive at this threshold."
     else:
         strength = "strongly supports" if largest >= 0.95 else "leans toward"
@@ -148,6 +206,17 @@ def _discrimination(
             else "a difference too small to matter"
         )
         takeaway = f"The result {strength} {conclusion}."
+    direction = ""
+    if not forced and signed and different >= 0.80:
+        left, right = (
+            ("favoring A", "favoring B")
+            if result.protocol == "twoac"
+            else ("a negative d-prime", "a positive d-prime")
+        )
+        direction = (
+            f"Beyond this threshold, the chance of {left} is {_percent(left_tail)} "
+            f"and the chance of {right} is {_percent(right_tail)}."
+        )
     what = "population-median d-prime" if result.is_hierarchical else "d-prime"
     protocol = _PROTOCOL_NAMES[result.protocol]
     threshold = (
@@ -161,8 +230,11 @@ def _discrimination(
         f"{_dprime(result.mean)}. The {_interval_percent(level)} highest-density "
         f"interval runs from {_dprime(low)} to {_dprime(high)}. At {threshold}, "
         f"the chance of {target} above it is {_percent(different)} and the chance "
-        f"below it is {_percent(similar)}. {takeaway}{direction}"
+        f"below it is {_percent(similar)}."
     )
+    for sentence in (takeaway, note, direction):
+        if sentence:
+            text += f" {sentence}"
     if result.is_hierarchical:
         pop_draws = (result.posterior_draws or {}).get("dprime_pop")
         chains = (
@@ -171,7 +243,10 @@ def _discrimination(
             else None
         )
         text += _sampling_note(result.diagnostics, chains)
-    if any(prior.get("family") == "mixture" for prior in result.priors.values()):
+    if any(
+        prior.get("family") == "mixture" or prior.get("from_history")
+        for prior in result.priors.values()
+    ):
         text += f" {_INTERNAL}"
     return text
 
@@ -322,7 +397,8 @@ def _assurance(result: AssuranceResult) -> str:
         start = f"The plan evaluates {size}."
     if result.n_min is not None and result.n_max is not None:
         start += f" The search range was {result.n_min} to {result.n_max} trials."
-    chance = _percent(result.assurance)
+    target = result.target_assurance
+    chance = _percent(result.assurance, (target,) if target is not None else ())
     if result.max_hdi_width is not None:
         outcome = (
             f"a {_interval_percent(result.hdi_prob)} interval no wider than "
@@ -331,8 +407,8 @@ def _assurance(result: AssuranceResult) -> str:
     else:
         outcome = f"meeting the {result.criterion} decision rule"
     text = f"{start} The planned chance of {outcome} is {chance}."
-    if result.target_assurance is not None:
-        text += f" The target was {_percent(result.target_assurance)}."
+    if target is not None:
+        text += f" The target was {_interval_percent(target)}."
     if result.delta is not None:
         error = 0.0
         if result.critical_k_range is not None:

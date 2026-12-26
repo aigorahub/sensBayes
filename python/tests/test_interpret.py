@@ -11,6 +11,7 @@ import sensbayes
 from sensbayes import (
     Normal,
     PriorConflictResult,
+    Uniform,
     assurance,
     discrim_bayes,
     interpret,
@@ -88,12 +89,14 @@ def test_probability_format_and_decision_cutoffs():
     assert "below it is <0.1%" in sampled.interpret()
     assert "above it is 100%" in sampled.interpret(delta=0.1)
     assert "below it is 0%" in sampled.interpret(delta=0.1)
-    for n_high, wording in [(9499, "leans toward"), (7999, "inconclusive")]:
+    for n_high, display, wording in [
+        (9499, "94.99%", "leans toward"),
+        (7999, "79.99%", "inconclusive"),
+    ]:
         draws = np.array([[0.5] * (10000 - n_high) + [1.5] * n_high])
-        assert (
-            wording
-            in replace(sampled, posterior_draws={"dprime_pop": draws}).interpret()
-        )
+        text = replace(sampled, posterior_draws={"dprime_pop": draws}).interpret()
+        assert wording in text
+        assert f"above it is {display}" in text
 
 
 def test_discrimination_sampling_uses_chain_count_and_checks_missing_diagnostics():
@@ -326,3 +329,82 @@ def test_agent_entrypoints_match_and_name_real_exports():
     )
     for symbol in re.findall(r"sensBayes::(\w+)", skill):
         assert symbol in r_exports
+
+
+@pytest.mark.parametrize(
+    ("delta", "above", "below"), [(1, 100, 0), (2, 100, 0), (3, 0, 100), (4, 0, 100)]
+)
+def test_interpret_explains_prior_support_forced_probabilities(delta, above, below):
+    fit = discrim_bayes(0, 30, method="triangle", dprime_prior=Uniform(2, 3))
+    text = fit.interpret(delta)
+    assert f"support forces these probabilities to {above}% above" in text
+    assert f"and {below}% below it" in text
+    assert "strongly supports" not in text and "leans toward" not in text
+
+
+def test_interpret_explains_hierarchical_model_support():
+    sampled = replace(
+        discrim_bayes(12, 24),
+        engine="numpyro",
+        mu_prior_is_nonnegative=True,
+        posterior_draws={"dprime_pop": np.array([[0.7, 0.8, 1.2, 1.4]])},
+    )
+    text = sampled.interpret(0.5)
+    assert "support forces these probabilities to 100% above" in text
+    assert "strongly supports" not in text and "leans toward" not in text
+    assert "support forces" not in replace(
+        sampled, mu_prior_is_nonnegative=False
+    ).interpret(0.5)
+
+
+def test_interpret_flags_nonnegative_preference_and_reversed_anota():
+    fit = discrim_bayes(method="twoac", data=[90, 0, 10])
+    text = fit.interpret()
+    assert "The nonnegative prior excludes preference for A." in text
+    assert "More respondents chose A than B." in text
+    assert "Refit with Normal(0, 1.5)" in text
+    assert "too small to matter" not in text
+    fit = discrim_bayes(method="anota", hits=5, n_a=40, false_alarms=30, n_not_a=40)
+    text = fit.interpret()
+    assert "The hit rate is lower than the false-alarm rate." in text
+    assert "Check the sample labels or refit with a signed Normal prior." in text
+    assert "too small to matter" not in text
+
+
+def test_ranking_chance_does_not_round_up_to_decision_cutoffs():
+    fit = ranking_bayes([("A", "B"), ("B", "A")], counts=[12, 8])
+    for chance, display in [(0.7999, "79.99%"), (0.9499, "94.99%")]:
+        table = fit.product_summary.assign(prob_best=[1 - chance, chance])
+        assert f"best ({display})" in replace(fit, product_summary=table).interpret()
+
+
+def test_assurance_near_miss_displays_below_target():
+    plan = assurance(
+        method="twoafc",
+        design_prior=1.19,
+        delta=1,
+        prob_threshold=0.5,
+        target_assurance=0.8,
+        n_min=1,
+        n_max=1,
+    )
+    assert plan.reached_target is False
+    assert plan.assurance == pytest.approx(0.79995403716732, abs=1e-12)
+    text = plan.interpret()
+    assert "is 79.9954%. The target was 80%." in text
+
+
+def test_atomic_historical_prior_carries_internal_use_note():
+    history = prior_from_history(
+        [(k, 30) for k in (17, 19, 18, 20, 18)],
+        "tetrad",
+        max_components=1,
+        robust_weight=0,
+        l1_tol=0.5,
+    )
+    assert history.prior.family == "truncated_normal"
+    assert history.prior is history.map_prior
+    for prior in (history.prior, history.map_prior):
+        fit = discrim_bayes(16, 31, method="tetrad", dprime_prior=prior)
+        assert fit.priors["d_prime"]["from_history"] is True
+        assert "internal R&D decisions only" in fit.interpret()

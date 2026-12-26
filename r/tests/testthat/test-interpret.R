@@ -123,8 +123,10 @@ test_that("percentage precision preserves endpoints and raw decision cutoffs", {
   expect_match(interpret(fit, delta = .1), "below it is 0%", fixed = TRUE)
   fit$draws$dprime_pop <- c(rep(.5, 501), rep(1.5, 9499))
   expect_match(interpret(fit), "leans toward")
+  expect_match(interpret(fit), "above it is 94.99%", fixed = TRUE)
   fit$draws$dprime_pop <- c(rep(.5, 2001), rep(1.5, 7999))
   expect_match(interpret(fit), "inconclusive")
+  expect_match(interpret(fit), "above it is 79.99%", fixed = TRUE)
 })
 
 test_that("discrimination sampling uses chain counts and flags unavailable diagnostics", {
@@ -169,4 +171,62 @@ test_that("disconnected ranking fits refrain from naming an overall leader", {
   expect_true(weighted$has_non_unit_weights)
   expect_false(weighted$has_soft_rankings)
   expect_match(interpret(weighted), "weighted pseudo-likelihood")
+})
+
+test_that("interpret explains probabilities forced by prior or model support", {
+  fit <- discrim_bayes(0, 30, method = "triangle", dprime_prior = prior_uniform(2, 3))
+  for (delta in c(1, 2, 3, 4)) {
+    text <- interpret(fit, delta)
+    above <- if (delta <= 2) 100 else 0
+    expect_match(text, sprintf("support forces these probabilities to %d%% above", above),
+                 fixed = TRUE)
+    expect_match(text, sprintf("and %d%% below it", 100 - above), fixed = TRUE)
+    expect_false(grepl("strongly supports|leans toward", text))
+  }
+  fit <- discrim_bayes(12, 24)
+  fit$is_hierarchical <- TRUE
+  fit$draws <- data.frame(dprime_pop = c(.7, .8, 1.2, 1.4))
+  fit$mu_prior_is_nonnegative <- TRUE
+  text <- interpret(fit, .5)
+  expect_match(text, "support forces these probabilities to 100% above", fixed = TRUE)
+  expect_false(grepl("strongly supports|leans toward", text))
+  fit$mu_prior_is_nonnegative <- FALSE
+  expect_false(grepl("support forces", interpret(fit, .5), fixed = TRUE))
+})
+
+test_that("interpret flags nonnegative preference and reversed A-not-A", {
+  text <- interpret(discrim_bayes(method = "twoac", data = c(90, 0, 10)))
+  expect_match(text, "The nonnegative prior excludes preference for A.", fixed = TRUE)
+  expect_match(text, "More respondents chose A than B.", fixed = TRUE)
+  expect_match(text, "Refit with prior_normal(0, 1.5)", fixed = TRUE)
+  expect_false(grepl("too small to matter", text, fixed = TRUE))
+  fit <- discrim_bayes(method = "anota", x1 = 5, n1 = 40, x2 = 30, n2 = 40)
+  text <- interpret(fit)
+  expect_match(text, "The hit rate is lower than the false-alarm rate.", fixed = TRUE)
+  expect_match(text, "Check the sample labels or refit with a signed Normal prior.", fixed = TRUE)
+  expect_false(grepl("too small to matter", text, fixed = TRUE))
+})
+
+test_that("ranking chances and an assurance miss stay below their cutoffs when displayed", {
+  fit <- ranking_bayes(list(c("A", "B"), c("B", "A")), counts = c(12, 8))
+  for (chance in c(.7999, .9499)) {
+    fit$product_summary$prob_best <- c(1 - chance, chance)
+    expect_match(interpret(fit), sprintf("best (%.2f%%)", 100 * chance), fixed = TRUE)
+  }
+  accepted <- vapply(0:1, function(k) prob_different(discrim_bayes(k, 1, method = "twoafc"), 1) >= .5,
+                     logical(1L))
+  p <- sum(stats::dbinom((0:1)[accepted], 1, psi(1.19, "twoafc")))
+  expect_equal(p, 0.79995403716732, tolerance = 1e-12)
+  expect_identical(sensBayes:::.interpret_percent(p, cutoffs = .8), "79.9954%")
+})
+
+test_that("an atomic historical prior carries the internal-use note", {
+  past <- data.frame(correct = c(17, 19, 18, 20, 18), total = 30)
+  history <- prior_from_history(past, "tetrad", max_components = 1L, robust_weight = 0, l1_tol = .5)
+  expect_identical(history$prior$family, "truncated_normal")
+  for (prior in list(history$prior, history$map_prior)) {
+    fit <- discrim_bayes(16, 31, method = "tetrad", dprime_prior = prior)
+    expect_true(isTRUE(attr(fit$priors$d_prime, "from_history")))
+    expect_match(interpret(fit), "internal R&D decisions only", fixed = TRUE)
+  }
 })
