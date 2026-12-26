@@ -2,6 +2,19 @@
 
 Complete reference for every exported function and `sensbayes_fit` S3 method in the standalone R package `sensBayes` (`r/`).
 
+## Plain-English summaries
+
+`interpret(x, ...)` returns a character string for a discrimination fit,
+historical prior, prior conflict check, Bayesian ranking fit, or maximum
+likelihood ranking. For discrimination, use `interpret(fit, delta=1, prob=NULL)`.
+Set `delta` to the action standard. Supply `prob` to override the fitted credible
+interval mass. Ranking uses the interval reported by the fit.
+
+```r
+fit <- sensBayes::discrim_bayes(18, 30, method = "triangle")
+cat(sensBayes::interpret(fit, delta = 1), "\n")
+```
+
 ## Local dashboard
 
 ### `run_app()`

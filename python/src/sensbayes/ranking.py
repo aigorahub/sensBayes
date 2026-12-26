@@ -277,6 +277,7 @@ class _RankingData:
     order: str
     weighted: bool
     hierarchical: bool
+    has_soft_rankings: bool
 
     @property
     def blocks(self) -> list[tuple[int, ...]]:
@@ -367,6 +368,7 @@ def _prepare(
         w = _weight(weight)
         path = block if order == "low_to_high" else block[::-1]
         add(block, {path: 1.0}, int(count) * w, subject, w != 1.0)
+    active_hard = len(rows)
     if soft_pmfs is not None:
         for record in soft_pmfs:
             if not isinstance(record, dict) or not isinstance(
@@ -522,6 +524,7 @@ def _prepare(
         order,
         any(row[4] for row in rows),
         hierarchical,
+        len(rows) > active_hard,
     )
 
 
@@ -638,6 +641,14 @@ class BayesRankingResult:
     predicted_probs: pd.DataFrame
     log_marginal_likelihood: float | None
     diagnostics: dict[str, Any]
+    hdi_prob: float = 0.95
+    has_soft_rankings: bool = False
+
+    def interpret(self, delta: float = 1.0, prob: float | None = None) -> str:
+        """Describe the leading products and fitted intervals in plain English."""
+        from sensbayes.interpret import interpret
+
+        return interpret(self, delta, prob)
 
     def summary(self) -> pd.DataFrame:
         """Return posterior product summaries on the requested reference scale."""
@@ -1438,6 +1449,8 @@ def _report(
         _prediction(values, weights, data, steps),
         evidence,
         diagnostics or {},
+        hdi_prob=prob,
+        has_soft_rankings=data.has_soft_rankings,
     )
 
 
@@ -2416,6 +2429,12 @@ class FrequentistRankingResult:
     dependency_lrt_df: int | None
     dependency_lrt_p: float | None
     dependency_lrt_note: str | None
+
+    def interpret(self, delta: float = 1.0, prob: float | None = None) -> str:
+        """Describe the maximum likelihood fit or its failure status."""
+        from sensbayes.interpret import interpret
+
+        return interpret(self, delta, prob)
 
     def summary(self) -> pd.DataFrame:
         """Return a copy of the product estimates."""

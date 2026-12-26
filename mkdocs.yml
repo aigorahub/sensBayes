@@ -67,6 +67,7 @@ nav:
   - Getting Started:
     - Installation: getting-started/installation.md
     - Quick Start: getting-started/quickstart.md
+    - Use an AI assistant: guide/ai-assistants.md
   - User Guide:
     - Protocols & Surrogates: guide/protocols.md
     - Tier 1 Exact Inference & Assurance: guide/tier1.md

@@ -2,6 +2,46 @@
 
 **Bayesian Thurstonian Models for Sensory Discrimination and Ranking in Python and R.**
 
+## Start with your study
+
+### Open the local dashboard
+
+After [installation](getting-started/installation.md), run
+`sensbayes-dashboard` from a Python terminal or `sensBayes::run_app()` from R.
+Enter your counts in the browser. [Dashboard guide](guide/dashboards.md)
+
+### Use an AI assistant
+
+Share [llms.txt](llms.txt), the [full reference](llms-full.txt), or the
+[bundled skill](https://raw.githubusercontent.com/aigorahub/sensBayes/main/skills/sensbayes/SKILL.md).
+The [AI assistant guide](guide/ai-assistants.md) shows what to tell the assistant
+and how to check the result.
+
+### Run a short script
+
+Replace the example counts and set `delta` to the smallest sensory difference
+that would matter to your decision.
+
+=== "Python"
+
+    ```python
+    from sensbayes import discrim_bayes, interpret
+
+    fit = discrim_bayes(18, 30, method="triangle")
+    print(interpret(fit, delta=1.0))
+    ```
+
+=== "R"
+
+    ```r
+    library(sensBayes)
+
+    fit <- discrim_bayes(18, 30, method = "triangle")
+    cat(interpret(fit, delta = 1), "\n")
+    ```
+
+## About the package
+
 `sensBayes` provides fast, exact, and cross-language Bayesian inference for Thurstonian sensory discrimination, conflict-aware historical borrowing, and ranking studies in both **Python** (`sensbayes`) and **R** (`sensBayes`), backed by a single shared mathematical source of truth (`shared/chebyshev_coeffs.json`, degree-32 Chebyshev surrogates with maximum error $< 3 \times 10^{-13}$ on $d' \in [0, 8]$ and $C^1$-smooth exponential tails for $d' > 8$).
 
 ## Bayesian ranking

@@ -268,6 +268,8 @@ ranking_probs <- function(mu, r = NULL, products = NULL,
       make_row(block, paths[active], normalized, weight, record[["subject_id"]], TRUE)
     }))
   }
+  soft_rows <- rows[seq_along(rows) > n]
+  has_soft_rankings <- any(vapply(soft_rows, function(row) row$mass > 0, logical(1L)))
   rows <- Filter(function(row) row$mass > 0, rows)
   if (!length(rows)) stop("At least one positive effective weight is required.", call. = FALSE)
   sizes <- sort(unique(vapply(rows, function(row) length(row$items), integer(1L))))
@@ -340,7 +342,7 @@ ranking_probs <- function(mu, r = NULL, products = NULL,
   }
   list(labels = labels, subjects = subjects, groups = groups, ref = ref,
        q = .ranking_helmert(m), dependency = dependency, order = order,
-       sizes = sizes, hierarchical = hierarchical,
+       sizes = sizes, hierarchical = hierarchical, has_soft_rankings = has_soft_rankings,
        weighted = any(vapply(rows, "[[", logical(1L), "weighted")))
 }
 
@@ -966,7 +968,8 @@ ranking_probs <- function(mu, r = NULL, products = NULL,
                  rank_probabilities = ranked, r_summary = r_summary,
                  correlation_matrix = correlation, tau_mu_summary = tau_summary,
                  subject_summary = subject_summary, predicted_probs = .ranking_predict(mu, weights, data, steps),
-                 log_marginal_likelihood = evidence, diagnostics = diagnostics),
+                 log_marginal_likelihood = evidence, diagnostics = diagnostics,
+                 hdi_prob = prob, has_soft_rankings = data$has_soft_rankings),
             class = "sensbayes_ranking_fit")
 }
 

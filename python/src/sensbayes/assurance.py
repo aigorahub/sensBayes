@@ -40,6 +40,12 @@ class AssuranceResult:
     reached_target: bool | None
     critical_k_range: tuple[int, int] | None
 
+    def interpret(self, delta: float = 1.0, prob: float | None = None) -> str:
+        """Describe the plan in plain English using its fitted settings."""
+        from sensbayes.interpret import interpret
+
+        return interpret(self, delta, prob)
+
 
 def _prior_base_edges(design_prior: Prior) -> tuple[float, float, list[float]]:
     """Return clipped [lo, hi] support and prior-centered base panel edges."""

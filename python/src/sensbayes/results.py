@@ -395,6 +395,12 @@ class BayesDiscrimResult:
             return param
         return "dprime_pop" if self.is_hierarchical else "d_prime"
 
+    def interpret(self, delta: float = 1.0, prob: float | None = None) -> str:
+        """Describe the fit in plain English at the supplied action standard."""
+        from sensbayes.interpret import interpret
+
+        return interpret(self, delta, prob)
+
     def _panelist_labels_for_count(self, count: int) -> list[str]:
         return self.panelist_labels or [str(i) for i in range(count)]
 

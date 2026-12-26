@@ -9,7 +9,7 @@ from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from functools import lru_cache
 from numbers import Integral
-from typing import NamedTuple, overload
+from typing import Literal, NamedTuple, overload
 
 import numpy as np
 import pandas as pd
@@ -68,6 +68,12 @@ class PriorConflictResult:
     weight_shift: float
     level: str
 
+    def interpret(self, delta: float = 1.0, prob: float | None = None) -> str:
+        """Describe how the new result changes the historical weight."""
+        from sensbayes.interpret import interpret
+
+        return interpret(self, delta, prob)
+
 
 @dataclass(frozen=True)
 class HistoricalPriorResult:
@@ -85,6 +91,12 @@ class HistoricalPriorResult:
     studies: tuple[Study, ...]
     d_weights: FloatArray
     max_mass_error: float
+
+    def interpret(self, delta: float = 1.0, prob: float | None = None) -> str:
+        """Describe the historical prior and its contribution to a new fit."""
+        from sensbayes.interpret import interpret
+
+        return interpret(self, delta, prob)
 
     def evaluate_conflict(
         self, correct: int, total: int, method: str | None = None
@@ -296,9 +308,7 @@ def _pooled_hyper_edges(counts: Counter[Study]) -> tuple[list[float], list[float
         return [], []
     # Refine the pooled likelihood's neighborhood and the low-sigma ridge.
     # The base panels cover the rest of the hyperprior support.
-    mu_edges = [
-        center + u * width for u in (-8, -3, -1, 1, 3, 8)
-    ]
+    mu_edges = [center + u * width for u in (-8, -3, -1, 1, 3, 8)]
     sig_edges = [0.035, 0.055, 0.13, 0.38]
     if number >= 50:
         sig_edges.extend(0.02 * (1 + u / number) for u in (4, 18, 80))
@@ -609,9 +619,14 @@ def prior_from_history(
 ) -> HistoricalPriorResult:
     """Fit a sensory MAP prior from historical counts and optional study protocols."""
     result = _fit_historical_prior(
-        studies, method, mu_prior=mu_prior, sigma_prior=sigma_prior,
-        robust_weight=robust_weight, robust_prior=robust_prior,
-        max_components=max_components, l1_tol=l1_tol,
+        studies,
+        method,
+        mu_prior=mu_prior,
+        sigma_prior=sigma_prior,
+        robust_weight=robust_weight,
+        robust_prior=robust_prior,
+        max_components=max_components,
+        l1_tol=l1_tol,
     )
     for message in _historical_fit_messages(result, l1_tol):
         warnings.warn(message, UserWarning, stacklevel=2)
@@ -715,6 +730,15 @@ def _window_grid(*priors: Prior) -> tuple[FloatArray, list[FloatArray]]:
     return x, log_mass
 
 
+@overload
+def prior_ess(
+    prior: Prior,
+    method: str = ...,
+    reference_prior: Prior | None = ...,
+    n_max: int = ...,
+    *,
+    return_details: Literal[True],
+) -> PriorESSResult: ...
 @overload
 def prior_ess(
     prior: Prior,

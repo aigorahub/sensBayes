@@ -5,6 +5,25 @@ and ranking in Python. Fit individual studies with adaptive quadrature,
 compare Bayesian and frequentist ranking models, or run hierarchical panelist
 models with PyMC or NumPyro.
 
+## Start with your study
+
+After installing the dashboard extra, enter `sensbayes-dashboard` in a terminal.
+For R and Shiny, the other launcher is `sensBayes::run_app()`.
+[Dashboard guide](https://aigorahub.github.io/sensBayes/guide/dashboards/)
+
+If you use an assistant, share [llms.txt](https://aigorahub.github.io/sensBayes/llms.txt)
+or the [agent skill](https://raw.githubusercontent.com/aigorahub/sensBayes/main/skills/sensbayes/SKILL.md).
+Explain what assessors did and agree on an action standard before reading the result.
+
+```python
+from sensbayes import discrim_bayes, interpret
+
+fit = discrim_bayes(18, 30, method="triangle")
+print(interpret(fit, delta=1.0))
+```
+
+## Install
+
 Install directly from GitHub or a local checkout:
 
 ```bash
