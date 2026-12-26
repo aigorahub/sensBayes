@@ -981,3 +981,111 @@ def test_panelist_probability_queries_use_labels_and_warn_at_zero() -> None:
         assert fit.prob_similar(0, param=parameter) == 0
     assert fit.prob_different(.5, param=parameter) == 1
     assert fit.prob_different(.5, param="dprime_panelist[P0]") == 0
+
+
+@pytest.mark.parametrize("data", [(40, 5, 3), (3, 5, 40)])
+def test_gapped_twoac_hdi_uses_the_active_support_end(data) -> None:
+    prior = Prior.mixture([Uniform(-3, -2), Uniform(2, 3)], [0.5, 0.5])
+    fit = discrim_bayes(method="twoac", data=data, dprime_prior=prior, hdi_prob=0.8)
+    # Independent 96-point Gauss-Legendre integration of the 2-AC likelihood.
+    for prob, endpoint in [(0.95, 2.537100957957), (0.8, 2.331910538854)]:
+        expected = (-endpoint, -2.0) if data[0] > data[2] else (2.0, endpoint)
+        assert fit.hdi(prob) == pytest.approx(expected, abs=4e-6)
+        assert (
+            fit.hdi(prob)[1 if data[0] > data[2] else 0]
+            == expected[1 if data[0] > data[2] else 0]
+        )
+    row = fit.summary().loc["d_prime"]
+    assert (row.hdi_low, row.hdi_high) == pytest.approx(fit.hdi(0.8), abs=1e-12)
+    assert row["median"] == fit.median
+
+
+def test_jointly_clipped_twoac_hdi_excludes_empty_leading_grid() -> None:
+    prior = Prior.mixture([Uniform(-3, -2), Uniform(2, 3)], [0.5, 0.5])
+    with pytest.warns(UserWarning, match="mass outside integration bounds"):
+        fit = discrim_bayes(
+            method="twoac",
+            data=(5, 0, 5),
+            dprime_prior=prior,
+            dprime_bounds=(0.8, 3),
+        )
+    for prob, upper in [(0.95, 2.418241964923), (0.8, 2.232718928177)]:
+        assert fit.hdi(prob)[0] == 2.0
+        assert fit.hdi(prob)[1] == pytest.approx(upper, abs=4e-6)
+
+
+@pytest.mark.parametrize(
+    ("left_weight", "expected"),
+    [
+        (0.50, (-2.418241963005, 2.418241966841)),
+        (0.96, (-2.612803443634, -2.0)),
+        (0.94, (-2.508121281110, 2.118890706785)),
+        (0.70, (-2.464231612610, 2.348442712036)),
+        (1e-13, (2.0, 2.418241964923)),
+        (0.001, (2.0, 2.420723828910)),
+        (0.999, (-2.420723828910, -2.0)),
+    ],
+)
+def test_gapped_twoac_hdi_matches_independent_shortest_interval(
+    left_weight, expected
+) -> None:
+    prior = Prior.mixture(
+        [Uniform(-3, -2), Uniform(2, 3)], [left_weight, 1 - left_weight]
+    )
+    fit = discrim_bayes(method="twoac", data=(5, 0, 5), dprime_prior=prior)
+    lo, hi = fit.hdi()
+    assert (lo, hi) == pytest.approx(expected, abs=4e-5)
+    assert fit.prob_similar(hi) - fit.prob_similar(lo) == pytest.approx(0.95, abs=3e-7)
+    if left_weight == 0.50:
+        assert fit.prob_similar(fit.median) == pytest.approx(0.5, abs=1e-12)
+        assert fit.d_grid is not None and fit.d_pdf is not None
+        left, right = (fit.d_pdf[fit.d_grid == point] for point in (-2.0, 2.0))
+        assert left[0] > 0 and left[1] == 0
+        assert right[0] == 0 and right[1] > 0
+
+
+@pytest.mark.parametrize(
+    ("method", "upper"),
+    [("triangle", 2.18882154), ("tetrad", 2.08813609), ("twoafc", 2.07421250)],
+)
+def test_forced_choice_hdi_respects_atomic_prior_support(method, upper) -> None:
+    fit = discrim_bayes(0, 30, method=method, dprime_prior=Uniform(2, 3))
+    assert fit.hdi() == pytest.approx((2.0, upper), abs=2e-7)
+
+
+def test_gapped_triangle_hdi_stays_within_a_sufficient_component() -> None:
+    prior = Prior.mixture([Uniform(0, 0.5), Uniform(2, 3)], [0.6, 0.4])
+    fit = discrim_bayes(18, 30, method="triangle", dprime_prior=prior)
+    lo, hi = fit.hdi()
+    assert (lo, hi) == pytest.approx((2.0, 2.9528687), abs=3e-7)
+    assert fit.prob_similar(hi) - fit.prob_similar(lo) == pytest.approx(0.95, abs=1e-7)
+
+
+def test_one_sided_inverse_uses_the_active_density_at_duplicate_knots() -> None:
+    from sensbayes.results import _hdi_from_grid, _one_sided_inverse
+
+    x = np.array([-1.0, 0.0, 0.0, 1.0, 1.0, 2.0])
+    pdf = np.array([0.0, 0.0, 1.0, 1.0, 0.0, 0.0])
+    cdf = np.array([0.0, 0.0, 0.0, 1.0, 1.0, 1.0])
+    assert _one_sided_inverse(0.0, x, pdf, cdf, True) == (0.0, 1.0)
+    assert _one_sided_inverse(1.0, x, pdf, cdf, False) == (1.0, 1.0)
+    assert _one_sided_inverse(0.0, x, pdf, cdf, False) == (-1.0, 0.0)
+    assert _one_sided_inverse(1.0, x, pdf, cdf, True) == (2.0, 0.0)
+    lo, hi = _hdi_from_grid(x, pdf, cdf, 0.8)
+    assert 0.0 <= lo <= hi <= 1.0
+    assert hi - lo == pytest.approx(0.8, abs=1e-12)
+
+
+def test_tiny_component_gap_bypasses_the_single_peak_shortcut() -> None:
+    from sensbayes.results import _hdi_from_grid
+
+    # The second rise is below the PDF tolerance and the gap is below the
+    # old CDF tolerance. Crossing the gap still cannot be the shortest HDI.
+    tiny = 1e-13
+    x = np.array([0.0, tiny, tiny, 1e12, 1e12, 1.2e12])
+    height = (1.0 - tiny) / 2e11
+    pdf = np.array([1.0, 1.0, 0.0, 0.0, height, height])
+    cdf = np.array([0.0, tiny, tiny, tiny, tiny, 1.0])
+    lo, hi = _hdi_from_grid(x, pdf, cdf, 0.95)
+    assert 1e12 <= lo <= hi <= 1.2e12
+    assert hi - lo == pytest.approx(0.95 / height, rel=1e-12)

@@ -40,7 +40,6 @@ from sensbayes.results import (
     BayesDiscrimResult,
     _hdi_from_grid,
     _hdi_from_grid_njit,
-    _interp_cdf_hermite,
     _invert_cdf_hermite,
 )
 from sensbayes.surrogates import (
@@ -51,9 +50,7 @@ from sensbayes.surrogates import (
     PROTOCOLS_1D,
     PROTOCOLS_2D,
     get_surrogate_spec,
-    log1m_psi,
     normalize_protocol,
-    psi,
 )
 
 _INV_SQRT2 = 1.0 / math.sqrt(2.0)
@@ -2054,39 +2051,85 @@ def _log_choose(n: int, k: int) -> float:
 
 
 @njit(cache=True)
-def _project_cdf(
+def _project_marginal(
     x: NDArray[np.float64],
+    right: NDArray[np.bool_],
     grid: NDArray[np.float64],
     pdf: NDArray[np.float64],
     cdf: NDArray[np.float64],
-) -> NDArray[np.float64]:
-    out = np.empty_like(x)
-    for i in range(len(x)):
-        out[i] = _interp_cdf_hermite(x[i], grid, pdf, cdf)
-    return out
+) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
+    mass = np.empty_like(x)
+    density = np.zeros_like(x)
+    for i, point in enumerate(x):
+        if point <= grid[0]:
+            mass[i] = 0.0
+            if point == grid[0] and right[i]:
+                density[i] = pdf[0]
+        elif point >= grid[-1]:
+            mass[i] = 1.0
+            if point == grid[-1] and not right[i]:
+                density[i] = pdf[-1]
+        else:
+            j = np.searchsorted(grid, point, side="right") - 1
+            width = grid[j + 1] - grid[j]
+            t = (point - grid[j]) / width
+            t2 = t * t
+            change = cdf[j + 1] - cdf[j]
+            base = cdf[j]
+            projected = (
+                base
+                + (3.0 * t2 - 2.0 * t2 * t) * change
+                + (t2 * t - 2.0 * t2 + t) * width * pdf[j]
+                + (t2 * t - t2) * width * pdf[j + 1]
+            )
+            mass[i] = min(cdf[j + 1], max(base, projected))
+            if change == 0.0:
+                density[i] = (1.0 - t) * pdf[j] + t * pdf[j + 1]
+            else:
+                # Use the same cubic derivative as the inverse CDF.
+                density[i] = max(
+                    0.0,
+                    6.0 * t * (1.0 - t) * change / width
+                    + (3.0 * t2 - 4.0 * t + 1.0) * pdf[j]
+                    + (3.0 * t2 - 2.0 * t) * pdf[j + 1],
+                )
+    return mass, density
 
 
 def _mixture_marginal(
     components: tuple[tuple[float, BayesDiscrimResult], ...],
     bounds: Bounds,
     panel_order: int,
-    prior: Prior,
 ) -> tuple[
     NDArray[np.float64], NDArray[np.float64], NDArray[np.float64], NDArray[np.float64]
 ]:
     edges = list(bounds)
+    component_grids = []
+    boundaries: set[float] = set()
     for _, fit in components:
         assert fit.d_grid is not None and fit.d_weights is not None
-        edges.extend((float(fit.d_grid[0]), float(fit.d_grid[-1])))
+        component_grids.append(fit.d_grid)
+        ends = (float(fit.d_grid[0]), float(fit.d_grid[-1]))
+        edges.extend(ends)
+        boundaries.update(x for x in ends if bounds[0] < x < bounds[1])
         edges.extend(
             fit.d_grid[0]
             + np.cumsum(fit.d_weights[1:-1])[panel_order - 1 :: panel_order][:-1]
         )
     panel_edges = _merge_edges(edges)
     nodes, node_weights = _composite_nodes(panel_edges, _GL32_X, _GL32_W)
-    # Include support edges as zero-weight knots so inverse CDFs can distinguish
-    # the two endpoints of an interval where the mixture density is zero.
-    grid = np.sort(np.concatenate((panel_edges, nodes)))
+    # Preserve each component's CDF knots. Two copies of internal support
+    # boundaries carry the same CDF and the two one-sided density limits.
+    grid = np.sort(
+        np.concatenate(
+            (
+                np.unique(np.concatenate((panel_edges, nodes, *component_grids))),
+                np.asarray(sorted(boundaries)),
+            )
+        )
+    )
+    right = np.zeros(len(grid), dtype=np.bool_)
+    right[:-1] = grid[:-1] < grid[1:]
     weights = np.zeros_like(grid)
     weights[np.searchsorted(grid, nodes)] = node_weights
     pdf = np.zeros_like(grid)
@@ -2095,18 +2138,12 @@ def _mixture_marginal(
         assert (
             fit.d_grid is not None and fit.d_pdf is not None and fit.d_cdf is not None
         )
-        pdf += weight * np.interp(grid, fit.d_grid, fit.d_pdf, left=0.0, right=0.0)
-        cdf += weight * _project_cdf(grid, fit.d_grid, fit.d_pdf, fit.d_cdf)
-    if panel_order == 32:
-        fit = components[0][1]
-        k, n = fit.data["correct"], fit.data["total"]
-        density = prior._log_kernel_on_interval(grid, *bounds)
-        density += k * np.log(psi(grid, fit.protocol))
-        density += (n - k) * log1m_psi(grid, fit.protocol)
-        pdf = np.exp(density - np.max(density))
+        mass, density = _project_marginal(grid, right, fit.d_grid, fit.d_pdf, fit.d_cdf)
+        pdf += weight * density
+        cdf += weight * mass
     pdf /= weights @ pdf
-    cdf[-1] = 1.0
-    return grid, weights, pdf, np.maximum.accumulate(cdf)
+    cdf[grid >= max(g[-1] for g in component_grids)] = 1.0
+    return grid, weights, pdf, np.maximum.accumulate(np.clip(cdf, 0.0, 1.0))
 
 
 def _mixture_fit(
@@ -2208,7 +2245,7 @@ def _mixture_fit(
         median, hdi = base.median, base.hdi_95
     else:
         grid, quad, pdf, cdf = _mixture_marginal(
-            parts, db, 32 if tp is None else 16, dp
+            parts, db, 32 if tp is None else 16
         )
         median = float(_invert_cdf_hermite(0.5, grid, pdf, cdf))
         hdi = _hdi_from_grid(grid, pdf, cdf)

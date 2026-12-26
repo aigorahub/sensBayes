@@ -219,7 +219,12 @@ def _hdi_from_grid_njit(
     falling = False
     single_peak = True
     for i in range(1, len(pdf)):
-        if 1e-12 < cdf[i] < 1 - 1e-12 and cdf[i] == cdf[i - 1]:
+        if (
+            0.0 < cdf[i] < 1.0
+            and cdf[i] == cdf[i - 1]
+            and grid[i] > grid[i - 1]
+            and (1e-12 < cdf[i] < 1 - 1e-12 or pdf[i] == pdf[i - 1] == 0)
+        ):
             single_peak = False
             break
         change = pdf[i] - pdf[i - 1]
