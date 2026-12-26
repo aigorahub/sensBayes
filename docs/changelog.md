@@ -49,4 +49,4 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Related packages
 
-Frequentist sensory discrimination models are available in [sensPy](https://github.com/aigorahub/sensPy) (0.3.0 on GitHub) and [sensR](https://cran.r-project.org/package=sensR) (1.5-5 on [GitHub](https://github.com/runehaubo/sensR)). The A-not-A false-alarm convention is consistent across the packages.
+Frequentist sensory discrimination models are available in [sensPy](https://github.com/aigorahub/sensPy) (0.3.0 on GitHub) and [sensR](https://cran.r-project.org/package=sensR) (1.5-5 on [GitHub](https://github.com/aigorahub/sensR)). The A-not-A false-alarm convention is consistent across the packages.
