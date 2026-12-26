@@ -133,7 +133,9 @@ def build_hierarchical_result(
     ess_bulk_vals = _flatten_stat_values(ess_bulk_map, headline_vars)
     ess_tail_vals = _flatten_stat_values(ess_tail_map, headline_vars)
 
+    chain_count = int(post_ds.sizes["chain"])
     diagnostics: dict[str, Any] = {
+        "n_chains": chain_count,
         "rhat": rhat_map,
         "max_rhat": _safe_max(rhat_vals),
         "max_rhat_all": _safe_max(all_rhat_vals),
@@ -151,7 +153,6 @@ def build_hierarchical_result(
     if sample_sec is not None:
         diagnostics["sample_sec"] = float(sample_sec)
 
-    chain_count = int(post_ds.sizes["chain"])
     failures = []
     if divergences is not None and divergences > 0:
         failures.append(f"{divergences} divergences")
@@ -303,6 +304,7 @@ def build_ranking_result(
     tail_values = _flatten_stat_values(tail, names)
     max_rhat = _safe_max(rhat_values)
     diagnostics = {
+        "n_chains": chain_count,
         "rhat": rhat,
         "max_rhat": max_rhat,
         "max_rhat_all": max_rhat,

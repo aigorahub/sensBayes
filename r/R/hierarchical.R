@@ -306,6 +306,7 @@ hierarchical_discrim <- function(
   sample_sec <- proc.time()[["elapsed"]] - t1
 
   draws_df <- posterior::as_draws_df(fit$draws())
+  actual_chains <- posterior::nchains(draws_df)
   # Standardize optional 1-element vector names cleanly while preserving draws_df attrs.
   if ("sigma_session[1]" %in% posterior::variables(draws_df)) {
     draws_df <- posterior::rename_variables(draws_df, sigma_session = "sigma_session[1]")
@@ -334,7 +335,7 @@ hierarchical_discrim <- function(
 
   pan_vars <- grep("^dprime_panelist\\[", names(draws_df), value = TRUE)
   headline_vars <- c(scalar_params, pan_vars)
-  rhat_for_fit <- if (chains > 1L) posterior::rhat else function(draws) NA_real_
+  rhat_for_fit <- if (actual_chains > 1L) posterior::rhat else function(draws) NA_real_
   diag_tbl <- posterior::summarise_draws(
     posterior::subset_draws(draws_df, variable = headline_vars),
     "mean", "sd", "median",
@@ -357,7 +358,7 @@ hierarchical_discrim <- function(
   max_rhat_all <- .safe_max_r(c(diag_tbl$rhat, latent_rhat$rhat))
   min_ess_bulk <- .safe_min_r(diag_tbl$ess_bulk)
   min_ess_tail <- .safe_min_r(diag_tbl$ess_tail)
-  .warn_headline_diagnostics(diag_tbl, num_div, chains)
+  .warn_headline_diagnostics(diag_tbl, num_div, actual_chains)
 
   extra_labels <- list()
   if (!is.null(sess)) extra_labels$session <- sess$labels
@@ -385,6 +386,7 @@ hierarchical_discrim <- function(
       diagnostics = list(
         summary_table = diag_tbl,
         num_divergent = num_div,
+        n_chains = actual_chains,
         max_rhat = max_rhat,
         max_rhat_all = max_rhat_all,
         min_ess_bulk = min_ess_bulk,

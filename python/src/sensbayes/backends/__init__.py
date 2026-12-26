@@ -54,14 +54,13 @@ def load_backend(backend: str, *, sampler: str | None = None) -> ModuleType:
             install_cmd = 'pip install "sensbayes[bayes]"'
 
     missing = [m for m in extra_mods if importlib.util.find_spec(m) is None]
+    gh_cmd = f'pip install "sensbayes[{extra_name}] @ {_GITHUB_SUBDIR}"'
+    instructions = f"  {install_cmd}\nor from GitHub:\n  {gh_cmd}"
     if missing:
-        gh_cmd = f'pip install "sensbayes[{extra_name}] @ {_GITHUB_SUBDIR}"'
         raise ImportError(
             f"Backend {key!r} (sampler={sampler!r}) requires missing optional "
             f"package(s): {', '.join(missing)}. Install with:\n"
-            f"  {install_cmd}\n"
-            f"or from GitHub:\n"
-            f"  {gh_cmd}"
+            f"{instructions}"
         )
 
     module_name = f"sensbayes.backends.{key}_backend"
@@ -70,5 +69,5 @@ def load_backend(backend: str, *, sampler: str | None = None) -> ModuleType:
     except ModuleNotFoundError as exc:
         raise ImportError(
             f"Backend module {module_name!r} is unavailable. Install extras with:\n"
-            f"  {install_cmd}"
+            f"{instructions}"
         ) from exc

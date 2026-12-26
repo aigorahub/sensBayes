@@ -56,7 +56,7 @@
   as.numeric(delta)
 }
 
-.warn_probability_boundary <- function(object, target, delta, relation) {
+.probability_lower_bound <- function(object, target) {
   bound <- -Inf
   label <- NULL
   nonnegative <- isTRUE(object$mu_prior_is_nonnegative)
@@ -70,6 +70,13 @@
              startsWith(target, "dprime_panelist[")) {
     bound <- 0
   }
+  list(bound = bound, label = label)
+}
+
+.warn_probability_boundary <- function(object, target, delta, relation) {
+  support <- .probability_lower_bound(object, target)
+  bound <- support$bound
+  label <- support$label
   if (delta <= bound) {
     warning(
       sprintf("delta=%g is at or below the lower bound %s for %s. P(%s %s delta | y) is structurally %d.",

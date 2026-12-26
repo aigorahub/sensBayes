@@ -10,6 +10,42 @@
 
 ---
 
+## Start with your study
+
+### Open the local dashboard
+
+After [installation](#installation), run one command and enter your counts in the browser.
+
+- Run `sensbayes-dashboard` in a Python terminal.
+- Run `sensBayes::run_app()` in the R console.
+
+The dashboard runs on your computer. [Dashboard guide](docs/guide/dashboards.md)
+
+### Use an AI assistant
+
+Share [llms.txt](llms.txt) or ask your coding assistant to read the
+[bundled skill](skills/sensbayes/SKILL.md). Use the [full reference](llms-full.txt)
+for exact argument names and example scripts.
+
+### Run a short script
+
+The example uses a triangle test with 18 correct answers out of 30. Replace
+the counts and set `delta` to the smallest d-prime that matters to your decision.
+
+```python
+from sensbayes import discrim_bayes, interpret
+
+fit = discrim_bayes(18, 30, method="triangle")
+print(interpret(fit, delta=1.0))
+```
+
+```r
+library(sensBayes)
+
+fit <- discrim_bayes(18, 30, method = "triangle")
+cat(interpret(fit, delta = 1), "\n")
+```
+
 ## Overview
 
 `sensBayes` provides Bayesian sensory discrimination, conflict-aware historical borrowing, and Thurstonian ranking analysis in Python and R, with side-by-side Bayesian and frequentist interactive dashboards. Both packages share the same psychometric functions and exact ranking normalizer.

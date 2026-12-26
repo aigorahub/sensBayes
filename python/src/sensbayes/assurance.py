@@ -39,6 +39,14 @@ class AssuranceResult:
     hdi_prob: float
     reached_target: bool | None
     critical_k_range: tuple[int, int] | None
+    n_min: int | None = None
+    n_max: int | None = None
+
+    def interpret(self, delta: float | None = None, prob: float | None = None) -> str:
+        """Describe the plan in plain English using its fitted settings."""
+        from sensbayes.interpret import interpret
+
+        return interpret(self, delta, prob)
 
 
 def _prior_base_edges(design_prior: Prior) -> tuple[float, float, list[float]]:
@@ -428,6 +436,8 @@ def assurance(
                 hdi_prob=hdi_prob,
                 reached_target=True,
                 critical_k_range=range_c,
+                n_min=n_min,
+                n_max=n_max,
             )
         if val_c > best_seen_val:
             best_seen_n, best_seen_val, best_seen_range = cand, val_c, range_c
@@ -444,4 +454,6 @@ def assurance(
         hdi_prob=hdi_prob,
         reached_target=False,
         critical_k_range=best_seen_range,
+        n_min=n_min,
+        n_max=n_max,
     )

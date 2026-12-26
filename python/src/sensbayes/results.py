@@ -395,6 +395,12 @@ class BayesDiscrimResult:
             return param
         return "dprime_pop" if self.is_hierarchical else "d_prime"
 
+    def interpret(self, delta: float | None = None, prob: float | None = None) -> str:
+        """Describe the fit in plain English at the supplied action standard."""
+        from sensbayes.interpret import interpret
+
+        return interpret(self, delta, prob)
+
     def _panelist_labels_for_count(self, count: int) -> list[str]:
         return self.panelist_labels or [str(i) for i in range(count)]
 
@@ -442,9 +448,7 @@ class BayesDiscrimResult:
             return _hdi_from_grid(self.d_grid, self.d_pdf, self.d_cdf, prob=eff_prob)
         return _hdi_from_samples(self._get_draws_1d(target), prob=eff_prob)
 
-    def _warn_probability_boundary(
-        self, target: str, delta: float, relation: str
-    ) -> None:
+    def _probability_lower_bound(self, target: str) -> tuple[float, str]:
         bound = -math.inf
         bound_label = ""
         if not self.is_hierarchical and target == "d_prime" and self.d_grid is not None:
@@ -459,6 +463,12 @@ class BayesDiscrimResult:
             or (self.is_hierarchical and target.startswith("dprime_panelist["))
         ):
             bound = 0.0
+        return bound, bound_label
+
+    def _warn_probability_boundary(
+        self, target: str, delta: float, relation: str
+    ) -> None:
+        bound, bound_label = self._probability_lower_bound(target)
         if delta <= bound:
             warnings.warn(
                 f"delta={delta:g} is at or below the lower bound "

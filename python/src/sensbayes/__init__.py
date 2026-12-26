@@ -22,6 +22,7 @@ from sensbayes.historical import (
     prior_ess,
     prior_from_history,
 )
+from sensbayes.interpret import interpret
 from sensbayes.priors import (
     HalfNormal,
     MixturePrior,
@@ -58,6 +59,7 @@ __all__ = [
     "discrim_bayes",
     "hierarchical_discrim",
     "assurance",
+    "interpret",
     "HistoricalPriorResult",
     "PriorConflictResult",
     "PriorESSResult",

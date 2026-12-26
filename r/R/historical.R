@@ -446,10 +446,13 @@ prior_from_history <- function(studies, method = NULL, mu_prior = NULL,
   if (mixture$error > l1_tol) {
     warning(sprintf("Historical mixture l1_error %.6g exceeds l1_tol %g.", mixture$error, l1_tol), call. = FALSE)
   }
+  map_prior <- mixture$prior
+  attr(map_prior, "from_history") <- TRUE
   prior <- if (robust_weight > 0) {
-    prior_mixture(list(mixture$prior, robust_prior), c(1 - robust_weight, robust_weight))
-  } else mixture$prior
-  structure(list(prior = prior, map_prior = mixture$prior,
+    prior_mixture(list(map_prior, robust_prior), c(1 - robust_weight, robust_weight))
+  } else map_prior
+  attr(prior, "from_history") <- TRUE
+  structure(list(prior = prior, map_prior = map_prior,
                  robust_component = robust_prior, robust_weight = robust_weight,
                  l1_error = mixture$error, hyper_summary = list(
                    mu = .history_hyper_summary(fit$mu_axis, colSums(joint_mass)),
