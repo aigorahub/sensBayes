@@ -24,13 +24,15 @@ Use `discrim_bayes` with the same `method` strings in Python and R. For forced c
 | Chose A, no preference, or B | `twoac` | `data=[n_a, n_no_pref, n_b]` | `data=c(n_a, n_no_pref, n_b)` |
 | Ordered every product in a presented set | `ranking_bayes` and `ranking_mle` | `rankings, counts, order` | `rankings, counts, order` |
 
-An A-not-A false alarm is an A response to a Not-A sample. In same-different, the response comes first. The Python named counts in vector order are `nsamesame, ndiffsame, nsamediff, ndiffdiff`. Keep no-preference responses in the middle bin for 2-AC.
+An A-not-A false alarm is an A response to a Not-A sample. In same-different, the response comes first. The Python named counts in vector order are `nsamesame, ndiffsame, nsamediff, ndiffdiff`.
+
+In 2-AC, keep the order A, no preference, B. Positive d-prime favors B. The default `HalfNormal(1.5)` (`prior_half_normal(1.5)` in R) excludes A-favoring effects. Use `dprime_prior=Normal(0, 1.5)` in Python or `dprime_prior=prior_normal(0, 1.5)` in R to allow preference in either direction. Under a signed prior, `prob_similar` gives the directional probability P(d' < delta). For practical similarity report P(|d'| < delta), and for a meaningful difference report P(|d'| > delta). The signed `interpret()` summary reports both.
 
 Use Tier 1 for unreplicated discrimination and for aggregate rankings of two or three products with equal dependency. Repeated discrimination by the same assessor calls for a panelist model if dependence matters, which is supported for forced choice. Use subject-level ranking for repeated ranking blocks when subject variation matters. Use the public [single-fetch reference](https://aigorahub.github.io/sensBayes/llms-full.txt) for exact call signatures and Tier 2 settings.
 
 ## Explain the result
 
-Ask how small a difference matters before fitting. State the agreed `delta` and use it for both `prob_different` and `prob_similar`. Explain d-prime as a standardized sensory difference. Explain a 95% highest-density interval as a range containing 95% of the fitted posterior, concentrated where the posterior is highest. For a hierarchical discrimination fit, the default summary is for population-median d-prime across assessors.
+Ask how small a difference matters before fitting. State the agreed `delta` and report both posterior chances at that threshold. For signed priors, use the two-sided interpretation above. Explain d-prime as a standardized sensory difference. Explain a 95% highest-density interval as a range containing 95% of the fitted posterior, concentrated where the posterior is highest. For a hierarchical discrimination fit, the default summary is for population-median d-prime across assessors.
 
 Report both posterior probabilities and the classical exact results where the forced-choice comparison applies. State the test assumptions. A nonsignificant difference p-value leaves parity unresolved. If the sampling design is uncertain, or neither posterior chance reaches the decision threshold, report the result as inconclusive. Keep credible intervals separate from frequentist confidence intervals. An interval crossing the action standard leaves both practical outcomes plausible.
 
@@ -38,7 +40,7 @@ Use historical borrowing only for internal R&D decisions. Borrowed evidence must
 
 Pair aggregate `ranking_bayes` with `ranking_mle` on the same human data. If the MLE fails, state the status. With `soft_pmfs`, always run the human-only case at weight zero and at least one positive weight. Report what changes. Keep soft forecasts out of trial counts, and describe weighted likelihoods as pseudo-likelihoods. Free dependency requires a common block size of at least three, and suppresses the omnibus equal-location p-value.
 
-For every Tier 2 fit, inspect R-hat, bulk and tail effective sample sizes, and divergences before interpreting estimates. Investigate R-hat above 1.01, low effective sample size, or any divergence. When diagnostics are unavailable, say so.
+For every Tier 2 fit, inspect R-hat, bulk and tail effective sample sizes, and divergences before interpreting estimates. Investigate R-hat above 1.01, bulk or tail ESS below 100 per chain, or any divergence. When diagnostics are unavailable, say so.
 
 ## Recipes
 
@@ -126,8 +128,8 @@ Inspect any mixture approximation warning. Review the conflict result and prior 
 ```python
 from sensbayes import discrim_bayes, prior_from_history
 
-past = [(k, 30) for k in (8, 12, 16, 20, 24, 28)]
-history = prior_from_history(past, "tetrad", max_components=4)
+past = [(k, 30) for k in (17, 19, 18, 20, 18)]
+history = prior_from_history(past, "tetrad", max_components=4, l1_tol=0.02)
 print(history.interpret())
 print(history.evaluate_conflict(16, 31).interpret())
 print(discrim_bayes(16, 31, method="tetrad").interpret(delta=1.0))
@@ -137,8 +139,8 @@ print(discrim_bayes(16, 31, method="tetrad", dprime_prior=history.prior).interpr
 ```r
 library(sensBayes)
 
-past <- data.frame(correct = c(8, 12, 16, 20, 24, 28), total = 30)
-history <- prior_from_history(past, method = "tetrad", max_components = 4L)
+past <- data.frame(correct = c(17, 19, 18, 20, 18), total = 30)
+history <- prior_from_history(past, method = "tetrad", max_components = 4L, l1_tol = .02)
 cat(interpret(history), "\n")
 cat(interpret(prior_conflict(history, 16, 31)), "\n")
 cat(interpret(discrim_bayes(16, 31, method = "tetrad"), delta = 1), "\n")
@@ -157,7 +159,7 @@ plan = assurance(method="tetrad", design_prior=1.5, delta=0.5, target_assurance=
 print(plan.interpret())
 ```
 
-In R, `sensBayes::run_app()` opens the Sample size tab for interactive assurance, exact power, and boundary risk. In a script, the fixed-design assurance scan below sums the binomial probabilities of the counts that meet the Bayesian rule. Both scripts stop at the first crossing. The dashboard also checks whether the target holds through the end of the scan.
+In R, `sensBayes::run_app()` opens on Compare. Select Sample size for interactive assurance, exact power, and boundary risk. In a script, the fixed-design assurance scan below sums the binomial probabilities of the counts that meet the Bayesian rule. Both scripts stop at the first crossing. The dashboard also checks whether the target holds through the end of the scan.
 
 ```r
 library(sensBayes)

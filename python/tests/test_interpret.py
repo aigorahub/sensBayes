@@ -26,7 +26,9 @@ ROOT = Path(__file__).resolve().parents[2]
 def test_discrimination_includes_both_chances_and_fitted_interval():
     fit = discrim_bayes(18, 30, method="triangle", hdi_prob=0.8)
     text = interpret(fit, delta=1)
-    assert text == fit.interpret()
+    assert text == fit.interpret(delta=1)
+    assert "your threshold of 1 d-prime" in text
+    assert "the default threshold of 1 d-prime" in fit.interpret()
     assert "triangle" in text and "80% highest-density interval" in text
     assert f"{100 * fit.prob_different(1):.3g}%" in text
     assert f"{100 * fit.prob_similar(1):.3g}%" in text
@@ -57,7 +59,68 @@ def test_criterion_and_hierarchical_interpretation():
         n_not_a=20,
         dprime_prior=Normal(),
     )
-    assert "below the directional cutoff" in signed.interpret()
+    assert "the magnitude of d-prime" in signed.interpret()
+
+
+@pytest.mark.parametrize("counts, favored", [([90, 0, 10], "A"), ([10, 0, 90], "B")])
+def test_signed_twoac_uses_both_tails(counts, favored):
+    fit = discrim_bayes(method="twoac", data=counts, dprime_prior=Normal(0, 1.5))
+    if favored == "A":
+        assert fit.prob_similar(1) > 0.9995
+    text = fit.interpret()
+    assert "the magnitude of d-prime above it is >99.9%" in text
+    assert "the chance below it is <0.1%" in text
+    assert f"favoring {favored} is >99.9%" in text
+    assert "strongly supports a difference large enough to matter" in text
+    assert "too small to matter" not in text
+
+
+def test_probability_format_and_decision_cutoffs():
+    fit = discrim_bayes(12, 24)
+    assert "99.99% highest-density interval" in fit.interpret(prob=0.9999)
+    assert "mean estimate of d-prime is 0." in replace(fit, mean=3.85e-17).interpret()
+    sampled = replace(
+        fit,
+        engine="numpyro",
+        posterior_draws={"dprime_pop": np.array([[0.5] + [1.5] * 9999])},
+    )
+    assert "above it is >99.9%" in sampled.interpret()
+    assert "below it is <0.1%" in sampled.interpret()
+    assert "above it is 100%" in sampled.interpret(delta=0.1)
+    assert "below it is 0%" in sampled.interpret(delta=0.1)
+    for n_high, wording in [(9499, "leans toward"), (7999, "inconclusive")]:
+        draws = np.array([[0.5] * (10000 - n_high) + [1.5] * n_high])
+        assert (
+            wording
+            in replace(sampled, posterior_draws={"dprime_pop": draws}).interpret()
+        )
+
+
+def test_discrimination_sampling_uses_chain_count_and_checks_missing_diagnostics():
+    sampled = replace(
+        discrim_bayes(12, 24),
+        engine="numpyro",
+        posterior_draws={"dprime_pop": np.tile([0.6, 0.8, 1.2, 1.4], (4, 1))},
+        diagnostics={
+            "n_chains": 4,
+            "max_rhat": 1.0,
+            "divergences": 0,
+            "min_ess_bulk": 200.0,
+            "min_ess_tail": 400.0,
+        },
+    )
+    assert "effective sample size is below 400" in sampled.interpret()
+    missing = replace(
+        sampled,
+        diagnostics={
+            "n_chains": 4,
+            "max_rhat": float("nan"),
+            "divergences": 0,
+            "min_ess_bulk": float("nan"),
+        },
+    )
+    assert "R-hat is unavailable" in missing.interpret()
+    assert "effective sample size is unavailable" in missing.interpret()
 
 
 def test_history_and_conflict_interpretation():
@@ -76,6 +139,23 @@ def test_history_and_conflict_interpretation():
     assert "did not flag" in compatible.interpret()
     assert "strong disagreement" in conflict.interpret()
     assert "Bayes factor" in conflict.interpret()
+    mild = replace(compatible, level="mild", p_predictive=0.08)
+    assert "85% after" in mild.interpret()
+    assert "prior predictive p-value is 8%" in mild.interpret()
+
+
+def test_near_guessing_history_reports_predictive_mean_and_spread():
+    history = prior_from_history(
+        [(k, 30) for k in (10, 9, 11, 8, 10, 9)], "tetrad", l1_tol=0.2
+    )
+    assert history.hyper_summary["mu"]["mean"] < 0
+    text = history.interpret()
+    assert "Before applying the safeguard" in text
+    assert "predicted d-prime for a new comparable study" in text
+    assert f"mean of {history.map_summary['mean']:.3g}" in text
+    assert f"standard deviation of {history.map_summary['sd']:.3g}" in text
+    borrowed = discrim_bayes(16, 31, method="tetrad", dprime_prior=history.prior)
+    assert "internal R&D decisions only" in borrowed.interpret()
 
 
 def test_ranking_interpretation_keeps_probability_ties_in_product_order():
@@ -102,6 +182,31 @@ def test_ranking_interpretation_keeps_probability_ties_in_product_order():
     assert "Relative to A" in text and "80% credible interval" in text
     assert "vary by subject" in text and "weighted soft rankings" in text
     assert "1 divergent transition" in text
+    assert "99.99% credible interval" in replace(changed, hdi_prob=0.9999).interpret()
+    sampled = replace(
+        changed,
+        diagnostics={
+            "n_chains": 4,
+            "max_rhat": 1.0,
+            "divergences": 0,
+            "min_ess_bulk": 200.0,
+            "min_ess_tail": float("nan"),
+        },
+    )
+    assert "effective sample size is below 400" in sampled.interpret()
+    assert "effective sample size is unavailable" in sampled.interpret()
+
+
+def test_disconnected_ranking_has_no_overall_leader():
+    with pytest.warns(UserWarning, match="Disconnected comparison graph"):
+        fit = ranking_bayes(
+            [("A", "B"), ("B", "A")], counts=[12, 8], products=["A", "B", "C"]
+        )
+    assert fit.disconnected
+    text = fit.interpret()
+    assert "Cross-group comparisons rely on the prior" in text
+    assert "best" not in text and "highest estimated location" not in text
+    assert "Relative to" not in text
 
 
 def test_positive_soft_weight_changes_the_interpretation():
@@ -111,6 +216,11 @@ def test_positive_soft_weight_changes_the_interpretation():
     mixed = ranking_bayes(**kwargs, soft_pmfs=[{**soft, "weight": 0.5}])
     assert "soft rankings" not in human.interpret()
     assert "soft rankings" in mixed.interpret()
+    assert "weighted pseudo-likelihood" in mixed.interpret()
+    weighted = ranking_bayes(**kwargs, weights=[0.5, 1.0])
+    assert weighted.has_non_unit_weights and not weighted.has_soft_rankings
+    assert "weighted pseudo-likelihood" in weighted.interpret()
+    assert "weighted pseudo-likelihood" not in human.interpret()
 
 
 def test_ranking_mle_never_invents_an_omnibus_pvalue():
@@ -133,19 +243,33 @@ def test_ranking_mle_never_invents_an_omnibus_pvalue():
 
 
 def test_assurance_uses_the_plan_settings():
-    plan = assurance(method="tetrad", target_assurance=0.8, delta=0.5)
+    plan = assurance(
+        method="tetrad", target_assurance=0.8, delta=0.5, n_min=10, n_max=100
+    )
     msg = plan.interpret()
-    assert f"{plan.sample_size} trials" in msg
+    assert (
+        plan.reached_target and f"among sizes tried is {plan.sample_size} trials" in msg
+    )
+    assert "range was 10 to 100 trials" in msg
     assert "target was 80%" in msg and "boundary Type I error" in msg
     assert plan.interpret(delta=1.5) == msg
-    assert (
-        "No sample size met the target"
-        in replace(plan, reached_target=False).interpret()
+    missed = assurance(
+        method="tetrad", target_assurance=0.8, delta=0.5, n_min=1, n_max=2
     )
+    assert missed.reached_target is False
+    assert "No sample size met the target among sizes tried" in missed.interpret()
+    assert "range was 1 to 2 trials" in missed.interpret()
     width = assurance(
         method="twoafc", sample_size=12, criterion="hdi_width", max_hdi_width=2
     )
     assert "95% interval no wider than 2 d-prime" in width.interpret()
+
+
+@pytest.mark.parametrize("criterion", ["difference", "similarity"])
+def test_empty_assurance_rejection_set_has_zero_boundary_risk(criterion):
+    plan = assurance(method="tetrad", sample_size=1, criterion=criterion, delta=1)
+    assert plan.critical_k_range is None
+    assert "chance of a false call is 0% (boundary Type I error)" in plan.interpret()
 
 
 @pytest.mark.parametrize("delta", [0, -1, float("inf"), float("nan"), True])

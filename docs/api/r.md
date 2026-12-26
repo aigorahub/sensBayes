@@ -6,9 +6,11 @@ Complete reference for every exported function and `sensbayes_fit` S3 method in 
 
 `interpret(x, ...)` returns a character string for a discrimination fit,
 historical prior, prior conflict check, Bayesian ranking fit, or maximum
-likelihood ranking. For discrimination, use `interpret(fit, delta=1, prob=NULL)`.
-Set `delta` to the action standard. Supply `prob` to override the fitted credible
-interval mass. Ranking uses the interval reported by the fit.
+likelihood ranking. For discrimination, use `interpret(fit, delta=NULL, prob=NULL)`.
+Omitting `delta` uses 1 d-prime. Set it to your action standard. Supply `prob` to override the fitted credible
+interval mass. With a signed discrimination prior, the summary compares
+the magnitude of d-prime with the action standard. Ranking uses the interval
+reported by the fit.
 
 ```r
 fit <- sensBayes::discrim_bayes(18, 30, method = "triangle")

@@ -58,7 +58,10 @@ in the input when the analysis needs subject-level variation.
   Python additionally accepts `nsamesame, ndiffsame, nsamediff, ndiffdiff`.
   In R use `data=c(ss, ds, sd, dd)`.
 - For 2-AC, use `data=[n_a, n_no_pref, n_b]` in Python and
-  `data=c(n_a, n_no_pref, n_b)` in R. Keep the middle count.
+  `data=c(n_a, n_no_pref, n_b)` in R. Keep the middle count. Positive d-prime
+  favors B. The default `HalfNormal(1.5)` (`prior_half_normal(1.5)` in R)
+  excludes A-favoring effects. Fit `dprime_prior=Normal(0, 1.5)` in Python or
+  `dprime_prior=prior_normal(0, 1.5)` in R for preference in either direction.
 
 ## Model and reporting choices
 
@@ -68,14 +71,16 @@ variation, use `hierarchical_discrim`. Three criterion protocols use Tier 1.
 For subject-level rankings, use `hierarchical_ranking_bayes`. Aggregate ranking
 with free dependency or more than three products also uses Tier 2.
 Check R-hat, bulk and tail effective sample size, and divergences on Tier 2.
-Resolve R-hat above 1.01, low effective sample sizes, or any divergences.
+Investigate R-hat above 1.01, bulk or tail ESS below 100 per chain,
+or any divergence. Flag unavailable diagnostics.
 
 Set the smallest actionable difference, `delta`, before looking at results.
-Report `prob_different` and `prob_similar` at that same threshold alongside the
-classical exact test when applicable. A nonsignificant p-value leaves
+Report both posterior decision probabilities at that same threshold alongside
+the classical exact test when applicable. A nonsignificant p-value leaves
 parity unresolved. Separate a credible interval for the fitted posterior from a confidence
-interval for a frequentist procedure. For signed scales, distinguish being
-below a directional cutoff from being close to zero in either direction.
+interval for a frequentist procedure. On signed scales, `prob_similar` gives
+the directional P(d' < delta). Practical similarity is P(|d'| < delta)
+and practical difference is P(|d'| > delta). Use `interpret()` to report both.
 The default hierarchical discrimination summaries concern population-median
 d-prime. The latent `mu_dprime` is on a different scale.
 
@@ -150,7 +155,7 @@ hierarchical_ranking_bayes(rankings=None, *, subject_id=None, counts=None, weigh
 ranking_mle(rankings=None, *, counts=None, weights=None, soft_pmfs=None,
             products=None, reference=None, dependency="equal", order="low_to_high",
             delta=None, conf_level=0.95)
-interpret(result, delta=1.0, prob=None)
+interpret(result, delta=None, prob=None)
 HalfNormal(scale=1.5)
 Normal(loc=0.0, scale=2.0)
 TruncatedNormal(loc=0.0, scale=1.5, lower=0.0, upper=inf)
@@ -213,9 +218,10 @@ On discrimination fits, Python uses `fit.hdi(prob=None, param=None)`,
 `fit.prob_similar(delta, param=None)`, and `fit.prob_different(delta=0.0, param=None)`.
 R uses `hdi(fit, prob=NULL, param=NULL)`, `prob_similar(fit, delta, param=NULL)`,
 and `prob_different(fit, delta=0, param=NULL)`.
-Python supports `fit.interpret(delta=1.0, prob=None)` on each result type.
-R uses `interpret(fit, delta=1, prob=NULL)`. Only discrimination uses the
-supplied `delta` or an interval mass override. Ranking uses the fitted interval.
+Python supports `fit.interpret(delta=None, prob=None)` on each result type.
+R discrimination uses `interpret(fit, delta=NULL, prob=NULL)`. Omitting
+`delta` uses the default of 1 d-prime. Supply your own threshold. Ranking
+uses the fitted interval.
 For assurance Python uses the fitted design settings and can report the
 false-call probability at the action standard for a difference or similarity rule.
 
@@ -311,8 +317,8 @@ Inspect any mixture approximation warning. Review the conflict result and prior 
 ```python
 from sensbayes import discrim_bayes, prior_from_history
 
-past = [(k, 30) for k in (8, 12, 16, 20, 24, 28)]
-history = prior_from_history(past, "tetrad", max_components=4)
+past = [(k, 30) for k in (17, 19, 18, 20, 18)]
+history = prior_from_history(past, "tetrad", max_components=4, l1_tol=0.02)
 print(history.interpret())
 print(history.evaluate_conflict(16, 31).interpret())
 print(discrim_bayes(16, 31, method="tetrad").interpret(delta=1.0))
@@ -322,8 +328,8 @@ print(discrim_bayes(16, 31, method="tetrad", dprime_prior=history.prior).interpr
 ```r
 library(sensBayes)
 
-past <- data.frame(correct = c(8, 12, 16, 20, 24, 28), total = 30)
-history <- prior_from_history(past, method = "tetrad", max_components = 4L)
+past <- data.frame(correct = c(17, 19, 18, 20, 18), total = 30)
+history <- prior_from_history(past, method = "tetrad", max_components = 4L, l1_tol = .02)
 cat(interpret(history), "\n")
 cat(interpret(prior_conflict(history, 16, 31)), "\n")
 cat(interpret(discrim_bayes(16, 31, method = "tetrad"), delta = 1), "\n")
@@ -342,7 +348,7 @@ plan = assurance(method="tetrad", design_prior=1.5, delta=0.5, target_assurance=
 print(plan.interpret())
 ```
 
-In R, `sensBayes::run_app()` opens the Sample size tab for interactive assurance, exact power, and boundary risk. In a script, the fixed-design assurance scan below sums the binomial probabilities of the counts that meet the Bayesian rule. Both scripts stop at the first crossing. The dashboard also checks whether the target holds through the end of the scan.
+In R, `sensBayes::run_app()` opens on Compare. Select Sample size for interactive assurance, exact power, and boundary risk. In a script, the fixed-design assurance scan below sums the binomial probabilities of the counts that meet the Bayesian rule. Both scripts stop at the first crossing. The dashboard also checks whether the target holds through the end of the scan.
 
 ```r
 library(sensBayes)

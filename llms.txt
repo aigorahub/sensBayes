@@ -35,7 +35,7 @@ Use the same `method` strings in Python and R. For forced choice, pass `correct`
 | Sort six samples into two groups of three | `hexad` | `correct, total` |
 | Label each sample A or Not-A | `anota` | `hits, n_a, false_alarms, n_not_a` |
 | Label each pair same or different | `samediff` | `data` in order same/same, different/same, same/different, different/different (answer/truth) |
-| Choose A, no preference, or B | `twoac` | `data` in order A, no preference, B |
+| Choose A, no preference, or B | `twoac` | `data` in order `n_a, n_no_pref, n_b` |
 | Order every product the assessor saw | `ranking_bayes` and `ranking_mle` | `rankings`, optional `counts`, and default order `low_to_high` |
 
 ### Match Python and R names
@@ -53,6 +53,7 @@ Use the same `method` strings in Python and R. For forced choice, pass `correct`
 ### Guardrails
 
 - Ask for the action standard, `delta`, before fitting. Report both probabilities at that same threshold. A nonsignificant difference test leaves parity unresolved.
+- For 2-AC, positive d-prime favors B. The default `HalfNormal(1.5)` or `prior_half_normal(1.5)` excludes A-favoring effects. Use `Normal(0, 1.5)` or `prior_normal(0, 1.5)` as `dprime_prior` for either direction. Under a signed prior, P(d' < delta) is directional. Use P(|d'| < delta) for practical similarity and P(|d'| > delta) for practical difference. `interpret()` reports both.
 - Compare against exact forced-choice tests or the ranking MLE where valid. Keep confidence intervals and credible intervals labeled and check what a failed MLE means.
 - Use historical borrowing only for internal R&D decisions. Check comparability, conflict, and prior effective sample size. Retain a new-data-only fit. Borrowed evidence cannot stand alone for regulatory claim substantiation.
 - Prefer Tier 1 for unreplicated discrimination and for two- or three-product aggregate ranking with equal dependency. Use Tier 2 if the design needs panelist effects or if the ranking model exceeds the Tier 1 limits. Check R-hat, effective sample size, and divergences.

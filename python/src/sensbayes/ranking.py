@@ -278,6 +278,8 @@ class _RankingData:
     weighted: bool
     hierarchical: bool
     has_soft_rankings: bool
+    has_non_unit_weights: bool
+    disconnected: bool
 
     @property
     def blocks(self) -> list[tuple[int, ...]]:
@@ -525,6 +527,8 @@ def _prepare(
         any(row[4] for row in rows),
         hierarchical,
         len(rows) > active_hard,
+        any(row[4] for row in rows[:active_hard]),
+        len(components) > 1,
     )
 
 
@@ -643,8 +647,10 @@ class BayesRankingResult:
     diagnostics: dict[str, Any]
     hdi_prob: float = 0.95
     has_soft_rankings: bool = False
+    has_non_unit_weights: bool = False
+    disconnected: bool = False
 
-    def interpret(self, delta: float = 1.0, prob: float | None = None) -> str:
+    def interpret(self, delta: float | None = None, prob: float | None = None) -> str:
         """Describe the leading products and fitted intervals in plain English."""
         from sensbayes.interpret import interpret
 
@@ -1451,6 +1457,8 @@ def _report(
         diagnostics or {},
         hdi_prob=prob,
         has_soft_rankings=data.has_soft_rankings,
+        has_non_unit_weights=data.has_non_unit_weights,
+        disconnected=data.disconnected,
     )
 
 
@@ -2430,7 +2438,7 @@ class FrequentistRankingResult:
     dependency_lrt_p: float | None
     dependency_lrt_note: str | None
 
-    def interpret(self, delta: float = 1.0, prob: float | None = None) -> str:
+    def interpret(self, delta: float | None = None, prob: float | None = None) -> str:
         """Describe the maximum likelihood fit or its failure status."""
         from sensbayes.interpret import interpret
 

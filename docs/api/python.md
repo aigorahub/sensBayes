@@ -97,7 +97,9 @@ Call `interpret(fit, delta=1.0)` or `fit.interpret(delta=1.0)` for a
 plain-English summary. It supports discrimination, historical priors,
 prior conflict, Bayesian ranking, maximum likelihood ranking, and assurance.
 For discrimination, set the action standard and optionally change the
-credible interval mass with `prob`. Ranking and assurance use the original
+credible interval mass with `prob`. Omitting `delta` uses 1 d-prime.
+With a signed discrimination prior, the summary compares the magnitude of
+d-prime with the action standard. Ranking and assurance use the original
 fit settings. Read the narrative alongside the detailed result.
 
 ### `BayesDiscrimResult`

@@ -4,7 +4,7 @@ Start with the study design. Tell the assistant what each person saw and what th
 
 ## Give the assistant the package reference
 
-In Codex, Claude Code, Cursor, or Positron, open the project and ask the assistant to read `skills/sensbayes/SKILL.md`. In a chat tool such as ChatGPT, share [llms.txt](../llms.txt) and ask it to use the [full reference](../llms-full.txt) for signatures and examples. You can also share the [skill file](https://raw.githubusercontent.com/aigorahub/sensBayes/main/skills/sensbayes/SKILL.md) directly. Check that the installed version has the functions before running code.
+Share [llms.txt](https://aigorahub.github.io/sensBayes/llms.txt) or the [sensBayes skill](https://raw.githubusercontent.com/aigorahub/sensBayes/main/skills/sensbayes/SKILL.md) with your assistant. Both are available online when you install the package with pip or R. Ask the assistant to consult the [full reference](../llms-full.txt) for signatures and examples. If you cloned the repository, your coding assistant can also read `skills/sensbayes/SKILL.md` there. Check that the installed version has the functions before running code.
 
 Use invented or de-identified counts when developing the analysis. Keep assessor identifiers, proprietary formulations, and unpublished results in the local project if they cannot be shared with the assistant.
 

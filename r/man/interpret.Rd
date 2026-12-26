@@ -11,15 +11,15 @@
 \usage{
 interpret(x, ...)
 
-\method{interpret}{sensbayes_fit}(x, delta = 1, prob = NULL, ...)
+\method{interpret}{sensbayes_fit}(x, delta = NULL, prob = NULL, ...)
 
-\method{interpret}{sensbayes_historical_prior}(x, delta = 1, prob = NULL, ...)
+\method{interpret}{sensbayes_historical_prior}(x, delta = NULL, prob = NULL, ...)
 
-\method{interpret}{sensbayes_prior_conflict}(x, delta = 1, prob = NULL, ...)
+\method{interpret}{sensbayes_prior_conflict}(x, delta = NULL, prob = NULL, ...)
 
-\method{interpret}{sensbayes_ranking_fit}(x, delta = 1, prob = NULL, ...)
+\method{interpret}{sensbayes_ranking_fit}(x, delta = NULL, prob = NULL, ...)
 
-\method{interpret}{sensbayes_ranking_mle}(x, delta = 1, prob = NULL, ...)
+\method{interpret}{sensbayes_ranking_mle}(x, delta = NULL, prob = NULL, ...)
 }
 \arguments{
 \item{x}{A fitted discrimination or ranking result, historical prior, or
@@ -28,7 +28,7 @@ prior conflict result.}
 \item{...}{Additional arguments passed to methods.}
 
 \item{delta}{A finite positive action standard on the d-prime scale, used
-for discrimination results.}
+for discrimination results. The default is 1 d-prime.}
 
 \item{prob}{Optional interval mass strictly between zero and one. It
 changes the interval for discrimination. Ranking uses its fitted interval.}

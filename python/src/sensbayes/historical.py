@@ -68,7 +68,7 @@ class PriorConflictResult:
     weight_shift: float
     level: str
 
-    def interpret(self, delta: float = 1.0, prob: float | None = None) -> str:
+    def interpret(self, delta: float | None = None, prob: float | None = None) -> str:
         """Describe how the new result changes the historical weight."""
         from sensbayes.interpret import interpret
 
@@ -92,7 +92,7 @@ class HistoricalPriorResult:
     d_weights: FloatArray
     max_mass_error: float
 
-    def interpret(self, delta: float = 1.0, prob: float | None = None) -> str:
+    def interpret(self, delta: float | None = None, prob: float | None = None) -> str:
         """Describe the historical prior and its contribution to a new fit."""
         from sensbayes.interpret import interpret
 

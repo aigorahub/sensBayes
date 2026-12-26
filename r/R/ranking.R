@@ -268,6 +268,8 @@ ranking_probs <- function(mu, r = NULL, products = NULL,
       make_row(block, paths[active], normalized, weight, record[["subject_id"]], TRUE)
     }))
   }
+  hard_rows <- rows[seq_len(n)]
+  has_non_unit_weights <- any(vapply(hard_rows, function(row) row$mass > 0 && row$weighted, logical(1L)))
   soft_rows <- rows[seq_along(rows) > n]
   has_soft_rankings <- any(vapply(soft_rows, function(row) row$mass > 0, logical(1L)))
   rows <- Filter(function(row) row$mass > 0, rows)
@@ -343,6 +345,7 @@ ranking_probs <- function(mu, r = NULL, products = NULL,
   list(labels = labels, subjects = subjects, groups = groups, ref = ref,
        q = .ranking_helmert(m), dependency = dependency, order = order,
        sizes = sizes, hierarchical = hierarchical, has_soft_rankings = has_soft_rankings,
+       has_non_unit_weights = has_non_unit_weights, disconnected = length(components) > 1L,
        weighted = any(vapply(rows, "[[", logical(1L), "weighted")))
 }
 
@@ -969,7 +972,8 @@ ranking_probs <- function(mu, r = NULL, products = NULL,
                  correlation_matrix = correlation, tau_mu_summary = tau_summary,
                  subject_summary = subject_summary, predicted_probs = .ranking_predict(mu, weights, data, steps),
                  log_marginal_likelihood = evidence, diagnostics = diagnostics,
-                 hdi_prob = prob, has_soft_rankings = data$has_soft_rankings),
+                 hdi_prob = prob, has_soft_rankings = data$has_soft_rankings,
+                 has_non_unit_weights = data$has_non_unit_weights, disconnected = data$disconnected),
             class = "sensbayes_ranking_fit")
 }
 
@@ -1248,6 +1252,7 @@ ranking_probs <- function(mu, r = NULL, products = NULL,
   .warn_headline_diagnostics(diag, divergence, chains)
   max_rhat <- .safe_max_r(diag$rhat)
   diagnostics <- list(summary_table = diag, max_rhat = max_rhat, max_rhat_all = max_rhat,
+                      n_chains = chains,
                       min_ess_bulk = .safe_min_r(diag$ess_bulk), min_ess_tail = .safe_min_r(diag$ess_tail),
                       divergences = divergence, compile_sec = compile_sec, sample_sec = sample_sec)
   rank <- t(vapply(seq_len(n), function(j) order(mu[j, ], decreasing = TRUE), integer(m)))
