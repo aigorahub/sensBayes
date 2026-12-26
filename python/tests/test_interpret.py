@@ -10,6 +10,7 @@ import pytest
 import sensbayes
 from sensbayes import (
     Normal,
+    Prior,
     PriorConflictResult,
     Uniform,
     assurance,
@@ -83,7 +84,8 @@ def test_probability_format_and_decision_cutoffs():
     sampled = replace(
         fit,
         engine="numpyro",
-        posterior_draws={"dprime_pop": np.array([[0.5] + [1.5] * 9999])},
+        mu_prior_is_nonnegative=True,
+        posterior_draws={"dprime_pop": np.array([[0.7] + [1.5] * 9999])},
     )
     assert "above it is >99.9%" in sampled.interpret()
     assert "below it is <0.1%" in sampled.interpret()
@@ -93,7 +95,7 @@ def test_probability_format_and_decision_cutoffs():
         (9499, "94.99%", "leans toward"),
         (7999, "79.99%", "inconclusive"),
     ]:
-        draws = np.array([[0.5] * (10000 - n_high) + [1.5] * n_high])
+        draws = np.array([[0.7] * (10000 - n_high) + [1.5] * n_high])
         text = replace(sampled, posterior_draws={"dprime_pop": draws}).interpret()
         assert wording in text
         assert f"above it is {display}" in text
@@ -408,3 +410,46 @@ def test_atomic_historical_prior_carries_internal_use_note():
         fit = discrim_bayes(16, 31, method="tetrad", dprime_prior=prior)
         assert fit.priors["d_prime"]["from_history"] is True
         assert "internal R&D decisions only" in fit.interpret()
+
+
+def test_disjoint_prior_support_forces_magnitude_above_threshold():
+    prior = Prior.mixture([Uniform(-3, -2), Uniform(2, 3)], [0.5, 0.5])
+    fit = discrim_bayes(method="twoac", data=[5, 0, 5], dprime_prior=prior)
+    text = fit.interpret(delta=1)
+    assert "The prior support forces these probabilities to 100% above" in text
+    assert "the magnitude of d-prime above it is 100%" in text
+    assert "strongly supports" not in text and "leans toward" not in text
+
+
+def test_integration_bounds_can_force_an_outcome_with_an_unbounded_prior():
+    with pytest.warns(UserWarning, match="mass outside integration bounds"):
+        fit = discrim_bayes(2, 30, dprime_bounds=(0, 0.5))
+    text = fit.interpret(delta=1)
+    assert "The integration bounds force these probabilities to 0% above" in text
+    assert "and 100% below it" in text
+    assert "strongly supports" not in text and "leans toward" not in text
+
+
+def test_assurance_near_success_displays_above_target():
+    plan = assurance(
+        method="twoafc",
+        design_prior=1.192,
+        delta=1,
+        prob_threshold=0.5,
+        target_assurance=0.8002,
+        n_min=1,
+        n_max=1,
+    )
+    assert plan.reached_target is True
+    assert plan.assurance == pytest.approx(0.8003497821662815, abs=1e-12)
+    assert "is 80.035%. The target was 80.02%." in plan.interpret()
+
+
+def test_numerical_saturation_does_not_imply_exact_posterior_endpoints():
+    fit = discrim_bayes(method="twoac", data=[900, 5, 3], dprime_prior=Normal(0, 1.5))
+    text = fit.interpret()
+    assert "above it is >99.9%" in text
+    assert "below it is <0.1%" in text
+    assert "favoring A is >99.9%" in text and "favoring B is <0.1%" in text
+    assert "100%" not in text and " 0%" not in text
+    assert "forces" not in text

@@ -116,15 +116,16 @@ test_that("percentage precision preserves endpoints and raw decision cutoffs", {
   fit$mean <- 3.85e-17
   expect_match(interpret(fit), "mean estimate of d-prime is 0.", fixed = TRUE)
   fit$is_hierarchical <- TRUE
-  fit$draws <- data.frame(dprime_pop = c(.5, rep(1.5, 9999)))
+  fit$mu_prior_is_nonnegative <- TRUE
+  fit$draws <- data.frame(dprime_pop = c(.7, rep(1.5, 9999)))
   expect_match(interpret(fit), "above it is >99.9%", fixed = TRUE)
   expect_match(interpret(fit), "below it is <0.1%", fixed = TRUE)
   expect_match(interpret(fit, delta = .1), "above it is 100%", fixed = TRUE)
   expect_match(interpret(fit, delta = .1), "below it is 0%", fixed = TRUE)
-  fit$draws$dprime_pop <- c(rep(.5, 501), rep(1.5, 9499))
+  fit$draws$dprime_pop <- c(rep(.7, 501), rep(1.5, 9499))
   expect_match(interpret(fit), "leans toward")
   expect_match(interpret(fit), "above it is 94.99%", fixed = TRUE)
-  fit$draws$dprime_pop <- c(rep(.5, 2001), rep(1.5, 7999))
+  fit$draws$dprime_pop <- c(rep(.7, 2001), rep(1.5, 7999))
   expect_match(interpret(fit), "inconclusive")
   expect_match(interpret(fit), "above it is 79.99%", fixed = TRUE)
 })
@@ -207,7 +208,7 @@ test_that("interpret flags nonnegative preference and reversed A-not-A", {
   expect_false(grepl("too small to matter", text, fixed = TRUE))
 })
 
-test_that("ranking chances and an assurance miss stay below their cutoffs when displayed", {
+test_that("displayed ranking and assurance probabilities preserve decision comparisons", {
   fit <- ranking_bayes(list(c("A", "B"), c("B", "A")), counts = c(12, 8))
   for (chance in c(.7999, .9499)) {
     fit$product_summary$prob_best <- c(1 - chance, chance)
@@ -218,6 +219,12 @@ test_that("ranking chances and an assurance miss stay below their cutoffs when d
   p <- sum(stats::dbinom((0:1)[accepted], 1, psi(1.19, "twoafc")))
   expect_equal(p, 0.79995403716732, tolerance = 1e-12)
   expect_identical(sensBayes:::.interpret_percent(p, cutoffs = .8), "79.9954%")
+  p <- sum(stats::dbinom((0:1)[accepted], 1, psi(1.192, "twoafc")))
+  expect_equal(p, 0.8003497821662815, tolerance = 1e-12)
+  expect_identical(sensBayes:::.interpret_percent(p, cutoffs = .8002), "80.035%")
+  expect_identical(sensBayes:::.interpret_percent(.80020001, cutoffs = .8002), "80.02%")
+  expect_identical(sensBayes:::.interpret_percent(.79999999, cutoffs = .8),
+                   "just below 80%")
 })
 
 test_that("an atomic historical prior carries the internal-use note", {
@@ -229,4 +236,32 @@ test_that("an atomic historical prior carries the internal-use note", {
     expect_true(isTRUE(attr(fit$priors$d_prime, "from_history")))
     expect_match(interpret(fit), "internal R&D decisions only", fixed = TRUE)
   }
+})
+
+test_that("disjoint prior support forces the magnitude above the threshold", {
+  prior <- prior_mixture(list(prior_uniform(-3, -2), prior_uniform(2, 3)), c(.5, .5))
+  fit <- discrim_bayes(method = "twoac", data = c(5, 0, 5), dprime_prior = prior)
+  text <- interpret(fit, delta = 1)
+  expect_match(text, "The prior support forces these probabilities to 100% above", fixed = TRUE)
+  expect_match(text, "the magnitude of d-prime above it is 100%", fixed = TRUE)
+  expect_false(grepl("strongly supports|leans toward", text))
+})
+
+test_that("integration bounds can force an outcome with an unbounded prior", {
+  expect_warning(fit <- discrim_bayes(2, 30, dprime_bounds = c(0, .5)),
+                 "mass outside integration bounds")
+  text <- interpret(fit, delta = 1)
+  expect_match(text, "The integration bounds force these probabilities to 0% above", fixed = TRUE)
+  expect_match(text, "and 100% below it", fixed = TRUE)
+  expect_false(grepl("strongly supports|leans toward", text))
+})
+
+test_that("numerical saturation does not imply exact posterior endpoints", {
+  fit <- discrim_bayes(method = "twoac", data = c(900, 5, 3), dprime_prior = prior_normal(0, 1.5))
+  text <- interpret(fit)
+  expect_match(text, "above it is >99.9%", fixed = TRUE)
+  expect_match(text, "below it is <0.1%", fixed = TRUE)
+  expect_match(text, "favoring A is >99.9%", fixed = TRUE)
+  expect_match(text, "favoring B is <0.1%", fixed = TRUE)
+  expect_false(grepl("100%| 0%|forces", text))
 })

@@ -35,29 +35,31 @@ interpret.default <- function(x, ...) {
   }
 }
 
-.interpret_percent <- function(x, cutoffs = c(.80, .95)) {
-  if (x == 0) return("0%")
-  if (x == 1) return("100%")
+.interpret_percent <- function(x, cutoffs = c(.80, .95), exact_endpoints = TRUE) {
+  if (exact_endpoints && x == 0) return("0%")
+  if (exact_endpoints && x == 1) return("100%")
   scaled <- 100 * x
   compact <- sprintf("%.3g", scaled)
-  for (cutoff in cutoffs[x < cutoffs]) {
-    limit <- min(100 * cutoff, round(100 * cutoff, 12L))
-    crosses <- if (x > 0 && x < .0005) cutoff < .001 else
-      if (x >= .9995 && x < 1) TRUE else as.numeric(compact) >= limit
-    if (crosses) {
-      if (x >= .0005 && x < .9995) {
-        precise <- sprintf("%.6g", scaled)
-        if (as.numeric(precise) < limit) {
-          return(paste0(precise, "%"))
-        }
-      }
-      target <- .interpret_interval_percent(cutoff)
-      if (startsWith(target, "<") || startsWith(target, ">")) return("below the target")
-      return(paste("just below", target))
+  tiny <- x < .0005
+  saturated <- x >= .9995
+  for (cutoff in cutoffs) {
+    reached <- x >= cutoff
+    raw_limit <- 100 * cutoff
+    shown_limit <- round(raw_limit, 12L)
+    limit <- if (reached) max(raw_limit, shown_limit) else min(raw_limit, shown_limit)
+    preserves <- if (tiny) !reached && limit >= .1 else
+      if (saturated) reached && limit <= 99.9 else (as.numeric(compact) >= limit) == reached
+    if (preserves) next
+    precise <- sprintf("%.6g", scaled)
+    if (!tiny && !saturated && (as.numeric(precise) >= limit) == reached) {
+      return(paste0(precise, "%"))
     }
+    target <- .interpret_interval_percent(cutoff)
+    if (startsWith(target, "<") || startsWith(target, ">")) target <- "the target"
+    return(paste(if (reached) "at least" else "just below", target))
   }
-  if (x > 0 && x < .0005) return("<0.1%")
-  if (x >= .9995 && x < 1) return(">99.9%")
+  if (tiny) return("<0.1%")
+  if (saturated) return(">99.9%")
   paste0(compact, "%")
 }
 
@@ -106,10 +108,19 @@ interpret.default <- function(x, ...) {
 
 .interpret_internal <- "Use historical borrowing for internal R&D decisions only."
 
-.interpret_one_sided_note <- function(x, signed) {
+.interpret_forced_difference <- function(intervals, cutoff) {
+  lo <- intervals[, 1L]
+  hi <- intervals[, 2L]
+  if (all(cutoff <= pmax(lo, -hi, 0))) return(1)
+  if (all(cutoff >= pmax(abs(lo), abs(hi)))) return(0)
+  NA_real_
+}
+
+.interpret_one_sided_note <- function(x, signed, prior_signed) {
   if (signed) return("")
   if (x$protocol == "twoac") {
-    note <- "The nonnegative prior excludes preference for A."
+    note <- if (prior_signed) "The integration bounds exclude preference for A." else
+      "The nonnegative prior excludes preference for A."
     if (x$data$n_a > x$data$n_b) note <- paste(note, "More respondents chose A than B.")
     return(paste(note, "Refit with prior_normal(0, 1.5) to allow preference in either direction."))
   }
@@ -134,15 +145,35 @@ interpret.sensbayes_fit <- function(x, delta = NULL, prob = NULL, ...) {
   if (is.null(prob)) prob <- .95
   interval <- hdi(x, prob = prob)
   hierarchical <- isTRUE(x$is_hierarchical)
-  lo <- .probability_lower_bound(x, .resolve_param(x, NULL))$bound
-  hi <- if (hierarchical) Inf else x$d_grid[length(x$d_grid)]
-  signed <- lo < 0
-  min_magnitude <- max(lo, -hi, 0)
-  max_magnitude <- max(abs(lo), abs(hi))
-  forced <- cutoff <= min_magnitude || cutoff >= max_magnitude
+  if (hierarchical) {
+    lo <- .probability_lower_bound(x, "dprime_pop")$bound
+    forced_value <- .interpret_forced_difference(matrix(c(lo, Inf), nrow = 1L), cutoff)
+    source <- "The model support forces"
+    signed <- prior_signed <- FALSE
+  } else {
+    bounds <- x$integration_bounds$d_prime
+    if (is.null(bounds)) bounds <- range(x$d_grid)
+    prior <- x$priors$d_prime
+    prior_intervals <- if (is.null(prior)) matrix(c(-Inf, Inf), nrow = 1L) else {
+      t(vapply(.prior_atoms(prior)$components, function(atom) c(atom$lower, atom$upper),
+               numeric(2L)))
+    }
+    clipped <- cbind(pmax(prior_intervals[, 1L], bounds[1L]),
+                     pmin(prior_intervals[, 2L], bounds[2L]))
+    intervals <- clipped[clipped[, 1L] < clipped[, 2L], , drop = FALSE]
+    signed <- any(intervals[, 1L] < 0)
+    prior_signed <- any(prior_intervals[, 1L] < 0)
+    forced_value <- .interpret_forced_difference(intervals, cutoff)
+    source <- if (identical(.interpret_forced_difference(prior_intervals, cutoff), forced_value)) {
+      "The prior support forces"
+    } else if (identical(.interpret_forced_difference(matrix(bounds, nrow = 1L), cutoff), forced_value)) {
+      "The integration bounds force"
+    } else "The prior and integration bounds force"
+  }
+  forced <- !is.na(forced_value)
   left_tail <- right_tail <- 0
   if (forced) {
-    different <- as.double(cutoff <= min_magnitude)
+    different <- forced_value
     similar <- 1 - different
   } else {
     if (hierarchical) {
@@ -158,13 +189,12 @@ interpret.sensbayes_fit <- function(x, delta = NULL, prob = NULL, ...) {
     }
     different <- left_tail + right_tail
   }
-  note <- .interpret_one_sided_note(x, signed)
+  note <- .interpret_one_sided_note(x, signed, prior_signed)
   largest <- max(different, similar)
   if (forced) {
     takeaway <- sprintf(paste(
-      "The prior or model support forces these probabilities to %s above",
-      "the threshold and %s below it."
-    ), .interpret_percent(different), .interpret_percent(similar))
+      "%s these probabilities to %s above the threshold and %s below it."
+    ), source, .interpret_percent(different), .interpret_percent(similar))
   } else if (nzchar(note) && similar >= different) {
     takeaway <- ""
   } else if (largest < .80) {
@@ -182,7 +212,8 @@ interpret.sensbayes_fit <- function(x, delta = NULL, prob = NULL, ...) {
     direction <- sprintf(paste(
       "Beyond this threshold, the chance of %s is %s",
       "and the chance of %s is %s."
-    ), labels[1L], .interpret_percent(left_tail), labels[2L], .interpret_percent(right_tail))
+    ), labels[1L], .interpret_percent(left_tail, exact_endpoints = FALSE),
+    labels[2L], .interpret_percent(right_tail, exact_endpoints = FALSE))
   }
   what <- if (hierarchical) "population-median d-prime" else "d-prime"
   protocols <- c(twoafc = "2-AFC", threeafc = "3-AFC", duotrio = "duo-trio",
@@ -197,8 +228,9 @@ interpret.sensbayes_fit <- function(x, delta = NULL, prob = NULL, ...) {
     "At %s, the chance of %s above it is %s and the chance below it is %s."
   ), protocols[[x$protocol]], what, .interpret_dprime(x$mean),
   .interpret_interval_percent(prob), .interpret_dprime(interval[1L]),
-  .interpret_dprime(interval[2L]), threshold, target, .interpret_percent(different),
-  .interpret_percent(similar))
+  .interpret_dprime(interval[2L]), threshold, target,
+  .interpret_percent(different, exact_endpoints = forced),
+  .interpret_percent(similar, exact_endpoints = forced))
   sentences <- c(message, takeaway, note, direction)
   message <- paste(sentences[nzchar(sentences)], collapse = " ")
   if (hierarchical) {
@@ -254,7 +286,8 @@ interpret.sensbayes_prior_conflict <- function(x, delta = NULL, prob = NULL, ...
     "The prior predictive p-value is %s. The Bayes factor for the broad component",
     "against the historical one is %.3g. %s"
   ), .interpret_percent(1 - x$prior_robust_weight),
-  .interpret_percent(1 - x$posterior_robust_weight), verdict,
+  .interpret_percent(1 - x$posterior_robust_weight,
+                     exact_endpoints = x$prior_robust_weight == 0), verdict,
   .interpret_percent(x$p_predictive), x$bf_conflict, .interpret_internal)
 }
 
@@ -265,7 +298,7 @@ interpret.sensbayes_prior_conflict <- function(x, delta = NULL, prob = NULL, ...
   mean_text <- if (length(means) > 1L) {
     sprintf("%s are closely tied on estimated location.", paste(means, collapse = ", "))
   } else sprintf("%s has the highest estimated location.", means)
-  best <- .interpret_percent(max(tab$prob_best))
+  best <- .interpret_percent(max(tab$prob_best), exact_endpoints = FALSE)
   chance_text <- if (length(chances) > 1L) {
     sprintf("%s tie for the highest chance of being best (%s each).",
             paste(chances, collapse = ", "), best)

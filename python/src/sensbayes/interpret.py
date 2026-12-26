@@ -53,36 +53,43 @@ def _finite(value: float, name: str) -> float:
 _DECISION_CUTOFFS = (0.80, 0.95)
 
 
-def _percent(value: float, cutoffs: tuple[float, ...] = _DECISION_CUTOFFS) -> str:
-    if value == 0:
+def _percent(
+    value: float,
+    cutoffs: tuple[float, ...] = _DECISION_CUTOFFS,
+    *,
+    exact_endpoints: bool = True,
+) -> str:
+    if exact_endpoints and value == 0:
         return "0%"
-    if value == 1:
+    if exact_endpoints and value == 1:
         return "100%"
     scaled = 100 * value
     compact = f"{scaled:.3g}"
+    tiny = value < 0.0005
+    saturated = value >= 0.9995
     for cutoff in cutoffs:
-        if value >= cutoff:
-            continue
-        target = _interval_percent(cutoff)
-        if 0 < value < 0.0005:
-            crosses = cutoff < 0.001
-        elif 0.9995 <= value < 1:
-            crosses = True
+        reached = value >= cutoff
+        raw_limit = 100 * cutoff
+        shown_limit = round(raw_limit, 12)
+        limit = max(raw_limit, shown_limit) if reached else min(raw_limit, shown_limit)
+        if tiny:
+            preserves = not reached and limit >= 0.1
+        elif saturated:
+            preserves = reached and limit <= 99.9
         else:
-            crosses = float(compact) >= min(100 * cutoff, round(100 * cutoff, 12))
-        if crosses:
-            if 0.0005 <= value < 0.9995:
-                precise = f"{scaled:.6g}"
-                if float(precise) < min(100 * cutoff, round(100 * cutoff, 12)):
-                    return precise + "%"
-            return (
-                "below the target"
-                if target.startswith(("<", ">"))
-                else f"just below {target}"
-            )
-    if 0 < value < 0.0005:
+            preserves = (float(compact) >= limit) == reached
+        if preserves:
+            continue
+        precise = f"{scaled:.6g}"
+        if not (tiny or saturated) and (float(precise) >= limit) == reached:
+            return precise + "%"
+        target = _interval_percent(cutoff)
+        if target.startswith(("<", ">")):
+            target = "the target"
+        return f"{'at least' if reached else 'just below'} {target}"
+    if tiny:
         return "<0.1%"
-    if 0.9995 <= value < 1:
+    if saturated:
         return ">99.9%"
     return compact + "%"
 
@@ -133,11 +140,42 @@ def _sampling_note(
     )
 
 
-def _one_sided_note(result: BayesDiscrimResult, signed: bool) -> str:
+def _prior_support(spec: dict[str, Any]) -> list[tuple[float, float]]:
+    atoms = spec["components"] if spec.get("family") == "mixture" else [spec]
+    intervals = []
+    for atom in atoms:
+        lower = atom.get("lower", 0.0 if atom.get("family") == "half_normal" else None)
+        upper = atom.get("upper")
+        intervals.append(
+            (
+                -math.inf if lower is None else lower,
+                math.inf if upper is None else upper,
+            )
+        )
+    return intervals
+
+
+def _forced_difference(
+    intervals: list[tuple[float, float]], cutoff: float
+) -> float | None:
+    if all(cutoff <= max(lo, -hi, 0.0) for lo, hi in intervals):
+        return 1.0
+    if all(cutoff >= max(abs(lo), abs(hi)) for lo, hi in intervals):
+        return 0.0
+    return None
+
+
+def _one_sided_note(
+    result: BayesDiscrimResult, signed: bool, prior_signed: bool
+) -> str:
     if signed:
         return ""
     if result.protocol == "twoac":
-        note = "The nonnegative prior excludes preference for A."
+        note = (
+            "The integration bounds exclude preference for A."
+            if prior_signed
+            else "The nonnegative prior excludes preference for A."
+        )
         if result.data["n_a"] > result.data["n_b"]:
             note += " More respondents chose A than B."
         return (
@@ -161,17 +199,34 @@ def _discrimination(
         raise ValueError("delta must be greater than zero")
     level = result.default_hdi_prob if prob is None else prob
     low, high = result.hdi(prob=level)
-    lo, _ = result._probability_lower_bound(result._resolve_param(None))
-    hi = float(result.d_grid[-1]) if result.d_grid is not None else math.inf
     if result.is_hierarchical:
-        hi = math.inf
-    signed = lo < 0
-    min_magnitude = max(lo, -hi, 0.0)
-    max_magnitude = max(abs(lo), abs(hi))
-    forced = cutoff <= min_magnitude or cutoff >= max_magnitude
+        lo, _ = result._probability_lower_bound("dprime_pop")
+        forced_value = _forced_difference([(lo, math.inf)], cutoff)
+        source = "The model support forces"
+        signed = prior_signed = False
+    else:
+        assert result.d_grid is not None
+        bounds = (result.integration_bounds or {}).get(
+            "d_prime", (float(result.d_grid[0]), float(result.d_grid[-1]))
+        )
+        prior_intervals = _prior_support(result.priors.get("d_prime", {}))
+        clipped = [
+            (max(lo, bounds[0]), min(hi, bounds[1])) for lo, hi in prior_intervals
+        ]
+        intervals = [(lo, hi) for lo, hi in clipped if lo < hi]
+        signed = any(lo < 0 for lo, _ in intervals)
+        prior_signed = any(lo < 0 for lo, _ in prior_intervals)
+        forced_value = _forced_difference(intervals, cutoff)
+        if _forced_difference(prior_intervals, cutoff) == forced_value:
+            source = "The prior support forces"
+        elif _forced_difference([bounds], cutoff) == forced_value:
+            source = "The integration bounds force"
+        else:
+            source = "The prior and integration bounds force"
+    forced = forced_value is not None
     left_tail = right_tail = 0.0
-    if forced:
-        different = float(cutoff <= min_magnitude)
+    if forced_value is not None:
+        different = forced_value
         similar = 1.0 - different
     else:
         if result.is_hierarchical:
@@ -186,11 +241,11 @@ def _discrimination(
             )
             right_tail, similar = 1.0 - upper, upper - left_tail
         different = left_tail + right_tail
-    note = _one_sided_note(result, signed)
+    note = _one_sided_note(result, signed, prior_signed)
     largest = max(different, similar)
     if forced:
         takeaway = (
-            f"The prior or model support forces these probabilities to "
+            f"{source} these probabilities to "
             f"{_percent(different)} above the threshold and "
             f"{_percent(similar)} below it."
         )
@@ -213,9 +268,11 @@ def _discrimination(
             if result.protocol == "twoac"
             else ("a negative d-prime", "a positive d-prime")
         )
+        left_text = _percent(left_tail, exact_endpoints=False)
+        right_text = _percent(right_tail, exact_endpoints=False)
         direction = (
-            f"Beyond this threshold, the chance of {left} is {_percent(left_tail)} "
-            f"and the chance of {right} is {_percent(right_tail)}."
+            f"Beyond this threshold, the chance of {left} is {left_text} "
+            f"and the chance of {right} is {right_text}."
         )
     what = "population-median d-prime" if result.is_hierarchical else "d-prime"
     protocol = _PROTOCOL_NAMES[result.protocol]
@@ -225,12 +282,14 @@ def _discrimination(
         else f"your threshold of {cutoff:.3g} d-prime"
     )
     target = "the magnitude of d-prime" if signed else "d-prime"
+    above_text = _percent(different, exact_endpoints=forced)
+    below_text = _percent(similar, exact_endpoints=forced)
     text = (
         f"For the {protocol} test, the mean estimate of {what} is "
         f"{_dprime(result.mean)}. The {_interval_percent(level)} highest-density "
         f"interval runs from {_dprime(low)} to {_dprime(high)}. At {threshold}, "
-        f"the chance of {target} above it is {_percent(different)} and the chance "
-        f"below it is {_percent(similar)}."
+        f"the chance of {target} above it is {above_text} and the chance "
+        f"below it is {below_text}."
     )
     for sentence in (takeaway, note, direction):
         if sentence:
@@ -284,12 +343,16 @@ def _conflict(result: PriorConflictResult) -> str:
         "mild": "The conflict check flagged mild disagreement.",
         "strong": "The conflict check flagged strong disagreement.",
     }[result.level]
+    posterior = _percent(
+        1 - result.posterior_robust_weight,
+        exact_endpoints=result.prior_robust_weight == 0,
+    )
     return (
         f"Historical weight moves from {_percent(1 - result.prior_robust_weight)} "
-        f"before the new study to {_percent(1 - result.posterior_robust_weight)} "
-        f"after it. {verdict} The prior predictive p-value is "
-        f"{_percent(result.p_predictive)}. The Bayes factor for the broad component "
-        f"against the historical one is {result.bf_conflict:.3g}. {_INTERNAL}"
+        f"before the new study to {posterior} after it. {verdict} "
+        f"The prior predictive p-value is {_percent(result.p_predictive)}. "
+        f"The Bayes factor for the broad component against the historical one is "
+        f"{result.bf_conflict:.3g}. {_INTERNAL}"
     )
 
 
@@ -304,7 +367,7 @@ def _connected_ranking(result: BayesRankingResult) -> str:
         if len(close_means) > 1
         else f"{mean_leader} has the highest estimated location."
     )
-    chance = _percent(float(best.max()))
+    chance = _percent(float(best.max()), exact_endpoints=False)
     chance_text = (
         f"{', '.join(map(str, top_chances))} tie for the highest chance of being "
         f"best ({chance} each)."
