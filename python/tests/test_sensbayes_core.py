@@ -1089,3 +1089,55 @@ def test_tiny_component_gap_bypasses_the_single_peak_shortcut() -> None:
     lo, hi = _hdi_from_grid(x, pdf, cdf, 0.95)
     assert 1e12 <= lo <= hi <= 1.2e12
     assert hi - lo == pytest.approx(0.95 / height, rel=1e-12)
+
+
+@pytest.mark.parametrize(
+    ("pdf", "cdf", "expected"),
+    [
+        ([0.25, 0.25, 0.75, 0.75], [0, 0.25, 0.25, 1], (1, 7 / 6)),
+        ([0.75, 0.75, 0.25, 0.25], [0, 0.75, 0.75, 1], (0, 1 / 6)),
+    ],
+)
+def test_hdi_scans_past_flat_shoulders_with_interior_density_jumps(
+    pdf, cdf, expected
+) -> None:
+    from sensbayes.results import _hdi_from_grid
+
+    x = np.array([0.0, 1.0, 1.0, 2.0])
+    assert _hdi_from_grid(x, np.array(pdf), np.array(cdf), 0.125) == pytest.approx(
+        expected, abs=1e-12
+    )
+
+
+@pytest.mark.parametrize("mirror", [False, True])
+def test_hdi_scans_past_continuous_flat_shoulders(mirror) -> None:
+    from sensbayes.results import _hdi_from_grid
+
+    x = np.arange(4, dtype=float)
+    pdf = np.array([1 / 6, 1 / 6, 0.5, 0.5])
+    cdf = np.array([0, 1 / 6, 0.5, 1])
+    if mirror:
+        pdf, cdf = pdf[::-1], 1 - cdf[::-1]
+    lo, hi = _hdi_from_grid(x, pdf, cdf, 0.125)
+    assert (0 <= lo <= hi <= 1) if mirror else (2 <= lo <= hi <= 3)
+    assert hi - lo == pytest.approx(0.25, abs=1e-12)
+
+
+def test_mixture_rejects_quadrature_panel_with_coincident_nodes() -> None:
+    prior = Prior.mixture(
+        [Uniform(1000, 1000 + 2**-37), Uniform(1001, 1002)], [0.5, 0.5]
+    )
+    with pytest.raises(ValueError, match="quadrature panel is unresolved"):
+        discrim_bayes(
+            1, 1, method="twoafc", dprime_bounds=(1000, 1002), dprime_prior=prior
+        )
+
+
+def test_hdi_rejects_probabilities_below_cdf_resolution_on_disjoint_support() -> None:
+    from sensbayes.results import _hdi_from_grid
+
+    x = np.array([0.0, 1, 1, 2, 2, 3])
+    pdf = np.array([0.5, 0.5, 0, 0, 0.5, 0.5])
+    cdf = np.array([0.0, 0.5, 0.5, 0.5, 0.5, 1])
+    with pytest.raises(ValueError, match="below float64 CDF resolution"):
+        _hdi_from_grid(x, pdf, cdf, 1e-18)

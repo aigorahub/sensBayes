@@ -199,8 +199,13 @@ def _hdi_candidate(
     pdf: NDArray[np.float64],
     cdf: NDArray[np.float64],
 ) -> tuple[float, float, float]:
+    upper_p = p + prob
+    if upper_p <= p:
+        raise ValueError("HDI probability is below float64 CDF resolution")
     lo, f_lo = _one_sided_inverse(p, grid, pdf, cdf, True)
-    hi, f_hi = _one_sided_inverse(p + prob, grid, pdf, cdf, False)
+    hi, f_hi = _one_sided_inverse(upper_p, grid, pdf, cdf, False)
+    if hi < lo or not math.isfinite(hi - lo):
+        raise ValueError("HDI endpoints are unresolved at float64 resolution")
     return lo, hi, f_hi - f_lo
 
 
@@ -213,21 +218,23 @@ def _hdi_from_grid_njit(
 ) -> tuple[float, float]:
     """Minimize contiguous width across all support knots and stationary candidates."""
     last = 1.0 - prob
+    if last == 1.0:
+        raise ValueError("HDI probability is below float64 CDF resolution")
     # A single rise and fall permits one density balance. A second rise
     # (including an interior support gap) needs the global search below.
     tolerance = 1e-10 * np.max(pdf)
     falling = False
     single_peak = True
     for i in range(1, len(pdf)):
-        if (
-            0.0 < cdf[i] < 1.0
-            and cdf[i] == cdf[i - 1]
-            and grid[i] > grid[i - 1]
-            and (1e-12 < cdf[i] < 1 - 1e-12 or pdf[i] == pdf[i - 1] == 0)
-        ):
-            single_peak = False
-            break
         change = pdf[i] - pdf[i - 1]
+        if cdf[i] == cdf[i - 1] and 0.0 < cdf[i] < 1.0:
+            if grid[i] == grid[i - 1]:
+                gap_or_jump = change != 0.0
+            else:
+                gap_or_jump = 1e-12 < cdf[i] < 1 - 1e-12 or pdf[i] == pdf[i - 1] == 0
+            if gap_or_jump:
+                single_peak = False
+                break
         if change < -tolerance:
             falling = True
         elif change > tolerance and falling:
@@ -235,20 +242,23 @@ def _hdi_from_grid_njit(
             break
     if single_peak:
         lower, upper, left_sign = _hdi_candidate(0.0, prob, grid, pdf, cdf)
-        if left_sign <= 0.0:
+        if left_sign < -tolerance:
             return lower, upper
-        lower, upper, right_sign = _hdi_candidate(last, prob, grid, pdf, cdf)
-        if right_sign >= 0.0:
-            return lower, upper
-        a, b = 0.0, last
-        for _ in range(48):
-            mid = (a + b) * 0.5
-            lower, upper, sign = _hdi_candidate(mid, prob, grid, pdf, cdf)
-            if sign > 0.0:
-                a = mid
-            else:
-                b = mid
-        return lower, upper
+        # An equal-density shoulder can hide a shorter interval elsewhere.
+        if left_sign > tolerance:
+            lower, upper, right_sign = _hdi_candidate(last, prob, grid, pdf, cdf)
+            if right_sign > tolerance:
+                return lower, upper
+            if right_sign < -tolerance:
+                a, b = 0.0, last
+                for _ in range(48):
+                    mid = (a + b) * 0.5
+                    lower, upper, sign = _hdi_candidate(mid, prob, grid, pdf, cdf)
+                    if sign > 0.0:
+                        a = mid
+                    else:
+                        b = mid
+                return lower, upper
     knots = np.sort(
         np.concatenate(
             (
@@ -268,11 +278,14 @@ def _hdi_from_grid_njit(
     best_lo, best_hi, sign = _hdi_candidate(previous, prob, grid, pdf, cdf)
     widths = np.full(len(knots), np.inf)
     widths[0] = best_hi - best_lo
+    eps = np.finfo(np.float64).eps
     for i in range(1, len(knots)):
         point = knots[i]
         lo, hi, value = _hdi_candidate(point, prob, grid, pdf, cdf)
         widths[i] = hi - lo
-        if hi - lo < best_hi - best_lo:
+        # Keep the first position when intervals are equally short to float precision.
+        rounding = 4 * eps * max(abs(lo), abs(hi), abs(best_lo), abs(best_hi))
+        if widths[i] + rounding < best_hi - best_lo:
             best_lo, best_hi = lo, hi
         if sign * value < 0:
             a, b = previous, point
@@ -283,7 +296,7 @@ def _hdi_from_grid_njit(
                     a = mid
                 else:
                     b = mid
-            if hi - lo < best_hi - best_lo:
+            if hi - lo + 1e-13 < best_hi - best_lo:
                 best_lo, best_hi = lo, hi
         previous, sign = point, value
 

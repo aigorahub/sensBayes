@@ -163,41 +163,68 @@
     stop("`prob` must be strictly between 0 and 1.", call. = FALSE)
   }
   last <- 1 - prob
+  if (last == 1) stop("HDI probability is below float64 CDF resolution.", call. = FALSE)
   tolerance <- 1e-10 * max(pdf)
   changes <- diff(pdf)
   falling <- which(changes < -tolerance)
   rising <- which(changes > tolerance)
   flat <- which(diff(cdf) == 0 & cdf[-1L] > 0 & cdf[-1L] < 1)
-  # An actual support gap matters even when either side has very little mass.
-  plateau <- grid[flat + 1L] > grid[flat] &
-    ((cdf[flat] > 1e-12 & cdf[flat] < 1 - 1e-12) |
-       (pdf[flat] == 0 & pdf[flat + 1L] == 0))
+  # A positive-width gap or a duplicated knot with a density jump can
+  # make the width minimum occur away from the first density balance.
+  span <- grid[flat + 1L] - grid[flat]
+  gap_or_jump <- (span == 0 & changes[flat] != 0) |
+    (span > 0 & ((cdf[flat] > 1e-12 & cdf[flat] < 1 - 1e-12) |
+      (pdf[flat] == 0 & pdf[flat + 1L] == 0)))
   inverse <- function(p, right) .one_sided_inverse(p, grid, pdf, cdf, right)
-  if (!any(plateau) && (!length(falling) || !length(rising) || min(falling) > max(rising))) {
-    left <- inverse(0, TRUE)
-    low <- inverse(prob, FALSE)
-    if (left[2L] >= low[2L]) return(c(left[1L], low[1L]))
-    high <- inverse(last, TRUE)
-    right <- inverse(1, FALSE)
-    if (right[2L] >= high[2L]) return(c(high[1L], right[1L]))
-    balance <- function(p) inverse(p + prob, FALSE)[2L] - inverse(p, TRUE)[2L]
-    p <- stats::uniroot(balance, c(0, last), f.lower = low[2L] - left[2L],
-                        f.upper = right[2L] - high[2L], tol = 1e-13)$root
-    return(c(inverse(p, TRUE)[1L], inverse(p + prob, FALSE)[1L]))
+  validate_width <- function(width) {
+    if (any(!is.finite(width) | width < 0)) {
+      stop("HDI endpoints are unresolved at float64 resolution.", call. = FALSE)
+    }
+  }
+  candidate <- function(p) {
+    upper_p <- p + prob
+    if (upper_p <= p) stop("HDI probability is below float64 CDF resolution.", call. = FALSE)
+    lo <- inverse(p, TRUE)
+    hi <- inverse(upper_p, FALSE)
+    validate_width(hi[1L] - lo[1L])
+    c(lo[1L], hi[1L], hi[2L] - lo[2L])
+  }
+  if (!any(gap_or_jump) && (!length(falling) || !length(rising) || min(falling) > max(rising))) {
+    left <- candidate(0)
+    if (left[3L] < -tolerance) return(left[1:2])
+    # An equal-density shoulder can hide a shorter interval elsewhere.
+    if (left[3L] > tolerance) {
+      right <- candidate(last)
+      if (right[3L] > tolerance) return(right[1:2])
+      if (right[3L] < -tolerance) {
+        balance <- function(p) candidate(p)[3L]
+        p <- stats::uniroot(balance, c(0, last), f.lower = left[3L],
+                            f.upper = right[3L], tol = 1e-13)$root
+        return(candidate(p)[1:2])
+      }
+    }
   }
   knots <- sort(unique(c(seq(0, last, length.out = 257L),
                          pmin(cdf, last), pmax(cdf - prob, 0))))
   candidates <- function(p) {
+    upper_p <- p + prob
+    if (any(upper_p <= p)) stop("HDI probability is below float64 CDF resolution.", call. = FALSE)
     lo <- .inverse_cdf_vec(p, grid, pdf, cdf, TRUE)
-    hi <- .inverse_cdf_vec(p + prob, grid, pdf, cdf, FALSE)
-    list(lo = lo$x, hi = hi$x, width = hi$x - lo$x, sign = hi$density - lo$density)
+    hi <- .inverse_cdf_vec(upper_p, grid, pdf, cdf, FALSE)
+    width <- hi$x - lo$x
+    validate_width(width)
+    list(lo = lo$x, hi = hi$x, width = width, sign = hi$density - lo$density)
   }
   knots_result <- candidates(knots)
-  first <- which.min(knots_result$width)
-  best <- c(knots_result$lo[first], knots_result$hi[first])
   widths <- knots_result$width
+  shortest <- which.min(widths)
+  # Keep the first position when intervals are equally short to float precision.
+  rounding <- 4 * .Machine$double.eps * pmax(abs(knots_result$lo), abs(knots_result$hi),
+    abs(knots_result$lo[shortest]), abs(knots_result$hi[shortest]))
+  first <- which(widths <= widths[shortest] + rounding)[1L]
+  best <- c(knots_result$lo[first], knots_result$hi[first])
   signs <- knots_result$sign
-  interval <- function(p) c(inverse(p, TRUE)[1L], inverse(p + prob, FALSE)[1L])
+  interval <- function(p) candidate(p)[1:2]
   roots <- which(utils::head(signs, -1L) * utils::tail(signs, -1L) < 0)
   for (root in roots) {
     a <- knots[root]
@@ -206,7 +233,7 @@
     for (iteration in seq_len(48L)) {
       mid <- (a + b) / 2
       if (mid <= a || mid >= b) break
-      difference <- inverse(mid + prob, FALSE)[2L] - inverse(mid, TRUE)[2L]
+      difference <- candidate(mid)[3L]
       if (difference * sign > 0) a <- mid else b <- mid
     }
     limits <- interval((a + b) / 2)
@@ -1525,10 +1552,18 @@
       c(x[1L], x[1L] + inside, x[length(x)])
     }
     component_grids <- lapply(fits, "[[", "d_grid")
+    if (any(vapply(component_grids, function(x) any(diff(x) <= 0), logical(1L)))) {
+      stop("Mixture quadrature panel is unresolved at float64 resolution.", call. = FALSE)
+    }
     boundaries <- unique(unlist(lapply(component_grids, range)))
     boundaries <- boundaries[boundaries > db[1L] & boundaries < db[2L]]
     edges <- .prior_merge_edges(c(db, unlist(lapply(fits, edge))))
     panel <- .expand_gl_panels(edges, .historical_gl(32L))
+    panel_nodes <- matrix(panel$x, nrow = 32L)
+    if (any(diff(panel$x) <= 0) || any(panel_nodes[1L, ] <= utils::head(edges, -1L)) ||
+        any(panel_nodes[32L, ] >= edges[-1L])) {
+      stop("Mixture quadrature panel is unresolved at float64 resolution.", call. = FALSE)
+    }
     # Keep both density limits at a support boundary without adding mass.
     grid <- sort(c(unique(c(edges, panel$x, unlist(component_grids))), boundaries))
     right <- c(diff(grid) > 0, FALSE)

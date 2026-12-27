@@ -704,10 +704,8 @@ dashboard_plot_theme <- function() {
 }
 
 dashboard_density_band <- function(d, pdf, delta) {
-  above <- d >= delta
-  if (!any(above)) return(data.frame(x = numeric(), density = numeric()))
-  x <- sort(unique(c(max(delta, min(d)), d[above])))
-  data.frame(x = x, density = stats::approx(d, pdf, xout = x)$y)
+  if (!any(d >= delta)) return(data.frame(x = numeric(), density = numeric()))
+  sensBayes:::.density_slice(d, pdf, max(delta, d[1L]), d[length(d)])
 }
 
 dashboard_plot_density <- function(d, pdf, xlim, name, delta = NULL,
@@ -726,7 +724,8 @@ dashboard_plot_density <- function(d, pdf, xlim, name, delta = NULL,
   if (requireNamespace("ggplot2", quietly = TRUE)) {
     figure <- ggplot2::ggplot(data, ggplot2::aes(x = .data$x, y = .data$density))
     if (!is.null(band) && nrow(band) > 0L) {
-      figure <- figure + ggplot2::geom_area(data = band, fill = "#cce4e8")
+      figure <- figure + ggplot2::geom_area(data = band, stat = "identity", position = "identity",
+                                         fill = "#cce4e8")
     }
     figure <- figure + ggplot2::geom_line(colour = dashboard_teal, linewidth = 0.85)
     if (!is.null(prior)) {

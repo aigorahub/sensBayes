@@ -296,6 +296,25 @@ print.sensbayes_fit <- function(x, ...) {
   invisible(x)
 }
 
+.density_slice <- function(grid, pdf, lo, hi) {
+  endpoint <- function(x, right) {
+    # Interpolate between distinct knots. At a jump, take the limit inside
+    # the shaded region rather than averaging the two densities.
+    index <- findInterval(x, grid)
+    if (!right && index > 0L && grid[index] == x) {
+      return(pdf[findInterval(x, grid, left.open = TRUE) + 1L])
+    }
+    if (index == 0L) return(pdf[1L])
+    if (index == length(grid) || grid[index] == x) return(pdf[index])
+    t <- (x - grid[index]) / (grid[index + 1L] - grid[index])
+    (1 - t) * pdf[index] + t * pdf[index + 1L]
+  }
+  if (lo == hi) return(data.frame(x = lo, density = endpoint(lo, TRUE)))
+  inside <- grid > lo & grid < hi
+  data.frame(x = c(lo, grid[inside], hi),
+             density = c(endpoint(lo, TRUE), pdf[inside], endpoint(hi, FALSE)))
+}
+
 #' Plot Posterior Density for a `sensbayes_fit`
 #'
 #' Uses `ggplot2` when installed and falls back to base R graphics otherwise.
@@ -347,17 +366,14 @@ plot.sensbayes_fit <- function(
     title
   }
 
-  interior <- xg > ci[1L] & xg < ci[2L]
-  ends <- stats::approx(xg, yg, xout = unname(ci), rule = 2L)$y
-  df_hdi <- data.frame(
-    xv = c(ci[1L], xg[interior], ci[2L]),
-    yv = c(ends[1L], yg[interior], ends[2L])
-  )
+  shaded <- .density_slice(xg, yg, ci[1L], ci[2L])
+  df_hdi <- data.frame(xv = shaded$x, yv = shaded$density)
   if (requireNamespace("ggplot2", quietly = TRUE)) {
     df_curve <- data.frame(xv = xg, yv = yg)
     xv <- yv <- NULL
     p <- ggplot2::ggplot(df_curve, ggplot2::aes(x = xv, y = yv)) +
-      ggplot2::geom_area(data = df_hdi, fill = "#1f77b4", alpha = 0.25) +
+      ggplot2::geom_area(data = df_hdi, stat = "identity", position = "identity",
+                         fill = "#1f77b4", alpha = 0.25) +
       ggplot2::geom_line(color = "#1f77b4", linewidth = 0.9) +
       ggplot2::geom_vline(xintercept = mean_v, linetype = "dashed", color = "#1f77b4") +
       ggplot2::labs(title = plot_title, x = target, y = "Posterior Density") +

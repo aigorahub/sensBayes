@@ -370,3 +370,40 @@ test_that("a gap beside a tiny component bypasses the single-peak shortcut", {
   expect_true(bounds[1L] >= 1e12 && bounds[2L] <= 1.2e12)
   expect_equal(diff(bounds), .95 / height, tolerance = 1e-12)
 })
+
+test_that("the HDI scans past flat shoulders with interior density jumps", {
+  hdi_grid <- sensBayes:::.hdi_from_grid
+  x <- c(0, 1, 1, 2)
+  expect_equal(hdi_grid(x, c(.25, .25, .75, .75), c(0, .25, .25, 1), .125),
+               c(1, 7 / 6), tolerance = 1e-12)
+  expect_equal(hdi_grid(x, c(.75, .75, .25, .25), c(0, .75, .75, 1), .125),
+               c(0, 1 / 6), tolerance = 1e-12)
+})
+
+test_that("the HDI scans past continuous flat shoulders", {
+  hdi_grid <- sensBayes:::.hdi_from_grid
+  x <- 0:3
+  pdf <- c(1 / 6, 1 / 6, .5, .5)
+  cdf <- c(0, 1 / 6, .5, 1)
+  left <- hdi_grid(x, pdf, cdf, .125)
+  right <- hdi_grid(x, rev(pdf), 1 - rev(cdf), .125)
+  expect_true(left[1L] >= 2 && left[2L] <= 3)
+  expect_true(right[1L] >= 0 && right[2L] <= 1)
+  expect_equal(diff(left), .25, tolerance = 1e-12)
+  expect_equal(diff(right), .25, tolerance = 1e-12)
+})
+
+test_that("mixtures reject quadrature panels with coincident nodes", {
+  prior <- prior_mixture(list(prior_uniform(1000, 1000 + 2^-37),
+                              prior_uniform(1001, 1002)), c(.5, .5))
+  expect_error(discrim_bayes(1, 1, method = "twoafc", dprime_bounds = c(1000, 1002),
+                             dprime_prior = prior), "quadrature panel is unresolved")
+})
+
+test_that("the HDI rejects probabilities below CDF resolution on disjoint support", {
+  x <- c(0, 1, 1, 2, 2, 3)
+  pdf <- c(.5, .5, 0, 0, .5, .5)
+  cdf <- c(0, .5, .5, .5, .5, 1)
+  expect_error(sensBayes:::.hdi_from_grid(x, pdf, cdf, 1e-18),
+               "below float64 CDF resolution")
+})

@@ -2108,6 +2108,10 @@ def _mixture_marginal(
     boundaries: set[float] = set()
     for _, fit in components:
         assert fit.d_grid is not None and fit.d_weights is not None
+        if np.any(np.diff(fit.d_grid) <= 0):
+            raise ValueError(
+                "Mixture quadrature panel is unresolved at float64 resolution"
+            )
         component_grids.append(fit.d_grid)
         ends = (float(fit.d_grid[0]), float(fit.d_grid[-1]))
         edges.extend(ends)
@@ -2118,6 +2122,13 @@ def _mixture_marginal(
         )
     panel_edges = _merge_edges(edges)
     nodes, node_weights = _composite_nodes(panel_edges, _GL32_X, _GL32_W)
+    panel_nodes = nodes.reshape(-1, len(_GL32_X))
+    if (
+        np.any(np.diff(nodes) <= 0)
+        or np.any(panel_nodes[:, 0] <= panel_edges[:-1])
+        or np.any(panel_nodes[:, -1] >= panel_edges[1:])
+    ):
+        raise ValueError("Mixture quadrature panel is unresolved at float64 resolution")
     # Preserve each component's CDF knots. Two copies of internal support
     # boundaries carry the same CDF and the two one-sided density limits.
     grid = np.sort(

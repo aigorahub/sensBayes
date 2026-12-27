@@ -141,3 +141,33 @@ test_that("base R plots can shade intervals narrower than the grid", {
   expect_gt(file.info(file)$size, 100)
   unlink(file)
 })
+
+test_that("plot shades the active side of the gapped 2-AC HDI edge", {
+  previous <- options(warn = 2)
+  on.exit(options(previous), add = TRUE)
+  prior <- prior_mixture(list(prior_uniform(-3, -2), prior_uniform(2, 3)), c(.5, .5))
+  fit <- discrim_bayes(method = "twoac", data = c(40, 5, 3), dprime_prior = prior)
+  edge <- fit$d_pdf[fit$d_grid == -2]
+  expect_true(edge[1L] > 0 && edge[2L] == 0)
+
+  grDevices::pdf(NULL)
+  on.exit(grDevices::dev.off(), add = TRUE)
+  if (requireNamespace("ggplot2", quietly = TRUE)) {
+    expect_no_warning(figure <- plot(fit))
+    expect_no_warning(print(figure))
+    area <- ggplot2::ggplot_build(figure)$data[[1L]]
+    expect_equal(area$ymax[area$x == -2], edge[1L], tolerance = 1e-12)
+  }
+
+  render <- getS3method("plot", "sensbayes_fit")
+  scope <- new.env(parent = environment(render))
+  scope$requireNamespace <- function(package, ...) FALSE
+  environment(render) <- scope
+  polygon <- NULL
+  local_mocked_bindings(
+    polygon = function(x, y, ...) polygon <<- list(x = x, y = y),
+    .package = "graphics"
+  )
+  expect_no_warning(render(fit))
+  expect_equal(max(polygon$y[polygon$x == -2]), edge[1L], tolerance = 1e-12)
+})
