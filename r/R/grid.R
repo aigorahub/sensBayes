@@ -164,6 +164,12 @@
   }
   last <- 1 - prob
   if (last == 1) stop("HDI probability is below float64 CDF resolution.", call. = FALSE)
+  # The atomic solver encodes sub-ULP mass at its lower support endpoint.
+  if (length(grid) == 3L && cdf[1L] == 0 && cdf[2L] == 1 && cdf[3L] == 1 &&
+      pdf[1L] > 0 && pdf[2L] == 0 && pdf[3L] == 0 && grid[2L] > grid[1L]) {
+    midpoint <- grid[1L] + 0.5 * (grid[2L] - grid[1L])
+    if (midpoint == grid[1L] || midpoint == grid[2L]) return(rep(grid[1L], 2L))
+  }
   tolerance <- 1e-10 * max(pdf)
   changes <- diff(pdf)
   falling <- which(changes < -tolerance)
@@ -177,7 +183,7 @@
       (pdf[flat] == 0 & pdf[flat + 1L] == 0)))
   inverse <- function(p, right) .one_sided_inverse(p, grid, pdf, cdf, right)
   validate_width <- function(width) {
-    if (any(!is.finite(width) | width < 0)) {
+    if (any(!is.finite(width) | width <= 0)) {
       stop("HDI endpoints are unresolved at float64 resolution.", call. = FALSE)
     }
   }

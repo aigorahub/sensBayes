@@ -1141,3 +1141,45 @@ def test_hdi_rejects_probabilities_below_cdf_resolution_on_disjoint_support() ->
     cdf = np.array([0.0, 0.5, 0.5, 0.5, 0.5, 1])
     with pytest.raises(ValueError, match="below float64 CDF resolution"):
         _hdi_from_grid(x, pdf, cdf, 1e-18)
+
+
+@pytest.mark.parametrize("shift", [2.0, 0.0])
+def test_hdi_rejects_zero_width_candidates_on_disjoint_support(shift) -> None:
+    from sensbayes.results import _hdi_from_grid
+
+    x = np.array([0.0, 1, 1, 2, 2, 3]) + shift
+    pdf = np.array([0.5, 0.5, 0, 0, 0.5, 0.5])
+    cdf = np.array([0.0, 0.5, 0.5, 0.5, 0.5, 1])
+    with pytest.raises(ValueError, match="HDI endpoints are unresolved"):
+        _hdi_from_grid(x, pdf, cdf, 1e-16)
+
+
+def test_narrow_uniform_mixture_hdi_rejects_sub_ulp_width() -> None:
+    width = 2**-34
+    prior = Prior.mixture(
+        [Uniform(1000, 1000 + width), Uniform(1001, 1001 + width)], [0.5, 0.5]
+    )
+    fit = discrim_bayes(
+        1, 1, method="twoafc", dprime_prior=prior, dprime_bounds=(1000, 1002)
+    )
+    for prob in (0.95, 0.5):
+        lo, hi = fit.hdi(prob)
+        assert 1000 <= lo < hi <= 1001 + width
+    with pytest.raises(ValueError, match="HDI endpoints are unresolved"):
+        fit.hdi(0.0001)
+
+
+def test_hdi_preserves_the_explicit_sub_ulp_point_support() -> None:
+    lo = 1e10
+    with pytest.warns(UserWarning, match="mass outside integration bounds"):
+        fit = discrim_bayes(
+            1,
+            1,
+            method="twoafc",
+            dprime_prior=Prior.half_normal(),
+            dprime_bounds=(lo, lo + 8),
+        )
+    assert fit.hdi(0.95) == (lo, lo)
+    assert fit.hdi(0.5) == (lo, lo)
+    with pytest.raises(ValueError, match="below float64 CDF resolution"):
+        fit.hdi(1e-18)

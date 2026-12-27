@@ -204,7 +204,7 @@ def _hdi_candidate(
         raise ValueError("HDI probability is below float64 CDF resolution")
     lo, f_lo = _one_sided_inverse(p, grid, pdf, cdf, True)
     hi, f_hi = _one_sided_inverse(upper_p, grid, pdf, cdf, False)
-    if hi < lo or not math.isfinite(hi - lo):
+    if hi <= lo or not math.isfinite(hi - lo):
         raise ValueError("HDI endpoints are unresolved at float64 resolution")
     return lo, hi, f_hi - f_lo
 
@@ -220,6 +220,18 @@ def _hdi_from_grid_njit(
     last = 1.0 - prob
     if last == 1.0:
         raise ValueError("HDI probability is below float64 CDF resolution")
+    # The atomic solver encodes sub-ULP mass at its lower support endpoint.
+    if (
+        len(grid) == 3
+        and cdf[0] == 0.0
+        and cdf[1] == cdf[2] == 1.0
+        and pdf[0] > 0.0
+        and pdf[1] == pdf[2] == 0.0
+        and grid[1] > grid[0]
+    ):
+        midpoint = grid[0] + 0.5 * (grid[1] - grid[0])
+        if midpoint == grid[0] or midpoint == grid[1]:
+            return grid[0], grid[0]
     # A single rise and fall permits one density balance. A second rise
     # (including an interior support gap) needs the global search below.
     tolerance = 1e-10 * np.max(pdf)

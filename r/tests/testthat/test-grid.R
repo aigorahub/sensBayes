@@ -407,3 +407,38 @@ test_that("the HDI rejects probabilities below CDF resolution on disjoint suppor
   expect_error(sensBayes:::.hdi_from_grid(x, pdf, cdf, 1e-18),
                "below float64 CDF resolution")
 })
+
+test_that("HDI rejects zero-width candidates on shifted and unshifted disjoint support", {
+  pdf <- c(.5, .5, 0, 0, .5, .5)
+  cdf <- c(0, .5, .5, .5, .5, 1)
+  for (shift in c(2, 0)) {
+    x <- c(0, 1, 1, 2, 2, 3) + shift
+    expect_error(sensBayes:::.hdi_from_grid(x, pdf, cdf, 1e-16),
+                 "HDI endpoints are unresolved")
+  }
+})
+
+test_that("the narrow uniform mixture rejects only the unresolved HDI in the fixture", {
+  width <- 2^-34
+  prior <- prior_mixture(list(prior_uniform(1000, 1000 + width),
+                              prior_uniform(1001, 1001 + width)), c(.5, .5))
+  fit <- discrim_bayes(1, 1, method = "twoafc", dprime_prior = prior,
+                       dprime_bounds = c(1000, 1002))
+  for (prob in c(.95, .5)) {
+    bounds <- unname(hdi(fit, prob))
+    expect_true(bounds[1L] >= 1000 && bounds[1L] < bounds[2L] && bounds[2L] <= 1001 + width)
+  }
+  expect_error(hdi(fit, .0001), "HDI endpoints are unresolved")
+})
+
+test_that("HDI retains the deliberate sub-ULP point support", {
+  lo <- 1e10
+  expect_warning(
+    fit <- discrim_bayes(1, 1, method = "twoafc", dprime_prior = prior_half_normal(),
+                         dprime_bounds = c(lo, lo + 8)),
+    "mass outside integration bounds"
+  )
+  expect_identical(unname(hdi(fit, .95)), c(lo, lo))
+  expect_identical(unname(hdi(fit, .5)), c(lo, lo))
+  expect_error(hdi(fit, 1e-18), "below float64 CDF resolution")
+})
