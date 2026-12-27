@@ -61,6 +61,7 @@ Use the same `method` strings in Python and R. For forced choice, pass `correct`
 
 ## Start here
 
+- [Public web calculator](https://sensbayes.aigora.ai) (non-confidential data)
 - [Full single-fetch reference](https://aigorahub.github.io/sensBayes/llms-full.txt)
 - [Bundled agent skill](https://raw.githubusercontent.com/aigorahub/sensBayes/main/skills/sensbayes/SKILL.md)
 - [Guide to using an AI assistant](https://aigorahub.github.io/sensBayes/guide/ai-assistants/)

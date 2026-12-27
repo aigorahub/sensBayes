@@ -4,6 +4,10 @@
 
 ## Start with your study
 
+### Try it in your browser
+
+Open the public web calculator at [sensbayes.aigora.ai](https://sensbayes.aigora.ai) to try all six workflows with built-in presets or non-confidential study uploads, with no local installation required. For confidential studies, run the local Python or R dashboard on your own machine.
+
 ### Open the local dashboard
 
 After [installation](getting-started/installation.md), run
