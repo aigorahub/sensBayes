@@ -1,6 +1,8 @@
 # Interactive dashboards
 
-Open sensBayes in a local browser to analyze a discrimination or ranking study, or plan a new discrimination test. The Python and R dashboards offer the same six workflows. Both listen on the loopback interface by default.
+To try all six workflows in a browser without installing anything, open the hosted public calculator at [sensbayes.aigora.ai](https://sensbayes.aigora.ai) using built-in presets or non-confidential uploads.
+
+For confidential studies or offline work, open sensBayes in a local browser to analyze a discrimination or ranking study, or plan a new discrimination test. The Python and R dashboards offer the same six workflows. Both listen on the loopback interface by default.
 
 ## Launch in Python
 

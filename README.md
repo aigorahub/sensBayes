@@ -5,12 +5,17 @@
 [![Python CI](https://github.com/aigorahub/sensBayes/actions/workflows/pytest.yml/badge.svg)](https://github.com/aigorahub/sensBayes/actions/workflows/pytest.yml)
 [![R CMD check](https://github.com/aigorahub/sensBayes/actions/workflows/r-check.yml/badge.svg)](https://github.com/aigorahub/sensBayes/actions/workflows/r-check.yml)
 [![Documentation](https://img.shields.io/badge/docs-aigorahub.github.io%2FsensBayes-indigo.svg)](https://aigorahub.github.io/sensBayes/)
+[![Web Calculator](https://img.shields.io/badge/web%20app-sensbayes.aigora.ai-9b3d2c.svg)](https://sensbayes.aigora.ai)
 [![Python 3.12+](https://img.shields.io/badge/python-3.12+-blue.svg)](https://www.python.org/downloads/)
 [![License: GPL v2+](https://img.shields.io/badge/License-GPL%20v2+-blue.svg)](https://www.gnu.org/licenses/old-licenses/gpl-2.0.en.html)
 
 ---
 
 ## Start with your study
+
+### Try it in your browser
+
+Open the public web calculator at [sensbayes.aigora.ai](https://sensbayes.aigora.ai) to explore all six workflows with built-in presets or non-confidential study uploads, with no installation required. For confidential studies, run one of the local dashboards below.
 
 ### Open the local dashboard
 
