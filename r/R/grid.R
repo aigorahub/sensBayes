@@ -25,11 +25,11 @@
   min(max(val, cdf[idx]), cdf[idx + 1L])
 }
 
-.invert_cdf_and_pdf_hermite <- function(target_p, grid, pdf, cdf) {
+.invert_cdf_and_pdf_hermite <- function(target_p, grid, pdf, cdf, index = NULL) {
   n <- length(grid)
   if (target_p <= 0) return(c(grid[1L], pdf[1L]))
   if (target_p >= 1) return(c(grid[n], pdf[n]))
-  idx <- findInterval(target_p, cdf)
+  idx <- if (is.null(index)) findInterval(target_p, cdf) else index
   if (idx < 1L) idx <- 1L
   if (idx >= n) idx <- n - 1L
   x0 <- grid[idx]
@@ -69,22 +69,30 @@
   c(x0 + t * h, deriv / h)
 }
 
-# Vectorized evaluation for component projection and the global HDI scan.
-.interp_cdf_vec <- function(x, grid, pdf, cdf) {
-  i <- pmax(1L, pmin(length(grid) - 1L, findInterval(x, grid)))
+# Project the component's CDF and its Hermite derivative onto the mixture grid.
+.project_marginal <- function(x, right, grid, pdf, cdf) {
+  n <- length(grid)
+  i <- pmax(1L, pmin(n - 1L, findInterval(x, grid)))
   h <- grid[i + 1L] - grid[i]
-  good <- h > 0
-  t <- numeric(length(x))
-  t[good] <- pmin(1, pmax(0, (x[good] - grid[i[good]]) / h[good]))
+  t <- pmin(1, pmax(0, (x - grid[i]) / h))
   t2 <- t * t
   t3 <- t2 * t
-  value <- (2 * t3 - 3 * t2 + 1) * cdf[i] +
-    (t3 - 2 * t2 + t) * h * pdf[i] + (3 * t2 - 2 * t3) * cdf[i + 1L] +
-    (t3 - t2) * h * pdf[i + 1L]
-  value <- pmin(cdf[i + 1L], pmax(cdf[i], value))
+  f0 <- cdf[i]
+  change <- cdf[i + 1L] - f0
+  d0 <- pdf[i]
+  d1 <- pdf[i + 1L]
+  value <- f0 + (3 * t2 - 2 * t3) * change +
+    (t3 - 2 * t2 + t) * h * d0 + (t3 - t2) * h * d1
+  density <- pmax(0, 6 * t * (1 - t) * change / h +
+                    (3 * t2 - 4 * t + 1) * d0 + (3 * t2 - 2 * t) * d1)
+  flat <- change == 0
+  density[flat] <- (1 - t[flat]) * d0[flat] + t[flat] * d1[flat]
+  value <- pmin(cdf[i + 1L], pmax(f0, value))
   value[x <= grid[1L]] <- 0
-  value[x >= grid[length(grid)]] <- 1
-  value
+  value[x >= grid[n]] <- 1
+  density[x < grid[1L] | (x == grid[1L] & !right) |
+            x > grid[n] | (x == grid[n] & right)] <- 0
+  list(cdf = value, pdf = density)
 }
 
 .inverse_cdf_vec <- function(p, grid, pdf, cdf, right) {
@@ -134,48 +142,95 @@
   list(x = location, density = density)
 }
 
+# An equal-CDF run represents a range of valid inverses. For the
+# shortest interval use its right edge for the lower endpoint and vice versa.
+.one_sided_inverse <- function(p, grid, pdf, cdf, right) {
+  n <- length(cdf)
+  if (p == cdf[1L] && (!right || cdf[2L] > p)) return(c(grid[1L], pdf[1L]))
+  if (p == cdf[n] && (right || cdf[n - 1L] < p)) return(c(grid[n], pdf[n]))
+  edge <- findInterval(p, cdf)
+  if (edge > 0L && cdf[edge] == p) {
+    if (!right && edge > 1L && cdf[edge - 1L] == p) {
+      edge <- findInterval(p, cdf, left.open = TRUE) + 1L
+    }
+    return(c(grid[edge], pdf[edge]))
+  }
+  .invert_cdf_and_pdf_hermite(p, grid, pdf, cdf, index = edge)
+}
+
 .hdi_from_grid <- function(grid, pdf, cdf, prob = 0.95) {
   if (!is.numeric(prob) || length(prob) != 1L || !is.finite(prob) || prob <= 0 || prob >= 1) {
     stop("`prob` must be strictly between 0 and 1.", call. = FALSE)
   }
   last <- 1 - prob
+  if (last == 1) stop("HDI probability is below float64 CDF resolution.", call. = FALSE)
+  # The atomic solver encodes sub-ULP mass at its lower support endpoint.
+  if (length(grid) == 3L && cdf[1L] == 0 && cdf[2L] == 1 && cdf[3L] == 1 &&
+      pdf[1L] > 0 && pdf[2L] == 0 && pdf[3L] == 0 && grid[2L] > grid[1L]) {
+    midpoint <- grid[1L] + 0.5 * (grid[2L] - grid[1L])
+    if (midpoint == grid[1L] || midpoint == grid[2L]) return(rep(grid[1L], 2L))
+  }
   tolerance <- 1e-10 * max(pdf)
   changes <- diff(pdf)
   falling <- which(changes < -tolerance)
   rising <- which(changes > tolerance)
-  plateau <- diff(cdf) == 0 & cdf[-1L] > 1e-12 & cdf[-1L] < 1 - 1e-12
-  if (!any(plateau) && (!length(falling) || !length(rising) || min(falling) > max(rising))) {
-    low <- .invert_cdf_and_pdf_hermite(prob, grid, pdf, cdf)
-    if (pdf[1L] >= low[2L]) return(c(grid[1L], low[1L]))
-    high <- .invert_cdf_and_pdf_hermite(last, grid, pdf, cdf)
-    if (pdf[length(grid)] >= high[2L]) return(c(high[1L], grid[length(grid)]))
-    balance <- function(p) {
-      .invert_cdf_and_pdf_hermite(p + prob, grid, pdf, cdf)[2L] -
-        .invert_cdf_and_pdf_hermite(p, grid, pdf, cdf)[2L]
+  flat <- which(diff(cdf) == 0 & cdf[-1L] > 0 & cdf[-1L] < 1)
+  # A positive-width gap or a duplicated knot with a density jump can
+  # make the width minimum occur away from the first density balance.
+  span <- grid[flat + 1L] - grid[flat]
+  gap_or_jump <- (span == 0 & changes[flat] != 0) |
+    (span > 0 & ((cdf[flat] > 1e-12 & cdf[flat] < 1 - 1e-12) |
+      (pdf[flat] == 0 & pdf[flat + 1L] == 0)))
+  inverse <- function(p, right) .one_sided_inverse(p, grid, pdf, cdf, right)
+  validate_width <- function(width) {
+    if (any(!is.finite(width) | width <= 0)) {
+      stop("HDI endpoints are unresolved at float64 resolution.", call. = FALSE)
     }
-    p <- stats::uniroot(balance, c(0, last), f.lower = low[2L] - pdf[1L],
-                        f.upper = pdf[length(grid)] - high[2L], tol = 1e-13)$root
-    return(c(.invert_cdf_and_pdf_hermite(p, grid, pdf, cdf)[1L],
-             .invert_cdf_and_pdf_hermite(p + prob, grid, pdf, cdf)[1L]))
+  }
+  candidate <- function(p) {
+    upper_p <- p + prob
+    if (upper_p <= p) stop("HDI probability is below float64 CDF resolution.", call. = FALSE)
+    lo <- inverse(p, TRUE)
+    hi <- inverse(upper_p, FALSE)
+    validate_width(hi[1L] - lo[1L])
+    c(lo[1L], hi[1L], hi[2L] - lo[2L])
+  }
+  if (!any(gap_or_jump) && (!length(falling) || !length(rising) || min(falling) > max(rising))) {
+    left <- candidate(0)
+    if (left[3L] < -tolerance) return(left[1:2])
+    # An equal-density shoulder can hide a shorter interval elsewhere.
+    if (left[3L] > tolerance) {
+      right <- candidate(last)
+      if (right[3L] > tolerance) return(right[1:2])
+      if (right[3L] < -tolerance) {
+        balance <- function(p) candidate(p)[3L]
+        p <- stats::uniroot(balance, c(0, last), f.lower = left[3L],
+                            f.upper = right[3L], tol = 1e-13)$root
+        return(candidate(p)[1:2])
+      }
+    }
   }
   knots <- sort(unique(c(seq(0, last, length.out = 257L),
                          pmin(cdf, last), pmax(cdf - prob, 0))))
   candidates <- function(p) {
+    upper_p <- p + prob
+    if (any(upper_p <= p)) stop("HDI probability is below float64 CDF resolution.", call. = FALSE)
     lo <- .inverse_cdf_vec(p, grid, pdf, cdf, TRUE)
-    hi <- .inverse_cdf_vec(p + prob, grid, pdf, cdf, FALSE)
-    list(lo = lo$x, hi = hi$x, width = hi$x - lo$x, sign = hi$density - lo$density)
+    hi <- .inverse_cdf_vec(upper_p, grid, pdf, cdf, FALSE)
+    width <- hi$x - lo$x
+    validate_width(width)
+    list(lo = lo$x, hi = hi$x, width = width, sign = hi$density - lo$density)
   }
   knots_result <- candidates(knots)
-  first <- which.min(knots_result$width)
-  best <- c(knots_result$lo[first], knots_result$hi[first])
   widths <- knots_result$width
+  shortest <- which.min(widths)
+  # Keep the first position when intervals are equally short to float precision.
+  rounding <- 4 * .Machine$double.eps * pmax(abs(knots_result$lo), abs(knots_result$hi),
+    abs(knots_result$lo[shortest]), abs(knots_result$hi[shortest]))
+  first <- which(widths <= widths[shortest] + rounding)[1L]
+  best <- c(knots_result$lo[first], knots_result$hi[first])
   signs <- knots_result$sign
-  inverse <- function(p, right) {
-    edge <- if (right) findInterval(p, cdf) else findInterval(p, cdf, left.open = TRUE) + 1L
-    if (edge > 0L && edge <= length(grid) && cdf[edge] == p) return(c(grid[edge], pdf[edge]))
-    .invert_cdf_and_pdf_hermite(p, grid, pdf, cdf)
-  }
-  interval <- function(p) c(inverse(p, TRUE)[1L], inverse(p + prob, FALSE)[1L])
+  interval <- function(p) candidate(p)[1:2]
   roots <- which(utils::head(signs, -1L) * utils::tail(signs, -1L) < 0)
   for (root in roots) {
     a <- knots[root]
@@ -184,7 +239,7 @@
     for (iteration in seq_len(48L)) {
       mid <- (a + b) / 2
       if (mid <= a || mid >= b) break
-      difference <- inverse(mid + prob, FALSE)[2L] - inverse(mid, TRUE)[2L]
+      difference <- candidate(mid)[3L]
       if (difference * sign > 0) a <- mid else b <- mid
     }
     limits <- interval((a + b) / 2)
@@ -1502,28 +1557,34 @@
       } else numeric()
       c(x[1L], x[1L] + inside, x[length(x)])
     }
+    component_grids <- lapply(fits, "[[", "d_grid")
+    if (any(vapply(component_grids, function(x) any(diff(x) <= 0), logical(1L)))) {
+      stop("Mixture quadrature panel is unresolved at float64 resolution.", call. = FALSE)
+    }
+    boundaries <- unique(unlist(lapply(component_grids, range)))
+    boundaries <- boundaries[boundaries > db[1L] & boundaries < db[2L]]
     edges <- .prior_merge_edges(c(db, unlist(lapply(fits, edge))))
     panel <- .expand_gl_panels(edges, .historical_gl(32L))
-    grid <- sort(c(edges, panel$x))
+    panel_nodes <- matrix(panel$x, nrow = 32L)
+    if (any(diff(panel$x) <= 0) || any(panel_nodes[1L, ] <= utils::head(edges, -1L)) ||
+        any(panel_nodes[32L, ] >= edges[-1L])) {
+      stop("Mixture quadrature panel is unresolved at float64 resolution.", call. = FALSE)
+    }
+    # Keep both density limits at a support boundary without adding mass.
+    grid <- sort(c(unique(c(edges, panel$x, unlist(component_grids))), boundaries))
+    right <- c(diff(grid) > 0, FALSE)
     quad <- numeric(length(grid))
     quad[match(panel$x, grid)] <- panel$w
     pdf <- cdf <- numeric(length(grid))
     for (i in seq_along(fits)) {
       fit <- fits[[i]]
-      pdf <- pdf + weights[i] * stats::approx(fit$d_grid, fit$d_pdf, grid,
-                                             yleft = 0, yright = 0, ties = "ordered")$y
-      cdf <- cdf + weights[i] * .interp_cdf_vec(grid, fit$d_grid, fit$d_pdf, fit$d_cdf)
-    }
-    if (is.null(tp)) {
-      density <- .prior_density_parts(grid, dp, db)$log_density
-      y <- base$data
-      density <- density + y$correct * log(psi(grid, base$protocol)) +
-        (y$total - y$correct) * log1m_psi(grid, base$protocol)
-      pdf <- exp(density - max(density))
+      projected <- .project_marginal(grid, right, fit$d_grid, fit$d_pdf, fit$d_cdf)
+      pdf <- pdf + weights[i] * projected$pdf
+      cdf <- cdf + weights[i] * projected$cdf
     }
     pdf <- pdf / sum(quad * pdf)
-    cdf[length(cdf)] <- 1
-    cdf <- cummax(cdf)
+    cdf[grid >= max(vapply(component_grids, max, numeric(1L)))] <- 1
+    cdf <- cummax(pmin(1, pmax(0, cdf)))
     base$d_grid <- grid
     base$d_weights <- quad
     base$d_pdf <- pdf

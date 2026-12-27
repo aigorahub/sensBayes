@@ -1543,3 +1543,31 @@ test_that("Ranking comparison legends and collision suffixes fit a 20-product mo
     expect_true(all(ndc > 0 & ndc <= 1))
   }
 })
+
+test_that("dashboard density shading uses the one-sided density at jump knots", {
+  previous <- options(warn = 2)
+  on.exit(options(previous), add = TRUE)
+  h <- dashboard_test_env()
+  prior <- prior_mixture(list(prior_uniform(-3, -2), prior_uniform(2, 3)), c(.5, .5))
+  fit <- discrim_bayes(method = "twoac", data = c(40, 5, 3), dprime_prior = prior)
+  keep <- fit$d_grid <= -2
+  edge <- fit$d_pdf[fit$d_grid == -2][1L]
+  lo <- unname(hdi(fit)[1L])
+  interval <- c(lower = lo, upper = -2, estimate = fit$mean)
+  expect_no_warning(band <- h$dashboard_density_band(fit$d_grid[keep], fit$d_pdf[keep], lo))
+  expect_equal(band$density[band$x == -2], edge, tolerance = 1e-12)
+  right <- h$dashboard_density_band(c(0, 1, 1, 2), c(0, 0, 2, 2), 1)
+  expect_identical(right$density[1L], 2)
+
+  grDevices::pdf(NULL)
+  on.exit(grDevices::dev.off(), add = TRUE)
+  args <- list(fit$d_grid, fit$d_pdf, c(min(fit$d_grid), -2), "Posterior", lo,
+               interval = interval)
+  if (requireNamespace("ggplot2", quietly = TRUE)) {
+    expect_no_warning(figure <- do.call(h$dashboard_plot_density, args))
+    area <- ggplot2::ggplot_build(figure)$data[[1L]]
+    expect_equal(area$ymax[area$x == -2], edge, tolerance = 1e-12)
+  }
+  h$requireNamespace <- function(package, ...) FALSE
+  expect_no_warning(do.call(h$dashboard_plot_density, args))
+})

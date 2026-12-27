@@ -267,3 +267,178 @@ test_that("far normal and truncated normal priors match on effective bounds", {
   expect_equal(fit$mean, 0.797157296, tolerance = 1e-9)
   expect_identical(fit$mean, truncated$mean)
 })
+
+
+test_that("gapped 2-AC HDIs end on the active support in both directions", {
+  prior <- prior_mixture(list(prior_uniform(-3, -2), prior_uniform(2, 3)), c(.5, .5))
+  for (data in list(c(40, 5, 3), c(3, 5, 40))) {
+    fit <- discrim_bayes(method = "twoac", data = data, dprime_prior = prior, hdi_prob = .8)
+    # Independent 96-point Gauss-Legendre integration of the 2-AC likelihood.
+    for (prob in c(.95, .8)) {
+      endpoint <- if (prob == .95) 2.537100957957 else 2.331910538854
+      expected <- if (data[1L] > data[3L]) c(-endpoint, -2) else c(2, endpoint)
+      actual <- unname(hdi(fit, prob))
+      expect_lt(max(abs(actual - expected)), 4e-6)
+      edge <- if (data[1L] > data[3L]) 2L else 1L
+      expect_identical(actual[edge], expected[edge])
+    }
+    row <- summary(fit)[1L, ]
+    expect_equal(c(row$hdi_low, row$hdi_high), unname(hdi(fit, .8)), tolerance = 1e-12)
+    expect_identical(row$median, fit$median)
+  }
+})
+
+test_that("joint clipping leaves the 2-AC HDI on the right component", {
+  prior <- prior_mixture(list(prior_uniform(-3, -2), prior_uniform(2, 3)), c(.5, .5))
+  expect_warning(
+    fit <- discrim_bayes(method = "twoac", data = c(5, 0, 5), dprime_prior = prior,
+                       dprime_bounds = c(.8, 3)),
+    "mass outside integration bounds"
+  )
+  for (prob in c(.95, .8)) {
+    actual <- unname(hdi(fit, prob))
+    expect_identical(actual[1L], 2)
+    expected <- if (prob == .95) 2.418241964923 else 2.232718928177
+    expect_lt(abs(actual[2L] - expected), 4e-6)
+  }
+})
+
+test_that("gapped 2-AC fits match independent shortest interval endpoints", {
+  priors <- list(prior_uniform(-3, -2), prior_uniform(2, 3))
+  fixtures <- rbind(c(.50, -2.418241963005, 2.418241966841),
+                    c(.96, -2.612803443634, -2),
+                    c(.94, -2.508121281110, 2.118890706785),
+                    c(.70, -2.464231612610, 2.348442712036),
+                    c(1e-13, 2, 2.418241964923),
+                    c(.001, 2, 2.420723828910),
+                    c(.999, -2.420723828910, -2))
+  for (i in seq_len(nrow(fixtures))) {
+    left_weight <- fixtures[i, 1L]
+    prior <- prior_mixture(priors, c(left_weight, 1 - left_weight))
+    fit <- discrim_bayes(method = "twoac", data = c(5, 0, 5), dprime_prior = prior)
+    bounds <- unname(hdi(fit))
+    expect_lt(max(abs(bounds - fixtures[i, 2:3])), 4e-5)
+    mass <- prob_similar(fit, bounds[2L]) - prob_similar(fit, bounds[1L])
+    expect_lt(abs(mass - .95), 3e-7)
+    if (left_weight == .50) {
+      expect_equal(prob_similar(fit, fit$median), .5, tolerance = 1e-12)
+      left <- fit$d_pdf[fit$d_grid == -2]
+      right <- fit$d_pdf[fit$d_grid == 2]
+      expect_true(left[1L] > 0 && left[2L] == 0)
+      expect_true(right[1L] == 0 && right[2L] > 0)
+    }
+  }
+})
+
+test_that("forced-choice HDIs respect atomic and gapped prior support", {
+  upper <- c(triangle = 2.18882154, tetrad = 2.08813609, twoafc = 2.07421250)
+  for (method in names(upper)) {
+    fit <- discrim_bayes(0, 30, method = method, dprime_prior = prior_uniform(2, 3))
+    expect_lt(max(abs(unname(hdi(fit)) - c(2, upper[[method]]))), 2e-7)
+  }
+  prior <- prior_mixture(list(prior_uniform(0, .5), prior_uniform(2, 3)), c(.6, .4))
+  fit <- discrim_bayes(18, 30, method = "triangle", dprime_prior = prior)
+  expect_lt(max(abs(unname(hdi(fit)) - c(2, 2.9528687))), 3e-7)
+  mass <- prob_similar(fit, hdi(fit)[2L]) - prob_similar(fit, hdi(fit)[1L])
+  expect_lt(abs(mass - .95), 1e-7)
+})
+
+test_that("scalar and vector inverses choose active densities at duplicate knots", {
+  x <- c(-1, 0, 0, 1, 1, 2)
+  pdf <- c(0, 0, 1, 1, 0, 0)
+  cdf <- c(0, 0, 0, 1, 1, 1)
+  one_sided <- sensBayes:::.one_sided_inverse
+  expect_identical(one_sided(0, x, pdf, cdf, TRUE), c(0, 1))
+  expect_identical(one_sided(1, x, pdf, cdf, FALSE), c(1, 1))
+  expect_identical(one_sided(0, x, pdf, cdf, FALSE), c(-1, 0))
+  expect_identical(one_sided(1, x, pdf, cdf, TRUE), c(2, 0))
+  vec <- sensBayes:::.inverse_cdf_vec
+  expect_identical(vec(c(0, 1), x, pdf, cdf, TRUE), list(x = c(0, 2), density = c(1, 0)))
+  expect_identical(vec(c(0, 1), x, pdf, cdf, FALSE), list(x = c(-1, 1), density = c(0, 1)))
+  bounds <- sensBayes:::.hdi_from_grid(x, pdf, cdf, .8)
+  expect_true(bounds[1L] >= 0 && bounds[2L] <= 1)
+  expect_equal(diff(bounds), .8, tolerance = 1e-12)
+})
+
+test_that("a gap beside a tiny component bypasses the single-peak shortcut", {
+  tiny <- 1e-13
+  x <- c(0, tiny, tiny, 1e12, 1e12, 1.2e12)
+  height <- (1 - tiny) / 2e11
+  pdf <- c(1, 1, 0, 0, height, height)
+  cdf <- c(0, tiny, tiny, tiny, tiny, 1)
+  bounds <- sensBayes:::.hdi_from_grid(x, pdf, cdf, .95)
+  expect_true(bounds[1L] >= 1e12 && bounds[2L] <= 1.2e12)
+  expect_equal(diff(bounds), .95 / height, tolerance = 1e-12)
+})
+
+test_that("the HDI scans past flat shoulders with interior density jumps", {
+  hdi_grid <- sensBayes:::.hdi_from_grid
+  x <- c(0, 1, 1, 2)
+  expect_equal(hdi_grid(x, c(.25, .25, .75, .75), c(0, .25, .25, 1), .125),
+               c(1, 7 / 6), tolerance = 1e-12)
+  expect_equal(hdi_grid(x, c(.75, .75, .25, .25), c(0, .75, .75, 1), .125),
+               c(0, 1 / 6), tolerance = 1e-12)
+})
+
+test_that("the HDI scans past continuous flat shoulders", {
+  hdi_grid <- sensBayes:::.hdi_from_grid
+  x <- 0:3
+  pdf <- c(1 / 6, 1 / 6, .5, .5)
+  cdf <- c(0, 1 / 6, .5, 1)
+  left <- hdi_grid(x, pdf, cdf, .125)
+  right <- hdi_grid(x, rev(pdf), 1 - rev(cdf), .125)
+  expect_true(left[1L] >= 2 && left[2L] <= 3)
+  expect_true(right[1L] >= 0 && right[2L] <= 1)
+  expect_equal(diff(left), .25, tolerance = 1e-12)
+  expect_equal(diff(right), .25, tolerance = 1e-12)
+})
+
+test_that("mixtures reject quadrature panels with coincident nodes", {
+  prior <- prior_mixture(list(prior_uniform(1000, 1000 + 2^-37),
+                              prior_uniform(1001, 1002)), c(.5, .5))
+  expect_error(discrim_bayes(1, 1, method = "twoafc", dprime_bounds = c(1000, 1002),
+                             dprime_prior = prior), "quadrature panel is unresolved")
+})
+
+test_that("the HDI rejects probabilities below CDF resolution on disjoint support", {
+  x <- c(0, 1, 1, 2, 2, 3)
+  pdf <- c(.5, .5, 0, 0, .5, .5)
+  cdf <- c(0, .5, .5, .5, .5, 1)
+  expect_error(sensBayes:::.hdi_from_grid(x, pdf, cdf, 1e-18),
+               "below float64 CDF resolution")
+})
+
+test_that("HDI rejects zero-width candidates on shifted and unshifted disjoint support", {
+  pdf <- c(.5, .5, 0, 0, .5, .5)
+  cdf <- c(0, .5, .5, .5, .5, 1)
+  for (shift in c(2, 0)) {
+    x <- c(0, 1, 1, 2, 2, 3) + shift
+    expect_error(sensBayes:::.hdi_from_grid(x, pdf, cdf, 1e-16),
+                 "HDI endpoints are unresolved")
+  }
+})
+
+test_that("the narrow uniform mixture rejects only the unresolved HDI in the fixture", {
+  width <- 2^-34
+  prior <- prior_mixture(list(prior_uniform(1000, 1000 + width),
+                              prior_uniform(1001, 1001 + width)), c(.5, .5))
+  fit <- discrim_bayes(1, 1, method = "twoafc", dprime_prior = prior,
+                       dprime_bounds = c(1000, 1002))
+  for (prob in c(.95, .5)) {
+    bounds <- unname(hdi(fit, prob))
+    expect_true(bounds[1L] >= 1000 && bounds[1L] < bounds[2L] && bounds[2L] <= 1001 + width)
+  }
+  expect_error(hdi(fit, .0001), "HDI endpoints are unresolved")
+})
+
+test_that("HDI retains the deliberate sub-ULP point support", {
+  lo <- 1e10
+  expect_warning(
+    fit <- discrim_bayes(1, 1, method = "twoafc", dprime_prior = prior_half_normal(),
+                         dprime_bounds = c(lo, lo + 8)),
+    "mass outside integration bounds"
+  )
+  expect_identical(unname(hdi(fit, .95)), c(lo, lo))
+  expect_identical(unname(hdi(fit, .5)), c(lo, lo))
+  expect_error(hdi(fit, 1e-18), "below float64 CDF resolution")
+})
