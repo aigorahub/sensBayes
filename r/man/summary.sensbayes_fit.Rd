@@ -24,3 +24,7 @@ A \code{data.frame} summarizing posterior parameters.
 \description{
 Summarize a \code{sensbayes_fit} Posterior
 }
+\examples{
+fit <- discrim_bayes(18, 30, method = "triangle")
+summary(fit)
+}

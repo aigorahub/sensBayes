@@ -155,6 +155,7 @@ test_that("Tier 1 2D handles narrow custom priors, small-tau ridges, and large-n
 })
 
 test_that("Tier 1 warmed runtime stays fast across all nine protocols", {
+  skip_on_cran()
   # GitHub's shared runners can exceed 5 ms even on workflow-only changes.
   limit_ms <- if (identical(Sys.getenv("CI"), "true")) 10 else 5
   calls <- list(

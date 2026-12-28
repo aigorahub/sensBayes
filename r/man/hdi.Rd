@@ -38,3 +38,8 @@ For small samples where that index gap spans the draws, the result is
 \item \code{hdi(sensbayes_fit)}: Compute the \code{prob} Highest Density Interval for a \code{sensbayes_fit}.
 
 }}
+\examples{
+fit <- discrim_bayes(18, 30, method = "triangle")
+hdi(fit)
+hdi(fit, prob = 0.89)
+}

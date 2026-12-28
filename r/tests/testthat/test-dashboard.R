@@ -5,6 +5,27 @@ dashboard_test_env <- function() {
   env
 }
 
+dashboard_open_device <- function(width = 7, height = 7) {
+  path <- NULL
+  if (isTRUE(capabilities("cairo"))) {
+    path <- tempfile(fileext = ".pdf")
+    grDevices::cairo_pdf(path, width = width, height = height)
+  } else if (isTRUE(capabilities("png"))) {
+    path <- tempfile(fileext = ".png")
+    grDevices::png(path, width = round(width * 96), height = round(height * 96), res = 96)
+  } else {
+    grDevices::pdf(NULL, width = width, height = height)
+  }
+  list(device = grDevices::dev.cur(), path = path)
+}
+
+dashboard_close_device <- function(dev) {
+  if (!is.null(dev$device) && dev$device %in% grDevices::dev.list()) {
+    grDevices::dev.off(dev$device)
+  }
+  if (!is.null(dev$path) && file.exists(dev$path)) unlink(dev$path)
+}
+
 dashboard_test_fit <- function() {
   pop <- seq(0.75, 1.25, length.out = 40L)
   draws <- data.frame(dprime_pop = pop)
@@ -100,6 +121,7 @@ dashboard_test_assurance <- function() {
 }
 
 test_that("assurance matches Python probability, first n and acceptance range", {
+  skip_on_cran()
   h <- dashboard_test_env()
   # Python sensbayes.assurance(method="triangle", n_min=10, n_max=15, ...)
   expected <- data.frame(
@@ -196,8 +218,8 @@ test_that("forest, contour and comparison plots support ggplot and base R", {
   table <- summary(dashboard_test_fit(), include_panelists = TRUE)
   surface <- list(d = 1:3, tau = 1:3, density = matrix((1:9) / 9, 3L))
   curves <- data.frame(x = 1:3, y = 1:3 / 3, series = "Triangle")
-  grDevices::pdf(NULL)
-  on.exit(grDevices::dev.off())
+  dev <- dashboard_open_device()
+  on.exit(dashboard_close_device(dev), add = TRUE)
   if (requireNamespace("ggplot2", quietly = TRUE)) {
     expect_s3_class(h$dashboard_plot_forest(table), "ggplot")
     expect_s3_class(h$dashboard_plot_contour(surface), "ggplot")
@@ -210,6 +232,7 @@ test_that("forest, contour and comparison plots support ggplot and base R", {
 })
 
 test_that("Shiny reacts to inputs and freezes the completed hierarchical fit", {
+  skip_on_cran()
   skip_if_not_installed("shiny")
   skip_if_not_installed("bslib")
   app <- new.env(parent = globalenv())
@@ -368,8 +391,8 @@ test_that("plots resolve narrow prior and small-tau peaks inside display bounds"
 
   # Check the base graphics viewport includes both peaks, even for diffuse fits.
   h$requireNamespace <- function(...) FALSE
-  grDevices::pdf(NULL)
-  on.exit(grDevices::dev.off())
+  dev <- dashboard_open_device()
+  on.exit(dashboard_close_device(dev), add = TRUE)
   base <- h$dashboard_plot_posterior(discrim_bayes(18, 30), 0.5, 0.95, prior)
   expect_gt(base$ylim[2], max(overlay$density))
   expect_gte(graphics::par("usr")[4], base$ylim[2])
@@ -418,6 +441,7 @@ test_that("CRLF CSV records retain protected cells but reject line breaks in IDs
 })
 
 test_that("Shiny fits retain output when density is unavailable", {
+  skip_on_cran()
   skip_if_not_installed("shiny")
   skip_if_not_installed("bslib")
   app <- new.env(parent = globalenv())
@@ -607,8 +631,8 @@ test_that("Compare snippet and chart reproduce both methods on a shared axis", {
   expect_identical(ctx$frequentist, freq)
   expect_equal(ctx$comparison, h$dashboard_compare_tab_table(freq, fit, 1, .95))
   expect_match(ctx$other_priors, "d′", fixed = TRUE)
-  grDevices::cairo_pdf(tempfile(fileext = ".pdf"))
-  on.exit(grDevices::dev.off(), add = TRUE)
+  dev <- dashboard_open_device()
+  on.exit(dashboard_close_device(dev), add = TRUE)
   if (requireNamespace("ggplot2", quietly = TRUE)) {
     chart <- h$dashboard_plot_compare(freq, fit, 1, .95)
     expect_equal(chart$coordinates$limits$x, c(0, 1.1 * freq$lower))
@@ -641,6 +665,7 @@ test_that("Compare snippet and chart reproduce both methods on a shared axis", {
 })
 
 test_that("Panel gives an installation path and data without a sampler", {
+  skip_on_cran()
   skip_if_not_installed("shiny")
   skip_if_not_installed("bslib")
   app <- new.env(parent = globalenv())
@@ -670,6 +695,7 @@ test_that("sample-size range error identifies the Details control", {
 })
 
 test_that("Shiny uses the visible defaults and translates duplicate support warnings", {
+  skip_on_cran()
   skip_if_not_installed("shiny")
   skip_if_not_installed("bslib")
   app <- new.env(parent = globalenv())
@@ -709,8 +735,8 @@ test_that("panel and contour charts respect their supports in both graphics engi
   table$mean <- table$mean * 1e-9
   table$hdi_low <- table$hdi_low * 1e-9
   table$hdi_high <- table$hdi_high * 1e-9
-  grDevices::cairo_pdf(tempfile(fileext = ".pdf"))
-  on.exit(grDevices::dev.off())
+  dev <- dashboard_open_device()
+  on.exit(dashboard_close_device(dev), add = TRUE)
   for (base in c(FALSE, TRUE)) {
     if (!base && !requireNamespace("ggplot2", quietly = TRUE)) next
     if (base) h$requireNamespace <- function(...) FALSE
@@ -759,6 +785,7 @@ test_that("power matches exact sensR on the shipped psychometric scale", {
 })
 
 test_that("both comparisons use their reported sample sizes at the boundary", {
+  skip_on_cran()
   env <- dashboard_test_env()
   settings <- list(method = "triangle", criterion = "difference", design_prior = 1.5,
     analysis_prior = prior_half_normal(), n_min = 10, n_max = 120, target_assurance = .8,
@@ -812,6 +839,7 @@ test_that("historical CSV validates complete rows, formats and safe protocols", 
 })
 
 test_that("Shiny historical analysis preserves the library and clears invalid results", {
+  skip_on_cran()
   skip_if_not_installed("shiny")
   skip_if_not_installed("bslib")
   app <- new.env(parent = globalenv())
@@ -902,6 +930,7 @@ test_that("sample-size copy shares precision across the two rows and takeaway", 
 })
 
 test_that("uploaded history keeps pasted sample provenance separate", {
+  skip_on_cran()
   skip_if_not_installed("shiny")
   skip_if_not_installed("bslib")
   app <- new.env(parent = globalenv())
@@ -1021,8 +1050,8 @@ test_that("Ranking plots paint contrast-safe cells and snippets quote hostile la
   }
   old <- options(sensBayes.dashboard_disable_ggplot2 = TRUE)
   on.exit(options(old), add = TRUE)
-  grDevices::pdf(NULL)
-  on.exit(grDevices::dev.off(), add = TRUE)
+  dev <- dashboard_open_device()
+  on.exit(dashboard_close_device(dev), add = TRUE)
   expect_no_error(h$dashboard_plot_ranking_forest(fit))
   base <- h$dashboard_plot_ranking_heatmap(fit)
   expect_gte(min(base$contrast), 4.58)
@@ -1031,6 +1060,7 @@ test_that("Ranking plots paint contrast-safe cells and snippets quote hostile la
 })
 
 test_that("Ranking testServer routes preflight, uploads, and snapshot downloads", {
+  skip_on_cran()
   skip_if_not_installed("shiny")
   skip_if_not_installed("bslib")
   app <- new.env(parent = globalenv())
@@ -1132,6 +1162,7 @@ test_that("ranking CSV honors quote boundaries, Unicode trimming and underflow",
 })
 
 test_that("ranking ties follow maximum probabilities and product order", {
+  skip_on_cran()
   h <- new.env()
   sys.source(system.file("shiny", "helpers.R", package = "sensBayes"), envir = h)
   data <- h$dashboard_parse_ranking_csv("ranking,count\nA;B;C;D,5\nD;C;B;A,5\n")
@@ -1162,8 +1193,8 @@ test_that("ranking base-R plots accommodate twenty long product labels", {
   expect_identical(h$dashboard_ranking_summary_table(fit, .95)$Product, products)
   old_options <- options(sensBayes.dashboard_disable_ggplot2 = TRUE)
   on.exit(options(old_options), add = TRUE)
-  grDevices::pdf(NULL, width = 358/96, height = 620/96)
-  on.exit(grDevices::dev.off(), add = TRUE)
+  dev <- dashboard_open_device(width = 358/96, height = 620/96)
+  on.exit(dashboard_close_device(dev), add = TRUE)
   forest <- h$dashboard_plot_ranking_forest(fit)
   expect_identical(forest$product, products)
   expect_identical(forest$position, seq_len(20L))
@@ -1171,6 +1202,7 @@ test_that("ranking base-R plots accommodate twenty long product labels", {
 })
 
 test_that("Ranking client reference resets on presets and restores custom labels", {
+  skip_on_cran()
   skip_if_not_installed("shiny")
   skip_if_not_installed("bslib")
   app <- new.env(parent = globalenv())
@@ -1198,6 +1230,7 @@ test_that("Ranking client reference resets on presets and restores custom labels
 })
 
 test_that("Ranking automatic subject effects yield to an explicit client choice", {
+  skip_on_cran()
   skip_if_not_installed("shiny")
   skip_if_not_installed("bslib")
   app <- new.env(parent = globalenv())
@@ -1226,6 +1259,7 @@ test_that("Ranking automatic subject effects yield to an explicit client choice"
 
 
 test_that("Ranking ignores inactive threshold and subject settings in fits and code", {
+  skip_on_cran()
   skip_if_not_installed("shiny")
   skip_if_not_installed("bslib")
   app <- new.env(parent = globalenv())
@@ -1286,6 +1320,7 @@ test_that("ranking plot labels preserve both ends and reserve other products' la
 
 
 test_that("Ranking MLE tables, portable code and forest plots share the interval level", {
+  skip_on_cran()
   h <- dashboard_test_env()
   data <- h$dashboard_ranking_presets()[["Three-product test"]]
   opts <- h$dashboard_ranking_options(level = .8)
@@ -1323,8 +1358,8 @@ test_that("Ranking MLE tables, portable code and forest plots share the interval
 
   old <- options(sensBayes.dashboard_disable_ggplot2 = TRUE)
   on.exit(options(old), add = TRUE)
-  grDevices::pdf(NULL, width = 358/96, height = 265/96)
-  on.exit(grDevices::dev.off(), add = TRUE)
+  dev <- dashboard_open_device(width = 358/96, height = 265/96)
+  on.exit(dashboard_close_device(dev), add = TRUE)
   expect_identical(nrow(h$dashboard_plot_ranking_comparison(fit, mle, .8)), 6L)
   expect_identical(nrow(h$dashboard_plot_ranking_comparison(NULL, mle, .8)), 3L)
   labels <- paste0(sprintf("Product %02d ", 1:20), strrep("long label ", 6))
@@ -1365,6 +1400,7 @@ test_that("Ranking MLE formats wide intervals from tiny CSV weights", {
 })
 
 test_that("Ranking displays standalone MLE without CmdStan and retains tier-specific snapshots", {
+  skip_on_cran()
   skip_if_not_installed("shiny")
   skip_if_not_installed("bslib")
   app <- new.env(parent = globalenv())
@@ -1472,6 +1508,7 @@ test_that("Ranking displays standalone MLE without CmdStan and retains tier-spec
 
 
 test_that("Ranking Table 3 offers a standalone MLE with CmdStan absent", {
+  skip_on_cran()
   skip_if_not_installed("shiny")
   skip_if_not_installed("bslib")
   app <- new.env(parent = globalenv())
@@ -1502,8 +1539,8 @@ test_that("Ranking comparison legends and collision suffixes fit a 20-product mo
   fit <- list(products = labels, product_summary =
     data.frame(product = labels, mean = rev(estimates), hdi_low = rev(estimates) - .2,
                hdi_high = rev(estimates) + .2))
-  grDevices::pdf(NULL, width = 358/96, height = 620/96)
-  on.exit(grDevices::dev.off(), add = TRUE)
+  dev <- dashboard_open_device(width = 358/96, height = 620/96)
+  on.exit(dashboard_close_device(dev), add = TRUE)
   old <- options(sensBayes.dashboard_disable_ggplot2 = TRUE)
   on.exit(options(old), add = TRUE)
   native_legend <- graphics::legend
@@ -1559,8 +1596,8 @@ test_that("dashboard density shading uses the one-sided density at jump knots", 
   right <- h$dashboard_density_band(c(0, 1, 1, 2), c(0, 0, 2, 2), 1)
   expect_identical(right$density[1L], 2)
 
-  grDevices::pdf(NULL)
-  on.exit(grDevices::dev.off(), add = TRUE)
+  dev <- dashboard_open_device()
+  on.exit(dashboard_close_device(dev), add = TRUE)
   args <- list(fit$d_grid, fit$d_pdf, c(min(fit$d_grid), -2), "Posterior", lo,
                interval = interval)
   if (requireNamespace("ggplot2", quietly = TRUE)) {
@@ -1610,6 +1647,7 @@ test_that("dashboard numeric labels suppress rounded negative zero", {
 })
 
 test_that("dashboard tables preserve integer columns and clear signed double zeros", {
+  skip_on_cran()
   skip_if_not_installed("shiny")
   skip_if_not_installed("bslib")
   app <- new.env(parent = globalenv())
@@ -1623,6 +1661,7 @@ test_that("dashboard tables preserve integer columns and clear signed double zer
 })
 
 test_that("uploaded Panel session IDs are preselected just as in Streamlit", {
+  skip_on_cran()
   skip_if_not_installed("shiny")
   skip_if_not_installed("bslib")
   app <- new.env(parent = globalenv())

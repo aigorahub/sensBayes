@@ -15,3 +15,7 @@ Numeric chance guessing probability \code{p_guess}.
 \description{
 Return chance guessing probability for a 1D protocol
 }
+\examples{
+p_guess("triangle")
+p_guess("2-AFC")
+}

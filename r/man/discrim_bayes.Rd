@@ -60,7 +60,10 @@ or \code{3L}. Matrices, arrays, and logical values are invalid.
 Dimensions 2 and 3 support Tetrad, Triangle, Duo-Trio, and Same-Different.}
 }
 \value{
-An object of class \code{"sensbayes_fit"}.
+An object of class \code{"sensbayes_fit"}, a list containing posterior
+summaries (\code{mean}, \code{sd}, \code{median}, \code{hdi_95}), quadrature grid (\code{d_grid},
+\code{d_weights}, \code{d_pdf}, \code{d_cdf}), \code{log_marginal_likelihood}, protocol
+metadata, and prior/bound settings.
 }
 \description{
 Computes exact deterministic posteriors in pure base R using mode-centered
@@ -80,4 +83,13 @@ within-pair squared distances, equivalently maximizing the separation
 between pair centroids. Summed unsquared distances and closest-pair-first
 can select other pairings. Ennis et al. (1998) is the univariate unspecified
 Tetrad reference, where the two summed-distance rules coincide.
+}
+\examples{
+fit <- discrim_bayes(18, 30, method = "triangle")
+summary(fit)
+
+fit_anota <- discrim_bayes(
+  method = "AnotA", hits = 16, n_a = 20, false_alarms = 4, n_not_a = 20
+)
+summary(fit_anota)
 }

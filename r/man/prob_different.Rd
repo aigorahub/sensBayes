@@ -30,3 +30,7 @@ Posterior Probability of Difference \code{P(param > delta | y)}
 \item \code{prob_different(sensbayes_fit)}: Posterior difference probability \code{P(param > delta | y)}.
 
 }}
+\examples{
+fit <- discrim_bayes(18, 30, method = "triangle")
+prob_different(fit, delta = 1.0)
+}

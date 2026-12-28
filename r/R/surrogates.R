@@ -15,6 +15,9 @@
 #'
 #' @param protocol Character string naming a sensory discrimination protocol.
 #' @return Canonical lowercase protocol string.
+#' @examples
+#' normalize_protocol("3-AFC")
+#' normalize_protocol("A-not-A")
 #' @export
 normalize_protocol <- function(protocol) {
   if (!is.character(protocol) || length(protocol) != 1L ||
@@ -114,6 +117,11 @@ normalize_protocol <- function(protocol) {
 #'   between pair centroids. Summed unsquared distances and closest-pair-first
 #'   can select other pairings. Ennis et al. (1998) is the univariate unspecified
 #'   Tetrad reference, where the two summed-distance rules coincide.
+#' @examples
+#' spec <- get_surrogate_spec("triangle")
+#' spec$p_guess
+#' spec_2d <- get_surrogate_spec("tetrad", dim = 2L)
+#' length(spec_2d$coeffs)
 #' @export
 get_surrogate_spec <- function(protocol, dim = 1L) {
   canon <- normalize_protocol(protocol)
@@ -146,6 +154,9 @@ get_surrogate_spec <- function(protocol, dim = 1L) {
 #'
 #' @param protocol Character string naming a 1D discrimination protocol.
 #' @return Numeric chance guessing probability `p_guess`.
+#' @examples
+#' p_guess("triangle")
+#' p_guess("2-AFC")
 #' @export
 p_guess <- function(protocol) {
   canon <- normalize_protocol(protocol)
@@ -200,6 +211,9 @@ p_guess <- function(protocol) {
 #'   between pair centroids. Summed unsquared distances and closest-pair-first
 #'   can select other pairings. Ennis et al. (1998) is the univariate unspecified
 #'   Tetrad reference, where the two summed-distance rules coincide.
+#' @examples
+#' psi(c(0, 1, 2), "triangle")
+#' psi(c(0, 1, 2), "tetrad", dim = 2L)
 #' @export
 psi <- function(d_prime, protocol, dim = 1L) {
   canon <- normalize_protocol(protocol)
@@ -253,6 +267,8 @@ psi <- function(d_prime, protocol, dim = 1L) {
 #'   between pair centroids. Summed unsquared distances and closest-pair-first
 #'   can select other pairings. Ennis et al. (1998) is the univariate unspecified
 #'   Tetrad reference, where the two summed-distance rules coincide.
+#' @examples
+#' log1m_psi(c(0, 1, 2, 10), "triangle")
 #' @export
 log1m_psi <- function(d_prime, protocol, dim = 1L) {
   canon <- normalize_protocol(protocol)

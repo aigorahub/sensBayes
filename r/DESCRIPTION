@@ -1,19 +1,35 @@
 Package: sensBayes
-Title: Bayesian Thurstonian Models for Sensory Discrimination and Ranking
+Title: Bayesian Thurstonian Sensory Discrimination and Ranking Models
 Version: 0.2.0
-Authors@R: person(
-    "John", "Ennis",
-    email = "john.m.ennis@aigora.com",
-    role = c("aut", "cre")
+Authors@R: c(
+    person(
+      given = c("John", "M."),
+      family = "Ennis",
+      email = "john.m.ennis@aigora.com",
+      role = c("aut", "cre")
+    ),
+    person(
+      given = c("Daniel", "M."),
+      family = "Ennis",
+      role = "aut"
+    )
   )
-Description: Exact mode-centered adaptive Gauss-Legendre quadrature (Tier 1,
-    pure R with no C++ toolchain required), conflict-aware robust MAP
-    historical borrowing, Bayesian assurance sample-size planning, exact
-    dynamic-programming Thurstonian ranking with rank-induced dependencies
-    and frequentist MLE comparison, interactive 'Shiny' comparison dashboards,
-    and non-centered hierarchical models in 'Stan' via 'cmdstanr' (Tier 2) for
-    sensory discrimination (2-AFC, 3-AFC, duo-trio, triangle, tetrad, hexad,
-    A-not-A, same-different, 2-AC) and ranking studies.
+Description: Provides Bayesian Thurstonian inference for sensory
+    discrimination and ranking studies. Implements exact mode-centered
+    adaptive Gauss-Legendre quadrature in pure R (without requiring a C++
+    toolchain) for one- and multidimensional forced-choice and criterion-based
+    discrimination protocols (two-alternative forced-choice, three-alternative
+    forced-choice, duo-trio, triangle, tetrad, hexad, A-not-A, same-different,
+    and two-alternative choice) following Ennis, Rousseau, and Ennis (2014)
+    <doi:10.1111/joss.12086>. Includes conflict-aware robust
+    meta-analytic-predictive (MAP) historical prior borrowing following
+    Schmidli et al. (2014) <doi:10.1111/biom.12242>, and exact
+    dynamic-programming Thurstonian ranking with rank-induced dependencies and
+    frequentist maximum likelihood estimation (MLE) comparison following Ennis
+    and Ennis (2013) <doi:10.1007/s00357-013-9125-8>. Optional interactive
+    'Shiny' comparison dashboards and non-centered hierarchical models in
+    'Stan' via 'cmdstanr' are also supported, with psychometric validation
+    against 'sensR'.
 License: GPL (>= 2)
 URL: https://github.com/aigorahub/sensBayes,
     https://aigorahub.github.io/sensBayes/
@@ -27,6 +43,7 @@ Imports:
     stats,
     graphics,
     grDevices,
+    utils,
     jsonlite,
     posterior
 Suggests:

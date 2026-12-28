@@ -27,3 +27,9 @@ between pair centroids. Summed unsquared distances and closest-pair-first
 can select other pairings. Ennis et al. (1998) is the univariate unspecified
 Tetrad reference, where the two summed-distance rules coincide.
 }
+\examples{
+spec <- get_surrogate_spec("triangle")
+spec$p_guess
+spec_2d <- get_surrogate_spec("tetrad", dim = 2L)
+length(spec_2d$coeffs)
+}

@@ -30,3 +30,6 @@ between pair centroids. Summed unsquared distances and closest-pair-first
 can select other pairings. Ennis et al. (1998) is the univariate unspecified
 Tetrad reference, where the two summed-distance rules coincide.
 }
+\examples{
+log1m_psi(c(0, 1, 2, 10), "triangle")
+}

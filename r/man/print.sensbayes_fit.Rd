@@ -17,3 +17,7 @@ Invisibly returns \code{x}.
 \description{
 Print a \code{sensbayes_fit} Object
 }
+\examples{
+fit <- discrim_bayes(18, 30, method = "triangle")
+print(fit)
+}

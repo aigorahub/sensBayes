@@ -1169,7 +1169,7 @@
   }
   st_r <- pmax.int(st_r, 1e-8 * span)
 
-  # Step 4: Core 2-panel GL quadrature on all rows + per-row outer panels (±9*st, ±25*st)
+  # Step 4: Core 2-panel GL quadrature on all rows + per-row outer panels (+/-9*st, +/-25*st)
   # evaluated ONLY on converged-active rows with active tails (> -28 log-units),
   # combined via exact row-wise actual-max log-sum-exp (zero clipping, zero overflow).
   e_l2 <- pmax.int(t_lo, t_mode - 25 * st_l)
@@ -1669,12 +1669,23 @@
 #' @param dim A whole numeric or integer scalar: `1`, `2`, `3`, `1L`, `2L`,
 #'   or `3L`. Matrices, arrays, and logical values are invalid.
 #'   Dimensions 2 and 3 support Tetrad, Triangle, Duo-Trio, and Same-Different.
-#' @return An object of class `"sensbayes_fit"`.
+#' @return An object of class `"sensbayes_fit"`, a list containing posterior
+#'   summaries (`mean`, `sd`, `median`, `hdi_95`), quadrature grid (`d_grid`,
+#'   `d_weights`, `d_pdf`, `d_cdf`), `log_marginal_likelihood`, protocol
+#'   metadata, and prior/bound settings.
 #' @details For Tetrad in dimensions 2 and 3, the model minimizes the sum of
 #'   within-pair squared distances, equivalently maximizing the separation
 #'   between pair centroids. Summed unsquared distances and closest-pair-first
 #'   can select other pairings. Ennis et al. (1998) is the univariate unspecified
 #'   Tetrad reference, where the two summed-distance rules coincide.
+#' @examples
+#' fit <- discrim_bayes(18, 30, method = "triangle")
+#' summary(fit)
+#'
+#' fit_anota <- discrim_bayes(
+#'   method = "AnotA", hits = 16, n_a = 20, false_alarms = 4, n_not_a = 20
+#' )
+#' summary(fit_anota)
 #' @export
 discrim_bayes <- function(
     correct = NULL,

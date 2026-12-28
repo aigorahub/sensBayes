@@ -110,3 +110,27 @@ Fits rank-induced dependencies to complete rankings of each presented
 block. A block can be a subset of the declared products. Hard observations
 and weighted ranking distributions share one likelihood.
 }
+\examples{
+fit <- ranking_bayes(
+  list(c("A", "B"), c("B", "A")),
+  counts = c(16L, 8L),
+  delta = 0.5
+)
+summary(fit)
+
+\dontrun{
+if (requireNamespace("cmdstanr", quietly = TRUE)) {
+  hfit <- hierarchical_ranking_bayes(
+    list(c("A", "B", "C"), c("A", "C", "B"), c("B", "A", "C"), c("A", "B", "C")),
+    subject_id = c("S1", "S1", "S2", "S2"),
+    counts = c(4L, 2L, 3L, 3L),
+    chains = 2L,
+    parallel_chains = 2L,
+    iter_warmup = 200L,
+    iter_sampling = 200L,
+    seed = 42L
+  )
+  summary(hfit)
+}
+}
+}

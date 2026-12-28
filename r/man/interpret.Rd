@@ -40,3 +40,7 @@ A single character string.
 Describe the fitted result, its uncertainty, and any sampling problems.
 Set the smallest actionable difference before reading the result.
 }
+\examples{
+fit <- discrim_bayes(18, 30, method = "triangle")
+interpret(fit, delta = 1.0)
+}

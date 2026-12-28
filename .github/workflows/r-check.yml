@@ -26,7 +26,7 @@ jobs:
       - name: Install system dependencies for R packages
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libuv1-dev
+          sudo apt-get install -y --no-install-recommends libuv1-dev pandoc
 
       - name: Install R package dependencies
         run: |
@@ -50,6 +50,83 @@ jobs:
           R CMD build r
           R CMD check --no-manual sensBayes_*.tar.gz
           grep -Fx 'Status: OK' sensBayes.Rcheck/00check.log
+
+  r-cran-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      _R_CHECK_FORCE_SUGGESTS_: "false"
+      _R_CHECK_CRAN_INCOMING_: "false"
+      NOT_CRAN: "false"
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up R
+        uses: r-lib/actions/setup-r@v2
+        with:
+          r-version: release
+          use-public-rspm: true
+
+      - name: Install system dependencies and pandoc for NEWS.md check
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libuv1-dev pandoc
+
+      - name: Install only Imports and testthat
+        run: |
+          Rscript -e '
+            pkgs <- c("jsonlite", "posterior", "testthat")
+            install.packages(pkgs)
+            stopifnot(all(pkgs %in% rownames(installed.packages())))
+          '
+
+      - name: Build and run R CMD check --as-cran (CRAN mode, depends-only)
+        run: |
+          R CMD build r
+          echo "NOT_CRAN=$NOT_CRAN"
+          test "$NOT_CRAN" = "false"
+          mkdir -p check-depsonly
+          start_ts=$(date +%s)
+          _R_CHECK_DEPENDS_ONLY_=true NOT_CRAN=false R CMD check --no-manual --as-cran -o check-depsonly sensBayes_*.tar.gz
+          elapsed=$(( $(date +%s) - start_ts ))
+          echo "Depends-only check elapsed: ${elapsed}s"
+          grep -Fx 'Status: OK' check-depsonly/sensBayes.Rcheck/00check.log
+          ! grep -q 'Examples with CPU' check-depsonly/sensBayes.Rcheck/00check.log
+
+      - name: Install all CRAN-hosted Suggests
+        run: |
+          Rscript -e '
+            pkgs <- c("bslib", "ggplot2", "sensR", "shiny")
+            install.packages(pkgs)
+            stopifnot(all(pkgs %in% rownames(installed.packages())))
+          '
+
+      - name: Run R CMD check --as-cran (CRAN mode, all CRAN Suggests installed)
+        run: |
+          test "$NOT_CRAN" = "false"
+          mkdir -p check-cran-suggests
+          NOT_CRAN=false R CMD check --no-manual --as-cran -o check-cran-suggests sensBayes_*.tar.gz
+          grep -Fx 'Status: OK' check-cran-suggests/sensBayes.Rcheck/00check.log
+          ! grep -q 'Examples with CPU' check-cran-suggests/sensBayes.Rcheck/00check.log
+          Rscript -e '
+            lines <- readLines("check-cran-suggests/sensBayes.Rcheck/tests/testthat.Rout")
+            idx <- grep("^\\s+user\\s+system\\s+elapsed", lines)
+            stopifnot(length(idx) >= 1L)
+            nums <- as.numeric(strsplit(trimws(lines[tail(idx, 1L) + 1L]), "\\s+")[[1L]])
+            cat(sprintf("CRAN-Suggests testthat.R elapsed: %.2fs (user: %.2fs)\n", nums[3L], nums[1L]))
+            stopifnot(is.finite(nums[3L]), nums[3L] < 60)
+          '
+
+      - name: Print check diagnostics on failure
+        if: failure()
+        run: |
+          for f in check-*/sensBayes.Rcheck/00check.log check-*/sensBayes.Rcheck/tests/testthat.Rout.fail; do
+            if [ -f "$f" ]; then
+              echo "=== $f ==="
+              cat "$f"
+            fi
+          done
 
   r-stan-tests:
     runs-on: ubuntu-latest
@@ -99,6 +176,8 @@ jobs:
   r-dashboard:
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    env:
+      NOT_CRAN: "true"
 
     steps:
       - uses: actions/checkout@v4

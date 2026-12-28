@@ -1,6 +1,10 @@
 ^.*\.Rproj$
 ^\.Rproj\.user$
+^cran-comments\.md$
 ^inst/stan/hierarchical_discrim$
+^inst/stan/hierarchical_ranking$
+^inst/stan/hierarchical_ranking_rid$
+^inst/stan/ranking_rid$
 ^tests/testthat/stan/unreplicated_discrim$
 ^\.DS_Store$
 \.exe$

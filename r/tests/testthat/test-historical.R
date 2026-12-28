@@ -109,6 +109,7 @@ test_that("shortest contiguous intervals handle plateaus and secondary modes", {
 })
 
 test_that("historical MAP, conflict, and prior size agree with Python", {
+  skip_on_cran()
   studies <- data.frame(
     correct = c(11, 10, 20, 16, 18, 17, 14, 18, 17, 7, 5, 21, 12, 15, 20, 15, 10, 17, 10, 9, 15, 15, 13, 15, 14),
     total = c(29, 26, 27, 30, 26, 34, 26, 35, 32, 25, 26, 35, 30, 34, 31, 29, 26, 29, 26, 25, 33, 29, 32, 30, 35)
@@ -190,6 +191,7 @@ historical_convergence_samples <- function() {
 }
 
 test_that("historical panels converge for broad, concentrated, and sparse histories", {
+  skip_on_cran()
   mu <- prior_truncated_normal(0, 2, -4, 8)
   sigma <- prior_truncated_normal(0, 1, .02, 4)
   for (rows in historical_convergence_samples()) {
@@ -204,6 +206,7 @@ test_that("historical panels converge for broad, concentrated, and sparse histor
 })
 
 test_that("concentrated distinct studies and INT32 boundary resolve", {
+  skip_on_cran()
   mu <- prior_truncated_normal(0, 2, -4, 8)
   sigma <- prior_truncated_normal(0, 1, .02, 4)
   sharp <- data.frame(correct = 700000:700499, total = 1e6, protocol = "twoafc")
@@ -221,6 +224,7 @@ test_that("concentrated distinct studies and INT32 boundary resolve", {
 })
 
 test_that("normalized K=1 compression agrees with Python", {
+  skip_on_cran()
   rows <- historical_convergence_samples()$conflict
   fit <- prior_from_history(rows, max_components = 1L, l1_tol = 1)
   expect_identical(fit$map_prior$family, "truncated_normal")
