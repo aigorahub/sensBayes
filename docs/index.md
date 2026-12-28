@@ -1,12 +1,12 @@
 # sensBayes
 
-**Bayesian Thurstonian Models for Sensory Discrimination and Ranking in Python and R.**
+**Bayesian Thurstonian models for sensory discrimination, ordered-category ratings, and ranking in Python and R.**
 
 ## Start with your study
 
 ### Try it in your browser
 
-Open the public web calculator at [sensbayes.aigora.ai](https://sensbayes.aigora.ai) to try all six workflows with built-in presets or non-confidential study uploads, with no local installation required. For confidential studies, run the local Python or R dashboard on your own machine.
+Open the public web calculator at [sensbayes.aigora.ai](https://sensbayes.aigora.ai) to try all seven workflows with built-in presets or non-confidential study uploads, with no local installation required. For confidential studies, run the local Python or R dashboard on your own machine.
 
 ### Open the local dashboard
 
@@ -56,21 +56,21 @@ Place products rated on standard ordered scales or Just-About-Right (JAR) / Rela
 
 Fit complete rankings and incomplete-block designs, combine hard observations with weighted ranking PMFs, and estimate subject-level variation. Python and R share an exact log-space normalizer and offer deterministic fits for two or three products under equal dependency. [Bayesian ranking guide](guide/ranking.md)
 
-## Two-Tier Architecture
+## Two-tier architecture
 
-- **Tier 1 — Exact Deterministic Quadrature (`discrim_bayes`, `assurance`)**
+- **Tier 1: Exact deterministic quadrature (`discrim_bayes`, `assurance`)**
     - Mode-centered adaptive composite Gauss-Legendre quadrature across all **9 protocols** (six 1D forced-choice + three 2D signal-detection protocols at `dim = 1`) with **zero MCMC dependencies**, plus equal-covariance multidimensional sensitivity (`dim = 2, 3`) for Tetrad, Triangle, and Duo-Trio via shared Chebyshev surrogates and for Same-Different via dedicated central/noncentral $\chi^2_d$ conditional quadrature ([Equal-covariance sensory dimensions](guide/protocols.md#equal-covariance-sensory-dimensions)).
     - **Python (`sensbayes`)**: Numba-accelerated (`< 1 ms` warmed at `dim = 1`), exact continuous HDI and ROPE similarity/difference probabilities, interactive Plotly posterior plots, plus exact discrete Bayesian `assurance()` sample-size planning.
-    - **R (`sensBayes`)**: Vectorized pure base R with **no C++ toolchain required** (`1.7–4.1 ms` warmed on typical unreplicated `dim = 1` designs), plus S3 methods (`summary`, `print`, `hdi`, `prob_similar`, `prob_different`, `plot`).
+    - **R (`sensBayes`)**: Vectorized pure base R with **no C++ toolchain required** (`1.7-4.1 ms` warmed on typical unreplicated `dim = 1` designs), plus S3 methods (`summary`, `print`, `hdi`, `prob_similar`, `prob_different`, `plot`).
     - Verified to $< 10^{-4}$ posterior accuracy up to $n = 10{,}000$, including skewed 2D ridges and bounded priors.
 
-- **Tier 2 — Hierarchical Panelist Modeling (`hierarchical_discrim`)**
+- **Tier 2: Hierarchical panelist modeling (`hierarchical_discrim`)**
     - Identical non-centered softplus hierarchical model with panelist random effects and optional `session_id`, `batch_id`, and `product_pair` random effects across all six 1D protocols (plus `dim = 1, 2, 3` equal-covariance sensitivity for Tetrad, Triangle, and Duo-Trio).
-    - **Python (`sensbayes`)**: Lazily imported optional backends — **PyMC 6** (`nutpie` Rust NUTS or `numpyro` JAX samplers) and **native NumPyro** (JAX `float64`). Top-level `import sensbayes` never imports MCMC libraries.
+    - **Python (`sensbayes`)**: Lazily imported optional backends: **PyMC 6** (`nutpie` Rust NUTS or `numpyro` JAX samplers) and **native NumPyro** (JAX `float64`). Top-level `import sensbayes` never imports MCMC libraries.
     - **R (`sensBayes`)**: Identical **Stan** model via `cmdstanr` (strictly in `Suggests`, loaded lazily).
-    - **4-Way Cross-Language Parity**: All 24 runs had zero divergences and maximum $\hat{R} < 1.01$. All 5,496 MCSE checks and 5,496 HDI checks passed. See [Benchmarks](guide/benchmarks.md).
+    - **4-way cross-language parity**: All 24 runs had zero divergences and maximum $\hat{R} < 1.01$. All 5,496 MCSE checks and 5,496 HDI checks passed. See [Benchmarks](guide/benchmarks.md).
 
-## Quick Example
+## Quick example
 
 === "Python"
 
@@ -139,7 +139,7 @@ Fit complete rankings and incomplete-block designs, combine hard observations wi
     summary(hfit)
     ```
 
-## Supported Protocols
+## Supported protocols
 
 | Protocol | Accepted Names | Dimension | Tier 1 (Exact Quadrature) | Tier 2 (Hierarchical MCMC) |
 | --- | --- | --- | :---: | :---: |
@@ -149,38 +149,38 @@ Fit complete rankings and incomplete-block designs, combine hard observations wi
 | Triangle | `"triangle"`, `"tri"` | 1D Chebyshev-32 ($p_g = 1/3$) | Python + R | PyMC + NumPyro + Stan |
 | Tetrad | `"tetrad"` | 1D Chebyshev-32 ($p_g = 1/3$) | Python + R | PyMC + NumPyro + Stan |
 | Hexad | `"hexad"` | 1D Chebyshev-32 ($p_g = 1/10$) | Python + R | PyMC + NumPyro + Stan |
-| A-not-A | `"A-not-A"`, `"anota"`, `"AnotA"` | 2D $(d', \tau \in \mathbb{R})$ | Python + R | — |
-| Same-Different | `"same-different"`, `"samediff"` | 2D $(d' \ge 0, \tau > 0)$ | Python + R | — |
-| 2-AC | `"2-AC"`, `"twoac"`, `"twoAC"` | 2D $(d', \tau > 0)$ | Python + R | — |
+| A-not-A | `"A-not-A"`, `"anota"`, `"AnotA"` | 2D $(d', \tau \in \mathbb{R})$ | Python + R | Not supported |
+| Same-Different | `"same-different"`, `"samediff"` | 2D $(d' \ge 0, \tau > 0)$ | Python + R | Not supported |
+| 2-AC | `"2-AC"`, `"twoac"`, `"twoAC"` | 2D $(d', \tau > 0)$ | Python + R | Not supported |
 
-## Documentation Map
+## Documentation map
 
-- [Installation](getting-started/installation.md) — Python & R setup and optional Tier 2 MCMC backends
-- [Quick Start](getting-started/quickstart.md) — Side-by-side Python and R walkthrough
-- [Protocols & Surrogates](guide/protocols.md) — All nine protocols, psychometric functions, and Chebyshev surrogates
-- [Tier 1 Exact Inference & Assurance](guide/tier1.md) — Adaptive quadrature, priors, ROPE decisions, plotting, and assurance planning
-- [Tier 2 Hierarchical Models](guide/hierarchical.md) — Non-centered panelist & crossed random-effects modeling in PyMC, NumPyro, and Stan
-- [Historical Priors](guide/historical-priors.md) — Conflict-aware robust MAP priors, sensory ESS, and mixture priors
-- [Ordered-Category Ratings](guide/ratings.md) — Standard and JAR/Relative Thurstonian ratings (MLE, Bayesian, hierarchical subject intercepts, and soft PMFs)
-- [Bayesian Ranking](guide/ranking.md) — Thurstonian ranking with rank-induced dependencies, incomplete blocks, soft PMFs, and frequentist MLE comparison
-- [Interactive Dashboards](guide/dashboards.md) — Local Streamlit and R Shiny side-by-side Bayesian vs. frequentist comparison workflows
-- [Modeling Conventions](guide/conventions.md) — `A-not-A` semantics, `2-AC` ordering, and hierarchical `softplus` scale notes
-- [Benchmarks](guide/benchmarks.md) — Verified 4-way cross-language MCMC timing and parity benchmarks
-- [API Reference](api/index.md) — Python (`sensbayes`) and R (`sensBayes`) function reference
+- [Installation](getting-started/installation.md): Python and R setup and optional Tier 2 MCMC backends
+- [Quick start](getting-started/quickstart.md): side-by-side Python and R walkthrough
+- [Protocols and surrogates](guide/protocols.md): all nine protocols, psychometric functions, and Chebyshev surrogates
+- [Tier 1 exact inference and assurance](guide/tier1.md): adaptive quadrature, priors, ROPE decisions, plotting, and assurance planning
+- [Tier 2 hierarchical models](guide/hierarchical.md): non-centered panelist and crossed random-effects modeling in PyMC, NumPyro, and Stan
+- [Historical priors](guide/historical-priors.md): conflict-aware robust MAP priors, sensory ESS, and mixture priors
+- [Ordered-category ratings](guide/ratings.md): standard and JAR/Relative Thurstonian ratings (MLE, Bayesian, hierarchical subject intercepts, and soft PMFs)
+- [Bayesian ranking](guide/ranking.md): Thurstonian ranking with rank-induced dependencies, incomplete blocks, soft PMFs, and frequentist MLE comparison
+- [Interactive dashboards](guide/dashboards.md): local Streamlit and R Shiny side-by-side Bayesian and frequentist workflows
+- [Modeling conventions](guide/conventions.md): `A-not-A` semantics, `2-AC` ordering, and hierarchical `softplus` scale notes
+- [Benchmarks](guide/benchmarks.md): verified 4-way cross-language MCMC timing and parity benchmarks
+- [API reference](api/index.md): Python (`sensbayes`) and R (`sensBayes`) function reference
 
-## Sibling Frequentist Packages
+## Sibling frequentist packages
 
-Looking for frequentist maximum-likelihood estimation, profile-likelihood confidence intervals, power analysis, or Degree-of-Difference (DOD) models?
+For frequentist maximum-likelihood estimation, profile-likelihood confidence intervals, power analysis, or Degree-of-Difference (DOD) models:
 
-- **[sensR](https://cran.r-project.org/package=sensR)** — The original R package for frequentist Thurstonian sensory discrimination by Per Bruun Brockhoff and Rune Haubo Bojesen Christensen.
-- **[sensPy](https://github.com/aigorahub/sensPy)** — The companion Python package for frequentist Thurstonian sensory discrimination.
+- **[sensR](https://cran.r-project.org/package=sensR)**: the original R package for frequentist Thurstonian sensory discrimination by Per Bruun Brockhoff and Rune Haubo Bojesen Christensen.
+- **[sensPy](https://github.com/aigorahub/sensPy)**: the companion Python package for frequentist Thurstonian sensory discrimination.
 
 ## Disclaimer
 
-!!! note "Beta Release"
+!!! note "Beta release"
     `sensBayes` is provided "as is", without warranty of any kind. Users are responsible for independently verifying results before relying on them in production, regulatory, or research contexts.
 
-## License & Acknowledgments
+## License and acknowledgments
 
 Licensed under the **GNU General Public License version 2.0 or later** (`GPL-2.0-or-later`).
 

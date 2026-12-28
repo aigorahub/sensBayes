@@ -1,8 +1,8 @@
-# Tier 1: Exact Deterministic Inference & Assurance
+# Tier 1: Exact deterministic inference and assurance
 
 Tier 1 (`discrim_bayes` in Python & R, plus `assurance` in Python) delivers exact Bayesian inference for unreplicated sensory discrimination experiments with **zero MCMC dependencies** and deterministic reproducibility.
 
-## How Adaptive Gauss-Legendre Quadrature Works
+## How adaptive Gauss-Legendre quadrature works
 
 Rather than using a fixed uniform grid (which loses precision at large sample sizes $n$ or along narrow 2D ridges), `discrim_bayes()` adapts the integration mesh directly to each posterior:
 
@@ -21,7 +21,7 @@ Accuracy is verified to $< 10^{-4}$ against high-precision reference posteriors 
 
 For equal-covariance multidimensional sensitivity analysis (`dim = 2, 3`), `discrim_bayes()` uses shared degree-56 Chebyshev surrogates for `tetrad` (summed squared within-pair Mahalanobis distance rule), `triangle`, and `duotrio`, and dedicated exact central/noncentral $\chi^2_d$ conditional quadrature for `samediff`; Python `assurance()` also supports `dim = 1, 2, 3` for `tetrad`, `triangle`, and `duotrio`. See [Equal-covariance sensory dimensions](protocols.md#equal-covariance-sensory-dimensions).
 
-## Working with Priors and Bounds
+## Working with priors and bounds
 
 Both Python and R expose matching prior constructors:
 
@@ -74,7 +74,7 @@ Integration domains (`dprime_bounds`, `tau_bounds`) are automatically intersecte
 
 The default prior on Tier 1 d-prime is `HalfNormal(1.5)`. A signed prior widens the default domain for A-not-A and 2-AC to `[-8, 8]`. Each result records `integration_bounds` after intersecting the domain with prior support. A custom prior or bounds choice warns if it excludes more than 0.1% of prior mass.
 
-## Posterior Plots & Exporting Results
+## Posterior plots and exporting results
 
 === "Python"
 
@@ -98,19 +98,19 @@ The default prior on Tier 1 d-prime is `HalfNormal(1.5)`. A signed prior widens 
     plot(fit, rope = 1.0, hdi_prob = 0.95, title = "3-AFC Posterior")
     ```
 
-## Bayesian Assurance Sample-Size Planning (Python)
+## Bayesian assurance sample-size planning (Python)
 
 Bayesian **assurance** is the unconditional predictive probability (averaged over a **design prior** on the true sensitivity $d'$) that a planned experiment of size $n$ will satisfy a specified Bayesian decision rule evaluated under an **analysis prior**.
 
-Unlike frequentist power (which fixes $d'$ at a single point and ignores parameter uncertainty), `assurance()` integrates exactly over both a continuous `design_prior` (or a fixed scalar $d'$ point) and the exact discrete binomial outcome distribution $k \sim \text{Binomial}(n, \Psi(d'))$ — with **zero MCMC** and **zero Monte Carlo noise**.
+Unlike frequentist power (which fixes $d'$ at a single point and ignores parameter uncertainty), `assurance()` integrates exactly over both a continuous `design_prior` (or a fixed scalar $d'$ point) and the exact discrete binomial outcome distribution $k \sim \text{Binomial}(n, \Psi(d'))$, with **zero MCMC** and **zero Monte Carlo noise**.
 
-### Supported Decision Criteria
+### Supported decision criteria
 
 1. **`criterion="difference"`**: Success when $P(d' > \delta \mid k, n) \ge \text{prob\_threshold}$.
 2. **`criterion="similarity"`**: Success when $P(d' < \delta \mid k, n) \ge \text{prob\_threshold}$.
 3. **`criterion="hdi_width"`**: Success when $\text{width}\bigl(\text{HDI}_{\text{hdi\_prob}}(d' \mid k, n)\bigr) \le \text{max\_hdi\_width}$.
 
-### Exact Minimum Sample Size vs. Fixed-$n$ Evaluation
+### Exact minimum sample size vs. fixed-$n$ evaluation
 
 Pass **either** `sample_size` (to evaluate assurance at one $n$) **or** `target_assurance` (to find the exact smallest $n \in [n_{\min}, n_{\max}]$ achieving `target_assurance`). Because binomial critical regions exhibit discrete sawtooth non-monotonicity as $n$ increases, `assurance()` scans $[n_{\min}, n_{\max}]$ sequentially with warm-started critical counts rather than assuming monotonicity.
 

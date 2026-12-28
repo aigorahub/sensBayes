@@ -7,7 +7,8 @@
   two-dimensional criterion protocols (`AnotA`, `samediff`, `twoAC`),
   including equal-covariance multidimensional discrimination (`dim = 2, 3`)
   for `tetrad`, `triangle`, `duotrio`, and `samediff`.
-* Shared degree-32 Chebyshev psychometric surrogates (`psi()`, `log1m_psi()`,
+* Shared degree-32 Chebyshev psychometric surrogates for `dim = 1` and
+  degree-56 log-failure surrogates for `dim = 2, 3` (`psi()`, `log1m_psi()`,
   `get_surrogate_spec()`, `p_guess()`, `normalize_protocol()`) with
   C1-smooth exponential tails.
 * Prior constructors (`prior_half_normal()`, `prior_normal()`,

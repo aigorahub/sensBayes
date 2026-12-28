@@ -63,7 +63,6 @@ _LOG_SQRT_2PI = 0.5 * math.log(2.0 * math.pi)
 _LOG_2 = math.log(2.0)
 _FLOAT_EPS = np.finfo(np.float64).eps
 
-# 2D protocol integer codes
 _PROTO2D_ANOTA = 0
 _PROTO2D_SAMEDIFF = 1
 _PROTO2D_TWOAC = 2
@@ -99,11 +98,6 @@ _GL20_X, _GL20_W, _Q20 = _legendre_integration_matrix(20)
 _GL16_X, _GL16_W, _Q16 = _legendre_integration_matrix(16)
 _GL12_X, _GL12_W, _Q12 = _legendre_integration_matrix(12)
 _GL8_X, _GL8_W, _Q8 = _legendre_integration_matrix(8)
-
-
-# =============================================================================
-# Numba-Compiled Numerical Primitives
-# =============================================================================
 
 
 @njit(cache=True)
@@ -751,11 +745,6 @@ def _solve_1d_njit(
             cdf[i] = cdf[i - 1]
 
     return grid, weights, pdf, cdf, mean, sd, max_lp + math.log(z_norm), 0.0
-
-
-# =============================================================================
-# 2D Numba-Compiled Kernels: Per-d' Conditional Adaptive Tau Integration
-# =============================================================================
 
 
 @njit(cache=True)
@@ -1953,11 +1942,6 @@ def _solve_2d_njit(
     )
 
 
-# =============================================================================
-# Public API: discrim_bayes
-# =============================================================================
-
-
 def _validate_nonneg_int(name: str, val: int | None) -> int:
     if val is None or isinstance(val, bool) or not isinstance(val, (int, np.integer)):
         raise ValueError(f"{name} must be a non-negative integer, got {val!r}")
@@ -2321,7 +2305,6 @@ def discrim_bayes(
     total: int | None = None,
     *,
     method: str = "triangle",
-    # Keyword-only 2D protocol arguments
     hits: int | None = None,
     n_a: int | None = None,
     false_alarms: int | None = None,

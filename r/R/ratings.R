@@ -144,6 +144,12 @@
     product <- data[["product"]]
     rating <- data[["rating"]]
     if ("subject_id" %in% names(data)) subject_id <- data[["subject_id"]]
+    if ("weight" %in% names(data) && "weights" %in% names(data)) {
+      stop("data cannot contain both 'weight' and 'weights' columns.", call. = FALSE)
+    }
+    if ("count" %in% names(data) && "counts" %in% names(data)) {
+      stop("data cannot contain both 'count' and 'counts' columns.", call. = FALSE)
+    }
     if ("weight" %in% names(data)) {
       weights <- data[["weight"]]
     } else if ("weights" %in% names(data)) {
@@ -244,7 +250,6 @@
     count_matrix <- validated
   }
 
-  # Parse long observations
   hard_prod <- character()
   hard_rat <- list()
   hard_mass <- numeric()
@@ -315,7 +320,6 @@
     }
   }
 
-  # Parse soft_pmfs
   soft_prod <- character()
   soft_probs <- list()
   soft_weight <- numeric()
@@ -378,7 +382,6 @@
     }
   }
 
-  # Resolve K and category labels
   if (is.null(k_declared)) {
     if (is_relative) {
       stop(sprintf(
@@ -414,7 +417,6 @@
   }
   cat_chr <- as.character(cat_labels)
 
-  # Resolve products
   prod_labels <- if (!is.null(declared_products)) {
     as.character(declared_products)
   } else {
@@ -428,7 +430,6 @@
   }
   n_prod <- length(prod_labels)
 
-  # Resolve reference
   if (is_relative) {
     ref <- NULL
   } else {
@@ -444,7 +445,6 @@
     }
   }
 
-  # Accumulate aggregate (P, K) mass table and hierarchical (subject, product) cells
   cell_mass <- matrix(0, nrow = n_prod, ncol = k_declared)
   if (!is.null(count_matrix)) {
     for (i in seq_along(count_row_products)) {
@@ -532,10 +532,14 @@
 
   q <- if (is_relative) matrix(numeric(), 0L, 0L) else .ranking_helmert(n_prod)
   baseline_base <- if (canon_scale == "jar") "Ideal" else "Reference"
-  baseline_label <- if (baseline_base %in% prod_labels) {
-    paste0(baseline_base, " (0)")
-  } else {
-    baseline_base
+  baseline_label <- baseline_base
+  if (baseline_label %in% prod_labels) {
+    baseline_label <- paste0(baseline_base, " (0)")
+    suffix <- 2L
+    while (baseline_label %in% prod_labels) {
+      baseline_label <- paste0(baseline_base, " (0, ", suffix, ")")
+      suffix <- suffix + 1L
+    }
   }
   reference_label <- if (canon_scale == "jar") {
     "ideal"
@@ -570,10 +574,6 @@
     unobserved_products = unobserved
   )
 }
-
-# ---------------------------------------------------------------------------
-# Numerically stable log(Phi(hi) - Phi(lo)) and exact derivatives
-# ---------------------------------------------------------------------------
 
 .ratings_log_phi_diff <- function(lo, hi) {
   if (!is.finite(lo)) return(stats::pnorm(hi, log.p = TRUE))
@@ -632,10 +632,6 @@
   }
   out
 }
-
-# ---------------------------------------------------------------------------
-# Exact recession-cone separation & boundary diagnostics
-# ---------------------------------------------------------------------------
 
 .ratings_mle_identifiability <- function(mass, products, scale_type) {
   n_prod <- nrow(mass)
@@ -772,10 +768,6 @@
   }
   list(status = "ok", message = "")
 }
-
-# ---------------------------------------------------------------------------
-# Exact analytical MLE objective and solver
-# ---------------------------------------------------------------------------
 
 .ratings_mle_objective <- function(mass, q, is_relative) {
   n_prod <- nrow(mass)
@@ -1020,7 +1012,6 @@
   taus <- u$taus
   at <- obj$eval_constrained(z, taus, TRUE)
 
-  # Exact analytical damped Newton-Raphson polishing in convex (z, taus)
   for (iter in seq_len(25L)) {
     grad_norm <- max(abs(at$gradient))
     if (grad_norm <= 1e-13) break
@@ -1071,22 +1062,61 @@
   list(z = z, taus = taus, loss = at$loss, hessian = at$hessian, status = status)
 }
 
-.ratings_null_ll <- function(mass, is_relative) {
+.ratings_null_probs <- function(mass, is_relative) {
   pooled <- colSums(mass)
   n_tot <- sum(pooled)
   if (!is_relative) {
-    pos <- pooled[pooled > 0]
-    return(sum(pos * log(pos / n_tot)))
+    return(pooled / n_tot)
   }
   n_cat <- length(pooled)
   m <- (n_cat - 1L) %/% 2L
   mid <- m + 1L
-  total <- if (pooled[mid] > 0) pooled[mid] * log(pooled[mid] / n_tot) else 0
+  p0 <- numeric(n_cat)
+  p0[mid] <- pooled[mid] / n_tot
   for (j in seq_len(m)) {
-    s_j <- pooled[mid - j] + pooled[mid + j]
-    if (s_j > 0) total <- total + s_j * log(s_j / (2 * n_tot))
+    p_sym <- (pooled[mid - j] + pooled[mid + j]) / (2 * n_tot)
+    p0[mid - j] <- p_sym
+    p0[mid + j] <- p_sym
   }
-  total
+  p0
+}
+
+.ratings_null_ll <- function(mass, is_relative) {
+  pooled <- colSums(mass)
+  p0 <- .ratings_null_probs(mass, is_relative)
+  pos <- pooled > 0
+  sum(pooled[pos] * log(p0[pos]))
+}
+
+.ratings_centered_lrt <- function(mass, pred_probs, is_relative) {
+  p0 <- .ratings_null_probs(mass, is_relative)
+  row_totals <- rowSums(mass)
+  total <- 0
+  for (i in seq_len(nrow(mass))) {
+    n_i <- row_totals[i]
+    if (n_i <= 0) next
+    for (c in seq_len(ncol(mass))) {
+      m_ic <- mass[i, c]
+      p_hat <- pred_probs[i, c]
+      p_null <- p0[c]
+      diff <- p_hat - p_null
+      if (m_ic == 0) {
+        total <- total - n_i * diff
+        next
+      }
+      if (p_null <= 0 || p_hat <= 0) next
+      u <- diff / p_null
+      if (abs(u) < 1e-4) {
+        log1p_minus_u <- -(u^2) * (0.5 - u / 3 + (u^2) * 0.25 - (u^3) * 0.2 + (u^4) / 6)
+        total <- total + (m_ic - n_i * p_null) * u + m_ic * log1p_minus_u
+      } else if (abs(u) < 0.5) {
+        total <- total + m_ic * log1p(u) - n_i * diff
+      } else {
+        total <- total + m_ic * (log(p_hat) - log(p_null)) - n_i * diff
+      }
+    }
+  }
+  max(0, 2 * total)
 }
 
 .ratings_mle_report <- function(data, active_mass, active_cats, dropped_cats,
@@ -1213,7 +1243,7 @@
     if (!data$weighted) {
       aic <- 2 * n_params - 2 * ll
       bic <- log(obj$total_weight) * n_params - 2 * ll
-      lr <- max(0, 2 * (ll - null_ll))
+      lr <- .ratings_centered_lrt(active_mass, pred_probs_mat, obj$is_relative)
       lrt_stat <- lr
       lrt_df <- as.integer(obj$nz)
       lrt_p <- stats::pchisq(lr, obj$nz, lower.tail = FALSE)
@@ -1458,10 +1488,6 @@ plot.sensbayes_ratings_mle <- function(x, ..., xlim = NULL) {
   invisible(x)
 }
 
-# ---------------------------------------------------------------------------
-# Bayesian Ratings via CmdStan (ratings_ord.stan & hierarchical_ratings_ord.stan)
-# ---------------------------------------------------------------------------
-
 .ratings_sample_summary <- function(samples, prob) {
   ci <- .hdi_from_samples(samples, prob)
   c(
@@ -1570,8 +1596,11 @@ plot.sensbayes_ratings_mle <- function(x, ..., xlim = NULL) {
   }
   pairwise_df <- do.call(rbind, pair_list)
 
-  # Posterior predictive category probabilities
-  inv_s <- 1 / data$sigma
+  inv_s_pred <- if (!is.null(tau_subject)) {
+    1 / sqrt(data$sigma^2 + tau_subject^2)
+  } else {
+    rep(1 / data$sigma, n_draws)
+  }
   row_totals <- rowSums(data$cell_mass)
   obs_probs <- matrix(NA_real_, nrow = n_prod, ncol = n_cat)
   pos_rows <- row_totals > 0
@@ -1580,7 +1609,7 @@ plot.sensbayes_ratings_mle <- function(x, ..., xlim = NULL) {
   }
   pred_mean <- matrix(0, nrow = n_prod, ncol = n_cat)
   for (i in seq_len(n_prod)) {
-    cdfs <- stats::pnorm(sweep(boundaries, 1L, deltas[, i], "-") * inv_s)
+    cdfs <- stats::pnorm(sweep(sweep(boundaries, 1L, deltas[, i], "-"), 1L, inv_s_pred, "*"))
     p_mat <- matrix(0, nrow = n_draws, ncol = n_cat)
     p_mat[, 1L] <- cdfs[, 1L]
     if (n_cat > 2L) {
@@ -1602,7 +1631,7 @@ plot.sensbayes_ratings_mle <- function(x, ..., xlim = NULL) {
 
   ideal_df <- NULL
   if (data$is_relative) {
-    cdfs_id <- stats::pnorm(boundaries * inv_s)
+    cdfs_id <- stats::pnorm(sweep(boundaries, 1L, inv_s_pred, "*"))
     ideal_mat <- matrix(0, nrow = n_draws, ncol = n_cat)
     ideal_mat[, 1L] <- cdfs_id[, 1L]
     if (n_cat > 2L) {

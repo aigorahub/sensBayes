@@ -1,6 +1,6 @@
 # sensBayes
 
-**Bayesian Thurstonian Models for Sensory Discrimination and Ranking in Python and R.**
+**Bayesian Thurstonian models for sensory discrimination, ordered-category ratings, and ranking in Python and R.**
 
 [![Python CI](https://github.com/aigorahub/sensBayes/actions/workflows/pytest.yml/badge.svg)](https://github.com/aigorahub/sensBayes/actions/workflows/pytest.yml)
 [![R CMD check](https://github.com/aigorahub/sensBayes/actions/workflows/r-check.yml/badge.svg)](https://github.com/aigorahub/sensBayes/actions/workflows/r-check.yml)
@@ -15,7 +15,7 @@
 
 ### Try it in your browser
 
-Open the public web calculator at [sensbayes.aigora.ai](https://sensbayes.aigora.ai) to explore all six workflows with built-in presets or non-confidential study uploads, with no installation required. For confidential studies, run one of the local dashboards below.
+Open the public web calculator at [sensbayes.aigora.ai](https://sensbayes.aigora.ai) to explore all seven workflows with built-in presets or non-confidential study uploads, with no installation required. For confidential studies, run one of the local dashboards below.
 
 ### Open the local dashboard
 
@@ -53,24 +53,28 @@ cat(interpret(fit, delta = 1), "\n")
 
 ## Overview
 
-`sensBayes` provides Bayesian sensory discrimination, conflict-aware historical borrowing, and Thurstonian ranking analysis in Python and R, with side-by-side Bayesian and frequentist interactive dashboards. Both packages share the same psychometric functions and exact ranking normalizer.
+`sensBayes` provides Bayesian sensory discrimination, conflict-aware historical borrowing, ordered-category ratings, and Thurstonian ranking analysis in Python and R, with side-by-side Bayesian and frequentist interactive dashboards. Both packages share the same psychometric functions and exact ranking normalizer.
 
-- **`shared/`** — Generator (`generate_surrogates.py`) producing degree-32 Chebyshev surrogates for one sensory dimension and degree-56 surrogates for dimensions 2 and 3 (`chebyshev_coeffs.json`, max error `< 3e-13` on $d' \in [0, 8]$ with $C^1$-smooth exponential tails above $d' = 8$) and cross-language validation fixtures (`test_cases.json`).
-- **`python/`** — Ships **`sensbayes`**:
+- **`shared/`**: Generator (`generate_surrogates.py`) producing degree-32 Chebyshev surrogates for one sensory dimension and degree-56 surrogates for dimensions 2 and 3 (`chebyshev_coeffs.json`, max error `< 3e-13` on $d' \in [0, 8]$ with $C^1$-smooth exponential tails above $d' = 8$) and cross-language validation fixtures (`test_cases.json`).
+- **`python/`**: Ships **`sensbayes`**:
   - **Tier 1 (`discrim_bayes`, `assurance`):** Numba-accelerated mode-centered adaptive composite Gauss-Legendre quadrature with **zero MCMC dependencies**, `< 1e-4` accuracy (verified up to $n = 10{,}000$, including skewed 2D ridges and bounded priors), and **`< 1 ms` warmed `discrim_bayes()` runtime** across all 9 protocols (six 1D + three 2D), plus exact discrete Bayesian `assurance()`.
   - **Tier 2 (`hierarchical_discrim`):** Non-centered hierarchical panelist modeling on two optional, lazily imported backends: **PyMC 6** (`nutpie` Rust NUTS and `numpyro` JAX samplers) and **native NumPyro** (JAX `float64`).
-- **`r/`** — Standalone R package **`sensBayes`**:
-  - **Tier 1 (`discrim_bayes`):** Vectorized pure base-R mode-centered adaptive quadrature with **no C++ toolchain required** (`1.7–4.1 ms` warmed on typical unreplicated designs across all 9 protocols).
+- **`r/`**: Standalone R package **`sensBayes`**:
+  - **Tier 1 (`discrim_bayes`):** Vectorized pure base-R mode-centered adaptive quadrature with **no C++ toolchain required** (`1.7-4.1 ms` warmed on typical unreplicated designs across all 9 protocols).
   - **Tier 2 (`hierarchical_discrim`):** Identical non-centered hierarchical model in **Stan** via `cmdstanr` (strictly in `Suggests`, loaded lazily).
-- **`benchmarks/`** — Reproducible 4-way cross-language hierarchical MCMC benchmarks comparing PyMC 6 (`nutpie`), PyMC 6 (`numpyro`), native NumPyro (JAX), and Stan (`cmdstanr`).
+- **`benchmarks/`**: Reproducible 4-way cross-language hierarchical MCMC benchmarks comparing PyMC 6 (`nutpie`), PyMC 6 (`numpyro`), native NumPyro (JAX), and Stan (`cmdstanr`).
 
 ---
+
+## Ordered-category ratings
+
+`ratings_mle()`, `ratings_bayes()`, and `hierarchical_ratings_bayes()` analyze products evaluated on standard ordered rating scales (such as 5- or 9-point hedonic or intensity scales) and Just-About-Right (JAR) or Relative-to-Reference scales on the common Thurstonian $d'$ scale. Both Python and R support exact analytical gradients and observed Fisher information, separation diagnostics, weighted `soft_pmfs`, and non-centered hierarchical subject scale-usage intercepts. [Ordered-category ratings guide](docs/guide/ratings.md)
 
 ## Bayesian ranking
 
 `ranking_bayes()` estimates product locations, pairwise differences, and rank probabilities from complete rankings of each presented block. It accepts weighted ranking PMFs alongside hard observations. Use `hierarchical_ranking_bayes()` to estimate between-subject variation. For aggregate maximum likelihood estimates and confidence intervals, use `ranking_mle()` in Python or R. [Ranking guide](docs/guide/ranking.md)
 
-## Monorepo Structure
+## Monorepo structure
 
 ```text
 sensBayes/
@@ -169,7 +173,7 @@ Both launchers default to loopback. The **Details** section provides CSV exports
 
 ---
 
-## Supported Protocols
+## Supported protocols
 
 | Protocol | Type | Tier 1 (Exact Quadrature) | Tier 2 (Hierarchical MCMC) |
 | --- | --- | :---: | :---: |
@@ -179,13 +183,13 @@ Both launchers default to loopback. The **Details** section provides CSV exports
 | `triangle` | 1D Chebyshev-32 | Python + R | PyMC + NumPyro + Stan |
 | `tetrad` | 1D Chebyshev-32 | Python + R | PyMC + NumPyro + Stan |
 | `hexad` | 1D Chebyshev-32 | Python + R | PyMC + NumPyro + Stan |
-| `A-not-A` (`anota` / `AnotA`) | 2D $(d', \tau)$ | Python + R | — |
-| `same-different` (`samediff`) | 2D $(d', \tau > 0)$ | Python + R | — |
-| `2-AC` (`twoac` / `twoAC`) | 2D $(d', \tau > 0)$ | Python + R | — |
+| `A-not-A` (`anota` / `AnotA`) | 2D $(d', \tau)$ | Python + R | Not supported |
+| `same-different` (`samediff`) | 2D $(d', \tau > 0)$ | Python + R | Not supported |
+| `2-AC` (`twoac` / `twoAC`) | 2D $(d', \tau > 0)$ | Python + R | Not supported |
 
 ---
 
-## Quick Start
+## Quick start
 
 ### Python (`sensbayes`)
 
@@ -253,7 +257,7 @@ summary(hfit)
 
 ---
 
-## Important Modeling Conventions
+## Important modeling conventions
 
 ### A-not-A counts
 
@@ -264,7 +268,7 @@ Both Python `sensbayes.discrim_bayes(..., method="anota")` and R `sensBayes::dis
 
 Supply all four counts by keyword.
 
-### Hierarchical Scale Semantics & `softplus` Floor
+### Hierarchical scale semantics and `softplus` floor
 
 In the Tier 2 non-centered hierarchical model (identical across PyMC, NumPyro, and Stan):
 
@@ -335,7 +339,7 @@ The separate frequentist package is sensPy 0.3.0. [sensPy](https://github.com/ai
 
 ## Disclaimer
 
-> **Beta Release** — `sensBayes` is provided "as is", without warranty of any kind. Users are responsible for independently verifying results before relying on them in production, regulatory, or research contexts.
+> **Beta release:** `sensBayes` is provided "as is", without warranty of any kind. Users are responsible for independently verifying results before relying on them in production, regulatory, or research contexts.
 
 ## License
 

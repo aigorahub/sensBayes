@@ -101,7 +101,7 @@ Tier 1 fits expose `log_marginal_likelihood` and, for mixture axes,
 `prior_component_weights` and `posterior_component_weights`.
 In 2D, the τ and joint fields use the `tau_` and `joint_` prefixes.
 
-### Convenience Prior Factories
+### Convenience prior factories
 
 ::: sensbayes.HalfNormal
 

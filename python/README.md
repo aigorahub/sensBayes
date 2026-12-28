@@ -1,9 +1,10 @@
 # sensbayes
 
 Bayesian Thurstonian models for sensory discrimination, historical borrowing,
-and ranking in Python. Fit individual studies with adaptive quadrature,
-compare Bayesian and frequentist ranking models, or run hierarchical panelist
-models with PyMC or NumPyro.
+ordered-category ratings, and ranking in Python. Fit individual studies with
+adaptive quadrature, analyze standard or Just-About-Right (JAR) rating scales,
+compare Bayesian and frequentist models, or run hierarchical panelist models
+with PyMC or NumPyro.
 
 ## Start with your study
 
@@ -40,7 +41,8 @@ pip install "sensbayes[bayes] @ git+https://github.com/aigorahub/sensBayes.git#s
 Core installation supports exact quadrature across one- and multidimensional
 discrimination protocols (`dim = 1, 2, 3` for Tetrad, Triangle, Duo-Trio, and
 Same-Different), posterior summaries, historical meta-analytic-predictive (MAP)
-borrowing, ranking, and Bayesian sample-size planning.
+borrowing, ordered-category ratings MLE, ranking, and Bayesian sample-size
+planning.
 [Protocol rules and multidimensional models](https://aigorahub.github.io/sensBayes/guide/protocols/#equal-covariance-sensory-dimensions)
 
 ```python
@@ -49,10 +51,30 @@ from sensbayes import discrim_bayes
 fit = discrim_bayes(18, 30, method="triangle")
 print(fit.summary())
 
-# Equal-covariance multidimensional discrimination (dim = 2 or 3)
 fit_2d = discrim_bayes(20, 30, method="tetrad", dim=2)
 print(fit_2d.summary())
 ```
+
+## Ordered-category ratings
+
+```python
+from sensbayes import ratings_bayes, ratings_mle
+
+counts = [[2, 4, 3, 5, 8, 5, 7], [4, 5, 3, 2, 3, 1, 3]]
+mle = ratings_mle(counts, products=["Ref", "Test"], delta=0.5)
+print(mle.product_summary)
+
+jar_mle = ratings_mle([10, 15, 20, 25, 18], scale_type="jar", delta=0.5)
+print(jar_mle.ideal_proportions)
+```
+
+`ratings_mle()` runs with zero MCMC dependencies on standard ordered scales and
+Just-About-Right (`scale_type="jar"`) or Relative-to-Reference
+(`scale_type="relative"`) scales, with exact analytical gradients, observed
+Fisher information, and separation diagnostics. Use `ratings_bayes()` for
+Bayesian inference and `hierarchical_ratings_bayes()` for panelist scale-usage
+intercepts, including weighted `soft_pmfs`.
+[Ordered-category ratings guide](https://aigorahub.github.io/sensBayes/guide/ratings/)
 
 ## Bayesian ranking
 

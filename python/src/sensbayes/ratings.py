@@ -108,7 +108,6 @@ class _RatingsData:
     q: _Float  # (P, P-1) Helmert basis for standard; empty for JAR/relative
     cell_mass: _Float  # (P, K) aggregated effective mass per product & category
     rating_means: _Float  # (P,) weighted raw mean on 1..K scale (NaN if mass==0)
-    # Per-(subject, product) compressed rows for hierarchical models:
     hier_subject: _Int  # (N_cells,)
     hier_product: _Int  # (N_cells,)
     hier_mass: _Float  # (N_cells, K)
@@ -129,7 +128,14 @@ class _RatingsData:
     @property
     def baseline_label(self) -> str:
         base = "Ideal" if self.scale_type == "jar" else "Reference"
-        return f"{base} (0)" if base in self.products else base
+        if base not in self.products:
+            return base
+        label = f"{base} (0)"
+        suffix = 2
+        while label in self.products:
+            label = f"{base} (0, {suffix})"
+            suffix += 1
+        return label
 
     @property
     def reference_label(self) -> _Label:
@@ -200,7 +206,6 @@ def _prepare_ratings(
     if has_long and (product is None or rating is None):
         raise ValueError("Both product and rating must be provided together")
 
-    # Unpack long DataFrame if provided via data=
     long_counts: list[int] | None = None
     if has_data:
         if not isinstance(data, pd.DataFrame):
@@ -221,6 +226,10 @@ def _prepare_ratings(
         rating = data["rating"].tolist()
         if "subject_id" in data.columns:
             subject_id = data["subject_id"].tolist()
+        if "weight" in data.columns and "weights" in data.columns:
+            raise ValueError("data cannot contain both 'weight' and 'weights' columns")
+        if "count" in data.columns and "counts" in data.columns:
+            raise ValueError("data cannot contain both 'count' and 'counts' columns")
         if "weight" in data.columns:
             weights = data["weight"].tolist()
         elif "weights" in data.columns:
@@ -236,7 +245,6 @@ def _prepare_ratings(
             "Hierarchical ratings require subject_id aligned with hard observations"
         )
 
-    # Parse counts matrix / DataFrame if provided
     inferred_products: list[_Label] = []
     inferred_categories: tuple[_Label, ...] | None = declared_categories
     count_matrix: _Float | None = None
@@ -325,7 +333,6 @@ def _prepare_ratings(
         inferred_products.extend(count_row_products)
         count_matrix = validated
 
-    # Parse long hard observations (product, rating, weights, subject_id)
     hard_records: list[tuple[_Label, Any, float, _Label | None]] = []
     if has_long:
         for name, vec in (
@@ -416,7 +423,6 @@ def _prepare_ratings(
                 hard_records.append((plab, r_parsed, mass, slab))
                 inferred_products.append(plab)
 
-    # Parse soft_pmfs
     soft_records: list[tuple[_Label, _Float, float, _Label | None]] = []
     has_soft_ratings = False
     if soft_pmfs is not None:
@@ -434,7 +440,7 @@ def _prepare_ratings(
             if declared_products is not None and plab not in declared_products:
                 raise ValueError(f"Unknown product {plab!r} not in declared products")
             raw_probs = rec["probs"]
-            if isinstance(raw_probs, (str, bytes, dict)):
+            if isinstance(raw_probs, (str, bytes, dict, set, frozenset)):
                 raise ValueError(
                     "soft_pmfs 'probs' must be an ordered sequence of K probabilities"
                 )
@@ -475,7 +481,6 @@ def _prepare_ratings(
                 soft_records.append((plab, probs_arr, w, slab))
                 inferred_products.append(plab)
 
-    # Resolve K and category labels
     if k_declared is None:
         if is_relative:
             raise ValueError(
@@ -514,7 +519,6 @@ def _prepare_ratings(
         cat_labels = inferred_categories
     cat_index = {c: idx for idx, c in enumerate(cat_labels)}
 
-    # Resolve products
     if declared_products is not None:
         prod_labels = declared_products
     else:
@@ -526,7 +530,6 @@ def _prepare_ratings(
     prod_index = {p: i for i, p in enumerate(prod_labels)}
     n_prod = len(prod_labels)
 
-    # Resolve reference
     if is_relative:
         ref: int | None = None
     elif reference == "mean":
@@ -543,7 +546,6 @@ def _prepare_ratings(
     else:
         raise ValueError(f"Unknown reference product {reference!r}")
 
-    # Accumulate aggregate (P, K) mass table and hierarchical (subject, product) cells
     cell_mass = np.zeros((n_prod, k_declared), dtype=np.float64)
     if count_matrix is not None:
         for row_i, plab in enumerate(count_row_products):
@@ -613,7 +615,6 @@ def _prepare_ratings(
         h_prod = np.empty(0, dtype=np.int64)
         h_mass = np.empty((0, k_declared), dtype=np.float64)
 
-    # Compute raw rating means on 1..K scale (original categories before any dropping)
     cat_scores = np.arange(1, k_declared + 1, dtype=np.float64)
     row_totals = cell_mass.sum(axis=1)
     rating_means = np.full(n_prod, np.nan, dtype=np.float64)
@@ -642,11 +643,6 @@ def _prepare_ratings(
         has_non_unit_weights=has_non_unit_weights,
         unobserved_products=unobserved,
     )
-
-
-# ---------------------------------------------------------------------------
-# Numerically stable ordered-probit log-probabilities & exact derivatives
-# ---------------------------------------------------------------------------
 
 
 def _log1mexp(x: _Float) -> _Float:
@@ -743,11 +739,6 @@ def _ordered_probit_probs(deltas: _Float, boundaries: _Float, sigma: float) -> _
             probs[i, c] = math.exp(_log_phi_diff_scalar(lo, hi))
         probs[i] /= probs[i].sum()
     return probs
-
-
-# ---------------------------------------------------------------------------
-# Recession-cone separation & boundary diagnostics for MLE
-# ---------------------------------------------------------------------------
 
 
 def _check_mle_identifiability(
@@ -863,11 +854,6 @@ def _check_mle_identifiability(
     return "ok", ""
 
 
-# ---------------------------------------------------------------------------
-# Exact analytical ordered-probit MLE engine
-# ---------------------------------------------------------------------------
-
-
 class _RatingsMLEObjective:
     """Exact negative log-likelihood, analytical gradient, and observed Hessian."""
 
@@ -882,7 +868,6 @@ class _RatingsMLEObjective:
         self.nz = self.n_prod if is_relative else self.n_prod - 1
         self.nt = (self.n_cat - 1) // 2 if is_relative else self.n_cat - 1
         self.size = self.nz + self.nt
-        # Precompute nonzero cell indices for fast exact evaluation
         nz_i, nz_c = np.nonzero(mass > 0.0)
         self.nz_i = nz_i.astype(np.int64)
         self.nz_c = nz_c.astype(np.int64)
@@ -1011,7 +996,6 @@ class _RatingsMLEObjective:
             return math.inf, np.zeros_like(eta)
         gz = grad_c[: self.nz]
         gt = grad_c[self.nz :]
-        # Chain rule from taus to eta_t
         if not self.is_relative:
             if self.nt == 1:
                 g_eta_t = gt
@@ -1034,11 +1018,9 @@ def _initial_starts(obj: _RatingsMLEObjective) -> list[_Float]:
         cum = np.cumsum(pooled[:-1]) / n_tot
         cum = np.clip(cum, 0.5 / (n_tot + 1.0), 1.0 - 0.5 / (n_tot + 1.0))
         taus = special.ndtri(cum)
-        # Ensure strict positive spacing
         for k in range(1, len(taus)):
             if taus[k] <= taus[k - 1] + 0.05:
                 taus[k] = taus[k - 1] + 0.05
-        # Empirical probit shift per product
         row_t = obj.mass.sum(axis=1, keepdims=True)
         row_cum = np.cumsum(obj.mass[:, :-1], axis=1) / row_t
         row_cum = np.clip(row_cum, 0.5 / (row_t + 1.0), 1.0 - 0.5 / (row_t + 1.0))
@@ -1051,7 +1033,6 @@ def _initial_starts(obj: _RatingsMLEObjective) -> list[_Float]:
             obj.pack_constrained(np.zeros(obj.nz, dtype=np.float64), taus),
         ]
     m = obj.nt
-    # Symmetric pooled probabilities for JAR / relative
     sym_p = np.empty(m, dtype=np.float64)
     for j in range(1, m + 1):
         sym_p[j - 1] = 0.5 * (pooled[m - j] + pooled[m + j]) / n_tot
@@ -1070,7 +1051,6 @@ def _initial_starts(obj: _RatingsMLEObjective) -> list[_Float]:
             t_val = taus[j - 1] + 0.05
         taus[j] = max(t_val, 0.05)
         running += 2.0 * sym_p[j]
-    # Empirical delta from symmetry around middle
     scores = np.arange(-m, m + 1, dtype=np.float64)
     emp_delta = (obj.mass @ scores) / obj.mass.sum(axis=1) * 0.5
     return [
@@ -1127,7 +1107,6 @@ def _fit_ratings_mle_objective(obj: _RatingsMLEObjective) -> _RatingsMLEOptimum:
     z, taus, _ = obj.unpack_unconstrained(best_eta)
     loss, grad, hess = obj.evaluate_constrained(z, taus, hessian=True)
 
-    # Exact analytical damped Newton-Raphson polishing directly in convex (z, taus)
     for _ in range(25):
         grad_norm = float(np.linalg.norm(grad, np.inf))
         if grad_norm <= 1e-13:
@@ -1186,23 +1165,63 @@ def _fit_ratings_mle_objective(obj: _RatingsMLEObjective) -> _RatingsMLEOptimum:
     return _RatingsMLEOptimum(z=z, taus=taus, loss=loss, hessian=hess, status=status)
 
 
-def _null_log_likelihood(mass: _Float, is_relative: bool) -> float:
-    """Exact null log-likelihood under H0: delta_1 = ... = delta_P = 0."""
+def _null_probs(mass: _Float, is_relative: bool) -> _Float:
     pooled = mass.sum(axis=0)
     n_tot = float(math.fsum(pooled.tolist()))
     if not is_relative:
-        terms = [float(c) * math.log(float(c) / n_tot) for c in pooled if c > 0.0]
-        return math.fsum(terms)
+        return pooled / n_tot
     n_cat = len(pooled)
     m = (n_cat - 1) // 2
-    terms = []
-    if pooled[m] > 0.0:
-        terms.append(float(pooled[m]) * math.log(float(pooled[m]) / n_tot))
+    p0 = np.zeros(n_cat, dtype=np.float64)
+    p0[m] = float(pooled[m]) / n_tot
     for j in range(1, m + 1):
-        s_j = float(pooled[m - j] + pooled[m + j])
-        if s_j > 0.0:
-            terms.append(s_j * math.log(s_j / (2.0 * n_tot)))
+        p_sym = float(pooled[m - j] + pooled[m + j]) / (2.0 * n_tot)
+        p0[m - j] = p_sym
+        p0[m + j] = p_sym
+    return p0
+
+
+def _null_log_likelihood(mass: _Float, is_relative: bool) -> float:
+    """Exact null log-likelihood under H0: delta_1 = ... = delta_P = 0."""
+    pooled = mass.sum(axis=0)
+    p0 = _null_probs(mass, is_relative)
+    terms = [
+        float(c) * math.log(float(prob))
+        for c, prob in zip(pooled, p0, strict=True)
+        if c > 0.0
+    ]
     return math.fsum(terms)
+
+
+def _centered_lrt_stat(mass: _Float, pred_probs: _Float, is_relative: bool) -> float:
+    p0 = _null_probs(mass, is_relative)
+    row_totals = mass.sum(axis=1)
+    terms: list[float] = []
+    for i in range(mass.shape[0]):
+        n_i = float(row_totals[i])
+        if n_i <= 0.0:
+            continue
+        for c in range(mass.shape[1]):
+            m_ic = float(mass[i, c])
+            p_hat = float(pred_probs[i, c])
+            p_null = float(p0[c])
+            diff = p_hat - p_null
+            if m_ic == 0.0:
+                terms.append(-n_i * diff)
+                continue
+            if p_null <= 0.0 or p_hat <= 0.0:
+                continue
+            u = diff / p_null
+            if abs(u) < 1e-4:
+                log1p_minus_u = -(u * u) * (
+                    0.5 - u / 3.0 + (u * u) * 0.25 - (u**3) * 0.2 + (u**4) / 6.0
+                )
+                terms.append((m_ic - n_i * p_null) * u + m_ic * log1p_minus_u)
+            elif abs(u) < 0.5:
+                terms.append(m_ic * math.log1p(u) - n_i * diff)
+            else:
+                terms.append(m_ic * (math.log(p_hat) - math.log(p_null)) - n_i * diff)
+    return max(0.0, 2.0 * math.fsum(terms))
 
 
 def _mle_wald_inference(
@@ -1219,11 +1238,6 @@ def _mle_wald_inference(
         "z_stat": z_stat,
         "p_value": 2.0 * special.ndtr(-np.abs(z_stat)),
     }
-
-
-# ---------------------------------------------------------------------------
-# Result classes
-# ---------------------------------------------------------------------------
 
 
 @dataclass(frozen=True)
@@ -1394,11 +1408,6 @@ class BayesRatingsResult:
         return json.dumps(self.to_dict(), allow_nan=False, **kwargs)
 
 
-# ---------------------------------------------------------------------------
-# Public Frequentist MLE entry point
-# ---------------------------------------------------------------------------
-
-
 def _build_mle_result(
     data: _RatingsData,
     active_mass: _Float,
@@ -1418,7 +1427,6 @@ def _build_mle_result(
     boundary_names = [f"tau_{k + 1}" for k in range(n_bounds)]
     critical = float(stats.norm.isf((1.0 - conf_level) / 2.0))
 
-    # Pairwise labels
     pair_a: list[_Label] = []
     pair_b: list[_Label] = []
     if data.is_relative:
@@ -1560,7 +1568,7 @@ def _build_mle_result(
         if not data.weighted:
             aic = 2.0 * n_params - 2.0 * ll
             bic = math.log(obj.total_weight) * n_params - 2.0 * ll
-            lr = max(0.0, 2.0 * (ll - null_ll))
+            lr = _centered_lrt_stat(active_mass, pred_probs_mat, obj.is_relative)
             df_omni = obj.nz
             lrt_stat = lr
             lrt_df = df_omni
@@ -1705,7 +1713,6 @@ def ratings_mle(
         reject_soft_underflow=True,
     )
 
-    # Drop empty categories with warning for standard scales; preserve for JAR/relative
     active_mass = prep.cell_mass
     active_cats = prep.categories
     dropped_cats: tuple[_Label, ...] = ()
@@ -1760,11 +1767,6 @@ def ratings_mle(
         conf_level,
         delta_val,
     )
-
-
-# ---------------------------------------------------------------------------
-# Bayesian Ratings Reporting & Public Entry Points
-# ---------------------------------------------------------------------------
 
 
 def _sample_summary(samples: _Float, prob: float) -> dict[str, float]:
@@ -1852,17 +1854,19 @@ def _report_ratings_bayes(
     for i, j in itertools.combinations(range(n_prod), 2):
         _add_pair(data.products[i], data.products[j], deltas[:, i] - deltas[:, j])
 
-    # Posterior predictive category probabilities (at population deltas & boundaries)
-    inv_s = 1.0 / data.sigma
+    inv_s_pred: float | _Float = (
+        1.0 / np.sqrt(data.sigma * data.sigma + tau_subject[:, None] ** 2)
+        if tau_subject is not None
+        else 1.0 / data.sigma
+    )
     row_totals = data.cell_mass.sum(axis=1)
     obs_probs = np.full_like(data.cell_mass, np.nan)
     pos_rows = row_totals > 0.0
     obs_probs[pos_rows] = data.cell_mass[pos_rows] / row_totals[pos_rows, None]
 
-    # Vectorized CDF differences across draws: shape (n_draws, P, K)
     pred_mean = np.empty((n_prod, n_cat), dtype=np.float64)
     for i in range(n_prod):
-        scaled = (boundaries - deltas[:, [i]]) * inv_s  # (n_draws, K-1)
+        scaled = (boundaries - deltas[:, [i]]) * inv_s_pred
         cdfs = special.ndtr(scaled)
         p_mat = np.empty((n_draws, n_cat), dtype=np.float64)
         p_mat[:, 0] = cdfs[:, 0]
@@ -1885,7 +1889,7 @@ def _report_ratings_bayes(
 
     ideal_df: pd.DataFrame | None = None
     if data.is_relative:
-        cdfs_ideal = special.ndtr(boundaries * inv_s)
+        cdfs_ideal = special.ndtr(boundaries * inv_s_pred)
         ideal_mat = np.empty((n_draws, n_cat), dtype=np.float64)
         ideal_mat[:, 0] = cdfs_ideal[:, 0]
         if n_cat > 2:
