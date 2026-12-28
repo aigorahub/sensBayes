@@ -403,6 +403,29 @@ def test_samediff_large_noncentrality_tails_and_evidence():
     assert abs(fit.log_marginal_likelihood - (-170.729544245)) < 1e-9
 
 
+@pytest.mark.parametrize("dim", [1, 2, 3])
+def test_samediff_batched_radial_tails_match_scalar_calls(dim):
+    d = np.array([55.0, 28.75, 12.7, 0.1, 448.0, 0.0, 1e200, 30.0, 3.0])
+    tau = np.array([97.0, 3.0, 60.0, 54.6, 449.0, 2e154, 1e200, 8.0, 0.0])
+    scalars = np.asarray(
+        [_response_logs(np.asarray(x), np.asarray(t), dim) for x, t in zip(d, tau)]
+    ).T
+    repeats = 400
+    tails = _response_logs(np.tile(d, repeats), np.tile(tau, repeats), dim)
+    np.testing.assert_allclose(tails, np.tile(scalars, repeats), atol=1e-14, rtol=0)
+
+
+def test_samediff_large_scaled_bessel_argument():
+    _, _, log_cdf, log_sf = _response_logs(np.array([448.0]), np.array([449.0]), 2)
+    # Independent high-precision integral and its complement.
+    np.testing.assert_allclose(
+        [log_cdf[0], log_sf[0]],
+        [-0.27475292251145206, -1.4261161043265067],
+        atol=1e-12,
+        rtol=0,
+    )
+
+
 def test_history_components_keep_provenance_and_cannot_be_used_for_other_roles():
     studies = [(17, 30), (19, 30), (18, 30)]
     history = prior_from_history(studies, "tetrad", dim=2, max_components=1, l1_tol=0.5)

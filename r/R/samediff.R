@@ -24,7 +24,7 @@
   } else {
     log_product <- log(radial) + log(center)
     if (dim == 2L) {
-      moderate <- log_product < log(1e6)
+      moderate <- log_product < log(1e5)
       adjustment <- numeric(length(radial))
       adjustment[moderate] <- log(besselI(exp(log_product[moderate]), 0, expon.scaled = TRUE))
       inverse <- exp(-log_product[!moderate])

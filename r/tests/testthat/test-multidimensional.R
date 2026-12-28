@@ -205,6 +205,13 @@ test_that("large noncentrality has accurate same-different tails and evidence", 
   expect_lt(abs(fit$log_marginal_likelihood - (-170.729544245)), 1e-9)
 })
 
+test_that("large scaled Bessel arguments give accurate same-different log tails", {
+  tails <- .samediff_response_logs(448, 449, 2)
+  # Independent high-precision integral and its complement.
+  expect_lt(abs(tails[[3L]] - (-0.27475292251145206)), 1e-12)
+  expect_lt(abs(tails[[4L]] - (-1.4261161043265067)), 1e-12)
+})
+
 test_that("history components keep provenance and cannot fill other prior roles", {
   studies <- data.frame(correct = c(17, 19, 18), total = 30)
   history <- prior_from_history(studies, "tetrad", dim = 2, max_components = 1, l1_tol = .5)

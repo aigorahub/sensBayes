@@ -38,54 +38,73 @@ def _gamma_log_tail(shape: FloatArray, x: FloatArray, upper: bool) -> FloatArray
     return result
 
 
-def _radial_log_tail(radius: float, center: float, dim: int, upper: bool) -> float:
-    """Integrate a noncentral chi tail on a centered, endpoint-scaled radius."""
+def _radial_log_tails(
+    radius: FloatArray, center: FloatArray, dim: int
+) -> tuple[FloatArray, FloatArray]:
+    """Integrate one tail in bounded batches and recover its complement."""
     dim = validate_dim(dim, "samediff")
-    radius, center = float(radius), float(center)
-    if radius == 0:
-        return 0.0 if upper else -math.inf
+    radius, center = np.broadcast_arrays(radius, center)
     offset = radius - center
-    if (offset < 0) == upper:
-        small = _radial_log_tail(radius, center, dim, not upper)
-        return math.log1p(-math.exp(small)) if small < 0 else -math.inf
-    if abs(offset) > math.sqrt(np.finfo(float).max) * math.sqrt(2):
-        return -math.inf
-
-    # Peel off the endpoint exponent, then integrate over roughly 40 tail scales.
-    scale = 1 / max(abs(offset), 1.0)
-    direction = 1 if upper else -1
-    endpoint = min(40.0, radius / scale) if not upper else 40.0
+    right = (offset >= 0) & (radius > 0)
+    limit = math.sqrt(np.finfo(float).max) * math.sqrt(2)
+    live = (radius > 0) & (np.abs(offset) <= limit)
+    radii, centers, offsets = radius[live], center[live], offset[live]
+    integrated = np.empty_like(radii)
     nodes, weights = _RADIAL_RULE
-    steps = (nodes + 1) * (endpoint / 2)
-    radial = radius + direction * (steps * scale)
-    log_density = -abs(offset) * (steps * scale) - 0.5 * (steps * scale) ** 2
-    if center == 0:
-        log_density += (dim - 1) * np.log(radial) - (
+    for start in range(0, len(radii), 2048):
+        block = slice(start, start + 2048)
+        r, c, delta = radii[block], centers[block], offsets[block]
+        magnitude = np.abs(delta)
+        scale = 1 / np.maximum(magnitude, 1)
+        direction = np.where(delta >= 0, 1, -1)
+        endpoint = np.full_like(r, 40)
+        # Limit the integration to 40 tail scales or to radius zero.
+        np.divide(r, scale, out=endpoint, where=(delta < 0) & (r < 40 * scale))
+        shift = ((nodes + 1) * (endpoint[:, None] / 2)) * scale[:, None]
+        radial = r[:, None] + direction[:, None] * shift
+        log_radial = np.log(radial)
+        density = -magnitude[:, None] * shift - 0.5 * shift**2
+
+        central = c == 0
+        density[central] += (dim - 1) * log_radial[central] - (
             (dim / 2 - 1) * math.log(2) + special.gammaln(dim / 2)
         )
-    else:
-        log_product = np.log(radial) + math.log(center)
+        noncentral = ~central
+        log_center = np.log(c[noncentral])[:, None]
+        log_product = log_radial[noncentral] + log_center
         if dim == 2:
             moderate = log_product < math.log(1e6)
-            adjustment = np.empty_like(radial)
-            product = np.exp(log_product[moderate])
-            adjustment[moderate] = np.log(special.i0e(product))
+            adjustment = np.empty_like(log_product)
+            adjustment[moderate] = np.log(special.i0e(np.exp(log_product[moderate])))
             inverse = np.exp(-log_product[~moderate])
             adjustment[~moderate] = -0.5 * (
                 math.log(2 * math.pi) + log_product[~moderate]
             ) + np.log1p(inverse * (1 / 8 + inverse * 9 / 128))
-            log_density += np.log(radial) + adjustment
+            density[noncentral] += log_radial[noncentral] + adjustment
         else:
             cross = np.exp(np.minimum(log_product, math.log(400)))
-            log_density -= 0.5 * math.log(2 * math.pi)
+            density[noncentral] -= 0.5 * math.log(2 * math.pi)
             if dim == 1:
-                log_density += np.log1p(np.exp(-2 * cross))
+                density[noncentral] += np.log1p(np.exp(-2 * cross))
             else:
-                log_density += (
-                    np.log(radial) - math.log(center) + np.log(-np.expm1(-2 * cross))
+                density[noncentral] += (
+                    log_radial[noncentral] - log_center + np.log(-np.expm1(-2 * cross))
                 )
-    value = -0.5 * offset * offset + math.log(scale) + math.log(endpoint / 2)
-    return float(value + special.logsumexp(log_density, b=weights))
+
+        with np.errstate(over="ignore"):
+            value = -0.5 * delta * delta + np.log(scale) + np.log(endpoint / 2)
+        integrated[block] = value + special.logsumexp(density, b=weights, axis=1)
+
+    small = np.full_like(radius, -np.inf)
+    small[live] = integrated
+    complement = np.full_like(small, -np.inf)
+    probability = np.exp(small)
+    np.log1p(-probability, out=complement, where=probability < 1)
+    return np.where(right, complement, small), np.where(right, small, complement)
+
+
+def _radial_log_tail(radius: float, center: float, dim: int, upper: bool) -> float:
+    return float(_radial_log_tails(np.asarray(radius), np.asarray(center), dim)[upper])
 
 
 _RADIAL_RULE = special.roots_legendre(64)
@@ -102,27 +121,22 @@ def _noncentral_log_tail(
     # Boost can return finite but inaccurate log tails at large noncentrality.
     direct = (ncp < 80) & (x <= 1e7)
     logp[direct] = evaluate(x[direct], df, ncp[direct])
-    for index in zip(*np.nonzero(np.atleast_1d(~direct)), strict=True):
-        key = index if logp.ndim else ()
-        logp[key] = _radial_log_tail(math.sqrt(x[key]), math.sqrt(ncp[key]), df, upper)
+    if not direct.all():
+        logp[~direct] = _radial_log_tails(
+            np.sqrt(x[~direct]), np.sqrt(ncp[~direct]), df
+        )[upper]
     missing = direct & (x > 0) & (~np.isfinite(logp) | (logp < -450))
     for index in zip(*np.nonzero(np.atleast_1d(missing)), strict=True):
         key = index if logp.ndim else ()
         rate = ncp[key] / 2
         z = np.asarray(x[key] / 2)
-        # The product of Poisson and gamma terms is largest near the Poisson
-        # mode or the mode of its lower/upper-tail reweighted series.
+        # The product peaks near the Poisson mode or its tail-reweighted mode.
+        # The direct-path cutoffs keep rate < 40 and z <= 5e6, so limit is finite.
         limit = (
             max(rate, math.sqrt(rate) * math.sqrt(z))
             + 16 * math.sqrt(rate + z + 1)
             + 80
         )
-        if not math.isfinite(limit) or limit > 200_000:
-            # Evaluate the log tail without forming a probability near zero.
-            logp[key] = _radial_log_tail(
-                math.sqrt(x[key]), math.sqrt(ncp[key]), df, upper
-            )
-            continue
         last = math.ceil(limit)
         j = np.arange(last + 1, dtype=float)
         terms = stats.poisson.logpmf(j, rate) + _gamma_log_tail(df / 2 + j, z, upper)
@@ -148,22 +162,28 @@ def _response_logs(
     # can still have a representable log probability.
     central_overflow = ~np.isfinite(square)
     central = center == 0.0
-    extreme = (noncentrality >= 100_000) | (square > 1e7)
+    # Boost can return finite but inaccurate log tails at large noncentrality.
+    radial = (~central) & ((noncentrality >= 80) | (square > 1e7))
+    native = ~(radial | central)
+    radial_tails = (
+        _radial_log_tails(radius[radial], center[radial], dim) if radial.any() else None
+    )
+    central_tails = None
+    if central_overflow.any():
+        r = radius[central_overflow]
+        central_tails = _radial_log_tails(r, np.zeros_like(r), dim)
     same: list[FloatArray] = []
     diff: list[FloatArray] = []
     for upper in (False, True):
         central_values = _gamma_log_tail(df_half, square / 2, upper)
-        for key in zip(*np.nonzero(np.atleast_1d(central_overflow)), strict=True):
-            index = key if radius.ndim else ()
-            central_values[index] = _radial_log_tail(radius[index], 0.0, dim, upper)
+        if central_tails is not None:
+            central_values[central_overflow] = central_tails[upper]
         values = central_values.copy()
-        native = ~extreme & ~central
         values[native] = _noncentral_log_tail(
             square[native], dim, noncentrality[native], upper
         )
-        for key in zip(*np.nonzero(np.atleast_1d(extreme & ~central)), strict=True):
-            index = key if radius.ndim else ()
-            values[index] = _radial_log_tail(radius[index], center[index], dim, upper)
+        if radial_tails is not None:
+            values[radial] = radial_tails[upper]
         same.append(central_values)
         diff.append(values)
     return same[0], same[1], diff[0], diff[1]
