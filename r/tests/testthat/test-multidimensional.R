@@ -73,8 +73,8 @@ test_that("Stan samples an actual dimension-two duo-trio likelihood", {
   skip_if_not_installed("posterior")
   path <- tryCatch(cmdstanr::cmdstan_path(), error = function(e) "")
   skip_if(!nzchar(path) || !dir.exists(path), "CmdStan is unavailable")
-  fit <- expect_warning(
-    hierarchical_discrim(c(17, 20, 18, 22, 24, 21), rep(30, 6),
+  expect_warning(
+    fit <- hierarchical_discrim(c(17, 20, 18, 22, 24, 21), rep(30, 6),
                          method = "duotrio", dim = 2, chains = 2L, parallel_chains = 1L,
                          iter_warmup = 120L, iter_sampling = 80L, seed = 163),
     "MCMC diagnostics"
