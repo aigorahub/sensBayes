@@ -166,6 +166,22 @@
 #'   between pair centroids. Summed unsquared distances and closest-pair-first
 #'   can select other pairings. Ennis et al. (1998) is the univariate unspecified
 #'   Tetrad reference, where the two summed-distance rules coincide.
+#' @examples
+#' \dontrun{
+#' if (requireNamespace("cmdstanr", quietly = TRUE)) {
+#'   fit <- hierarchical_discrim(
+#'     correct = c(4L, 5L, 3L, 4L, 5L, 4L),
+#'     total = rep(6L, 6L),
+#'     method = "triangle",
+#'     chains = 2L,
+#'     parallel_chains = 2L,
+#'     iter_warmup = 200L,
+#'     iter_sampling = 200L,
+#'     seed = 42L
+#'   )
+#'   summary(fit)
+#' }
+#' }
 #' @export
 hierarchical_discrim <- function(
     correct,

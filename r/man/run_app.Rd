@@ -28,3 +28,8 @@ Explore sensory discrimination, compare priors and protocols, plan studies,
 and fit hierarchical models in a local browser. The dashboard requires
 the optional \code{shiny} and \code{bslib} packages.
 }
+\examples{
+if (interactive()) {
+  run_app()
+}
+}

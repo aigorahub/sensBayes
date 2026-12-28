@@ -127,6 +127,7 @@ test_that("conditioned M=2 agrees with the twoafc evidence and refined interval"
 })
 
 test_that("M=3 cones and rotated marginals converge on wide-prior witnesses", {
+  skip_on_cran()
   prep <- sensBayes:::.ranking_prepare
   fit <- sensBayes:::.ranking_quadrature
   p <- c("a", "b", "c")
@@ -234,6 +235,7 @@ test_that("Stan diagnostics keep actual chain layout and flag stuck or single ch
 })
 
 test_that("the isolated-product cone ridge matches exact evidence and its rotated marginals", {
+  skip_on_cran()
   p <- c("a","b","c")
   expect_warning(
     data <- sensBayes:::.ranking_prepare(list(p[1:2], p[2:1]), c(8000,2000), NULL, NULL,
@@ -258,6 +260,7 @@ test_that("the isolated-product cone ridge matches exact evidence and its rotate
 })
 
 test_that("diffuse priors and concentrated ordering lines converge with fourfold refinement", {
+  skip_on_cran()
   data <- sensBayes:::.ranking_prepare(list(c("a","b","c")), 1, NULL, NULL,
                                        NULL, NULL, "equal", "low_to_high")
   for (scenario in list(c(60, 1), c(100, 1), c(10, 500))) {
@@ -280,6 +283,7 @@ test_that("diffuse priors and concentrated ordering lines converge with fourfold
 
 
 test_that("quadrature preserves ordinary three-product geometry", {
+  skip_on_cran()
   paths <- c("abc", "acb", "bac", "bca", "cab", "cba")
   pairs <- c("ab", "ba", "ac", "ca", "bc", "cb")
   cases <- list(
@@ -331,6 +335,7 @@ test_that("quadrature preserves ordinary three-product geometry", {
 })
 
 test_that("isolated M=3 comparisons match signed M=2 at high counts", {
+  skip_on_cran()
   ab <- c("a", "b")
   rankings <- list(ab, rev(ab))
   prior <- prior_normal(0, 60)
@@ -355,6 +360,7 @@ test_that("isolated M=3 comparisons match signed M=2 at high counts", {
 
 
 test_that("balanced INT32_MAX complete ranking counts resolve narrow cone corners", {
+  skip_on_cran()
   abc <- letters[1:3]
   fit <- ranking_bayes(list(abc, rev(abc)), counts = rep(.Machine$integer.max, 2L), delta = .3)
   expect_lt(max(abs(fit$product_summary$mean)), 1e-8)
@@ -410,6 +416,7 @@ check_wide_prior_moments <- function(fit, reference) {
 }
 
 test_that("wide one-sided HDIs match refined and CDF oracles", {
+  skip_on_cran()
   for (scale in c(20, 60, 200)) for (n in c(150, 499, 501)) {
     density <- function(y) exp(-y^2 / 2 + n * pnorm(y * scale / sqrt(2), log.p = TRUE))
     mass <- function(a, b) integrate(density, a, b, rel.tol = 1e-12, abs.tol = 1e-13)$value
@@ -447,6 +454,7 @@ test_that("wide one-sided HDIs match refined and CDF oracles", {
 })
 
 test_that("extreme three-product fits converge on the centered scale", {
+  skip_on_cran()
   original <- sensBayes:::.ranking_cones
   integrals <- numeric()
   testthat::local_mocked_bindings(

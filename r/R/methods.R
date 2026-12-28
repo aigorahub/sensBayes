@@ -92,6 +92,10 @@
 #' @param object A fitted `sensbayes_fit` object.
 #' @param ... Additional arguments passed to methods.
 #' @return Numeric vector `c(lower, upper)`.
+#' @examples
+#' fit <- discrim_bayes(18, 30, method = "triangle")
+#' hdi(fit)
+#' hdi(fit, prob = 0.89)
 #' @export
 hdi <- function(object, ...) {
   UseMethod("hdi")
@@ -139,6 +143,9 @@ hdi.sensbayes_fit <- function(object, prob = NULL, param = NULL, ...) {
 #' @param object A fitted `sensbayes_fit` object.
 #' @param ... Additional arguments passed to methods.
 #' @return Numeric scalar probability in `[0, 1]`.
+#' @examples
+#' fit <- discrim_bayes(18, 30, method = "triangle")
+#' prob_similar(fit, delta = 1.0)
 #' @export
 prob_similar <- function(object, ...) {
   UseMethod("prob_similar")
@@ -167,6 +174,9 @@ prob_similar.sensbayes_fit <- function(object, delta, param = NULL, ...) {
 #' @param object A fitted `sensbayes_fit` object.
 #' @param ... Additional arguments passed to methods.
 #' @return Numeric scalar probability in `[0, 1]`.
+#' @examples
+#' fit <- discrim_bayes(18, 30, method = "triangle")
+#' prob_different(fit, delta = 1.0)
 #' @export
 prob_different <- function(object, ...) {
   UseMethod("prob_different")
@@ -201,6 +211,9 @@ prob_different.sensbayes_fit <- function(object, delta = 0, param = NULL, ...) {
 #' @param ... Unused additional arguments.
 #' @return A `data.frame` summarizing posterior parameters.
 #' @importFrom stats sd median
+#' @examples
+#' fit <- discrim_bayes(18, 30, method = "triangle")
+#' summary(fit)
 #' @export
 summary.sensbayes_fit <- function(object, prob = NULL, include_panelists = FALSE, ...) {
   eff_prob <- if (is.null(prob)) {
@@ -283,6 +296,9 @@ summary.sensbayes_fit <- function(object, prob = NULL, include_panelists = FALSE
 #' @param x A fitted `sensbayes_fit` object.
 #' @param ... Additional arguments passed to `summary()`.
 #' @return Invisibly returns `x`.
+#' @examples
+#' fit <- discrim_bayes(18, 30, method = "triangle")
+#' print(fit)
 #' @export
 print.sensbayes_fit <- function(x, ...) {
   dimension <- if (isTRUE(x$dim > 1L)) sprintf(", dim = %d", x$dim) else ""
@@ -337,6 +353,9 @@ print.sensbayes_fit <- function(x, ...) {
 #' @importFrom stats density approx
 #' @importFrom graphics plot polygon abline lines
 #' @importFrom grDevices rgb
+#' @examples
+#' fit <- discrim_bayes(18, 30, method = "triangle")
+#' plot(fit, rope = 1.0)
 #' @export
 plot.sensbayes_fit <- function(
     x,

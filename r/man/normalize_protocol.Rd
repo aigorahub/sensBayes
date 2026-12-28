@@ -18,3 +18,7 @@ Accepts both \code{sensR} camelCase names (\code{"twoAFC"}, \code{"threeAFC"}, \
 \code{"duo-trio"}, \code{"triangle"}, \code{"tetrad"}, \code{"hexad"}, \code{"A-not-A"},
 \code{"same-different"}, \code{"2-AC"}).
 }
+\examples{
+normalize_protocol("3-AFC")
+normalize_protocol("A-not-A")
+}

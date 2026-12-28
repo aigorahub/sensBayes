@@ -11,6 +11,9 @@
 #'   changes the interval for discrimination. Ranking uses its fitted interval.
 #' @param ... Additional arguments passed to methods.
 #' @return A single character string.
+#' @examples
+#' fit <- discrim_bayes(18, 30, method = "triangle")
+#' interpret(fit, delta = 1.0)
 #' @export
 interpret <- function(x, ...) {
   UseMethod("interpret")

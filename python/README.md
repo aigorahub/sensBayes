@@ -24,27 +24,34 @@ print(interpret(fit, delta=1.0))
 
 ## Install
 
-Install directly from GitHub or a local checkout:
+```bash
+pip install sensbayes
+pip install "sensbayes[bayes]"
+pip install "sensbayes[dashboard]"
+```
+
+You can also install directly from GitHub or a local checkout:
 
 ```bash
 pip install "git+https://github.com/aigorahub/sensBayes.git#subdirectory=python"
 pip install "sensbayes[bayes] @ git+https://github.com/aigorahub/sensBayes.git#subdirectory=python"
-
-# Or from a local checkout
-pip install ./python
-pip install "./python[bayes]"
 ```
 
-Once published on PyPI, install with `pip install sensbayes` or
-`pip install "sensbayes[bayes]"` for hierarchical sampling. Core installation
-supports quadrature, posterior summaries, historical MAP borrowing, ranking,
-and Bayesian sample-size planning.
+Core installation supports exact quadrature across one- and multidimensional
+discrimination protocols (`dim = 1, 2, 3` for Tetrad, Triangle, Duo-Trio, and
+Same-Different), posterior summaries, historical meta-analytic-predictive (MAP)
+borrowing, ranking, and Bayesian sample-size planning.
+[Protocol rules and multidimensional models](https://aigorahub.github.io/sensBayes/guide/protocols/#equal-covariance-sensory-dimensions)
 
 ```python
 from sensbayes import discrim_bayes
 
 fit = discrim_bayes(18, 30, method="triangle")
 print(fit.summary())
+
+# Equal-covariance multidimensional discrimination (dim = 2 or 3)
+fit_2d = discrim_bayes(20, 30, method="tetrad", dim=2)
+print(fit_2d.summary())
 ```
 
 ## Bayesian ranking
@@ -64,14 +71,12 @@ Rows run from lowest to highest by default. The model supports incomplete blocks
 
 ## Local dashboard
 
-Install the dashboard extra from GitHub or a local checkout and launch sensBayes.
+Install the dashboard extra and launch sensBayes.
 
 ```bash
-pip install "sensbayes[dashboard] @ git+https://github.com/aigorahub/sensBayes.git#subdirectory=python"
+pip install "sensbayes[dashboard]"
 sensbayes-dashboard
 ```
-
-Once published on PyPI, install with `pip install "sensbayes[dashboard]"`.
 
 Open **Compare** to see exact frequentist tests and a confidence interval alongside the Bayesian estimate and the chance that d′ exceeds your threshold. The five presets range from all correct to below chance. **Details** includes code that reproduces both columns.
 

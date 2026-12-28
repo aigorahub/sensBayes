@@ -32,3 +32,9 @@ An object of class \code{"sensbayes_prior"}.
 Construct prior specifications shared across Tier 1 exact quadrature and
 Tier 2 hierarchical Stan models.
 }
+\examples{
+prior_half_normal(1.5)
+prior_normal(0, 2.0)
+prior_truncated_normal(1.0, 0.5, lower = 0, upper = 8)
+prior_uniform(0, 8)
+}

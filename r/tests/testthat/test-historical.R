@@ -190,6 +190,7 @@ historical_convergence_samples <- function() {
 }
 
 test_that("historical panels converge for broad, concentrated, and sparse histories", {
+  skip_on_cran()
   mu <- prior_truncated_normal(0, 2, -4, 8)
   sigma <- prior_truncated_normal(0, 1, .02, 4)
   for (rows in historical_convergence_samples()) {
@@ -204,6 +205,7 @@ test_that("historical panels converge for broad, concentrated, and sparse histor
 })
 
 test_that("concentrated distinct studies and INT32 boundary resolve", {
+  skip_on_cran()
   mu <- prior_truncated_normal(0, 2, -4, 8)
   sigma <- prior_truncated_normal(0, 1, .02, 4)
   sharp <- data.frame(correct = 700000:700499, total = 1e6, protocol = "twoafc")

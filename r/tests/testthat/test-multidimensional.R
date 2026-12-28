@@ -49,6 +49,7 @@ test_that("same-different chi-square probabilities include stable extreme tails"
 })
 
 test_that("multidimensional fits and historical priors track dimension", {
+  skip_on_cran()
   for (dim in 1:3) {
     for (method in c("tetrad", "triangle", "duotrio", "samediff")) {
       fit <- if (method == "samediff") {
@@ -80,6 +81,7 @@ test_that("multidimensional fits and historical priors track dimension", {
 })
 
 test_that("Stan samples an actual dimension-two duo-trio likelihood", {
+  skip_on_cran()
   skip_if_not_installed("cmdstanr")
   skip_if_not_installed("posterior")
   path <- tryCatch(cmdstanr::cmdstan_path(), error = function(e) "")
@@ -97,6 +99,7 @@ test_that("Stan samples an actual dimension-two duo-trio likelihood", {
 
 
 test_that("conditional tau quadrature resolves a sharp different-pair ridge", {
+  skip_on_cran()
   # Independent probability-coordinate integral with the inverse chi-square Jacobian.
   fit <- discrim_bayes(method = "samediff", dim = 2, data = c(0, 0, 500000, 500000))
   expected <- c(1.0515604410463, .7593401119115, 0, 2.4876211795197, -14.2830622303674)
@@ -192,6 +195,7 @@ test_that("central overflow and far noncentral tails remain accurate in log spac
 })
 
 test_that("large noncentrality has accurate same-different tails and evidence", {
+  skip_on_cran()
   tails <- .samediff_response_logs(c(55, 28.75), c(97, 3), 2)
   # Independent high-precision integration of the radial Bessel density.
   expect_lt(abs(tails[[4L]][1L] - (-445.027184593668)), 1e-12)
@@ -246,6 +250,7 @@ test_that("history components keep provenance and cannot fill other prior roles"
 
 
 test_that("same-different historical mixtures retain quadrature weights in every dimension", {
+  skip_on_cran()
   for (dim in 1:3) {
     history <- prior_from_history(data.frame(correct = c(17, 19, 18), total = 30),
                                   "tetrad", dim = dim, max_components = 1, l1_tol = .5)

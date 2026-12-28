@@ -8,6 +8,11 @@
 #' @param lower Lower support bound.
 #' @param upper Upper support bound.
 #' @return An object of class `"sensbayes_prior"`.
+#' @examples
+#' prior_half_normal(1.5)
+#' prior_normal(0, 2.0)
+#' prior_truncated_normal(1.0, 0.5, lower = 0, upper = 8)
+#' prior_uniform(0, 8)
 #' @name priors
 NULL
 
@@ -226,6 +231,12 @@ prior_uniform <- function(lower = 0, upper = 8) {
 #' @param components List of `sensbayes_prior` objects.
 #' @param weights Positive finite weights, normalized internally.
 #' @return A `sensbayes_prior` containing at most 16 flattened atomic components.
+#' @examples
+#' mix <- prior_mixture(
+#'   list(prior_truncated_normal(1.0, 0.4, lower = 0), prior_half_normal(1.5)),
+#'   weights = c(0.8, 0.2)
+#' )
+#' discrim_bayes(18, 30, method = "triangle", dprime_prior = mix)
 #' @export
 prior_mixture <- function(components, weights) {
   if (!is.list(components) || !length(components) ||

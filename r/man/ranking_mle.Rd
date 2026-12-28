@@ -66,3 +66,10 @@ reports structured status information and observed-information Wald intervals
 when the estimates are certified. Weighted fits report model-based standard
 errors and intervals and omit p-values and model comparison statistics.
 }
+\examples{
+tbl <- ennis2013_table3()
+fit <- ranking_mle(
+  tbl$rankings, counts = tbl$counts, products = tbl$products, order = tbl$order
+)
+summary(fit)
+}

@@ -1,4 +1,5 @@
 .skip_without_cmdstan <- function() {
+  testthat::skip_on_cran()
   override <- Sys.getenv("CMDSTAN")
   if (nzchar(override) && !dir.exists(override)) testthat::skip("CmdStan installation unavailable")
   testthat::skip_if_not_installed("cmdstanr")
@@ -250,6 +251,7 @@ test_that("CmdStan reproduces the published and simulated ranking benchmarks", {
 })
 
 test_that("R deterministic ranking benchmarks match the published likelihoods", {
+  skip_on_cran()
   for (gift in c(FALSE, TRUE)) {
     data <- if (gift) mckeon_gifts() else ennis2013_table3()
     paths <- matrix(as.integer(data$rankings), nrow(data$rankings))

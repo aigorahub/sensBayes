@@ -7,6 +7,7 @@ license = "GPL-2.0-or-later"
 readme = "README.md"
 homepage = "https://github.com/aigorahub/sensBayes"
 repository = "https://github.com/aigorahub/sensBayes"
+documentation = "https://aigorahub.github.io/sensBayes/"
 keywords = [
     "sensory",
     "discrimination",
@@ -23,12 +24,19 @@ classifiers = [
     "License :: OSI Approved :: GNU General Public License v2 or later (GPLv2+)",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
+    "Typing :: Typed",
 ]
 packages = [{include = "sensbayes", from = "src"}]
 include = [
     {path = "src/sensbayes/data/chebyshev_coeffs.json", format = ["sdist", "wheel"]},
+    {path = "src/sensbayes/py.typed", format = ["sdist", "wheel"]},
     {path = "LICENSE", format = ["sdist"]},
 ]
+
+[tool.poetry.urls]
+Documentation = "https://aigorahub.github.io/sensBayes/"
+"Bug Tracker" = "https://github.com/aigorahub/sensBayes/issues"
+Changelog = "https://aigorahub.github.io/sensBayes/changelog/"
 
 [tool.poetry.dependencies]
 python = ">=3.12,<3.15"

@@ -18,3 +18,9 @@ bibliographic source.
 Ennis and Ennis (2013). \code{mckeon_gifts()} returns the 178 single-gift
 preferences reported in their Table 4c.
 }
+\examples{
+tbl <- ennis2013_table3()
+sum(tbl$counts)
+gifts <- mckeon_gifts()
+sum(gifts$counts)
+}

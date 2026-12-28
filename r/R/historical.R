@@ -457,6 +457,12 @@
 #'   between pair centroids. Summed unsquared distances and closest-pair-first
 #'   can select other pairings. Ennis et al. (1998) is the univariate unspecified
 #'   Tetrad reference, where the two summed-distance rules coincide.
+#' @examples
+#' past <- data.frame(correct = c(17L, 19L, 18L), total = c(30L, 30L, 30L))
+#' hist_prior <- prior_from_history(
+#'   past, method = "tetrad", max_components = 1L, l1_tol = 0.5
+#' )
+#' hist_prior
 #' @export
 prior_from_history <- function(studies, method = NULL, mu_prior = NULL,
                                sigma_prior = NULL, robust_weight = 0.2,
@@ -553,6 +559,9 @@ summary.sensbayes_historical_prior <- function(object, ...) {
 #'   between pair centroids. Summed unsquared distances and closest-pair-first
 #'   can select other pairings. Ennis et al. (1998) is the univariate unspecified
 #'   Tetrad reference, where the two summed-distance rules coincide.
+#' @examples
+#' prior_ess(prior_truncated_normal(1.2, 0.5, lower = 0), method = "tetrad",
+#'           n_max = 50L)
 #' @export
 prior_ess <- function(prior, method = "tetrad", reference_prior = NULL, n_max = 500L, dim = 1L) {
   kind <- .history_protocol(method)
@@ -635,6 +644,12 @@ prior_ess <- function(prior, method = "tetrad", reference_prior = NULL, n_max = 
 #'   between pair centroids. Summed unsquared distances and closest-pair-first
 #'   can select other pairings. Ennis et al. (1998) is the univariate unspecified
 #'   Tetrad reference, where the two summed-distance rules coincide.
+#' @examples
+#' past <- data.frame(correct = c(17L, 19L, 18L), total = c(30L, 30L, 30L))
+#' hist_prior <- prior_from_history(
+#'   past, method = "tetrad", max_components = 1L, l1_tol = 0.5
+#' )
+#' prior_conflict(hist_prior, correct = 20L, total = 30L)
 #' @export
 prior_conflict <- function(history, correct, total, method = NULL, dim = NULL) {
   counts <- .history_counts(correct, total)

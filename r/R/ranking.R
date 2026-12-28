@@ -133,6 +133,9 @@
 #'   for probability evaluation of blocks with more than eight products.
 #' @return `ranking_log_z()` returns one log normalizer. `ranking_probs()`
 #'   returns permutations, probabilities, log probabilities, and the normalizer.
+#' @examples
+#' ranking_log_z(c(0, 0.5, 1.0), c(0.5, 0.5))
+#' ranking_probs(c(0, 0.5, 1.0), products = c("A", "B", "C"))
 #' @export
 ranking_log_z <- function(mu, delta) {
   .ranking_means(mu)
@@ -1337,6 +1340,29 @@ ranking_probs <- function(mu, r = NULL, products = NULL,
 #' @param refresh Progress update interval in iterations.
 #' @return An object of class `sensbayes_ranking_fit` containing product and
 #'   pairwise summaries, rank and predictive probabilities, and diagnostics.
+#' @examples
+#' fit <- ranking_bayes(
+#'   list(c("A", "B"), c("B", "A")),
+#'   counts = c(16L, 8L),
+#'   delta = 0.5
+#' )
+#' summary(fit)
+#'
+#' \dontrun{
+#' if (requireNamespace("cmdstanr", quietly = TRUE)) {
+#'   hfit <- hierarchical_ranking_bayes(
+#'     list(c("A", "B", "C"), c("A", "C", "B"), c("B", "A", "C"), c("A", "B", "C")),
+#'     subject_id = c("S1", "S1", "S2", "S2"),
+#'     counts = c(4L, 2L, 3L, 3L),
+#'     chains = 2L,
+#'     parallel_chains = 2L,
+#'     iter_warmup = 200L,
+#'     iter_sampling = 200L,
+#'     seed = 42L
+#'   )
+#'   summary(hfit)
+#' }
+#' }
 #' @export
 ranking_bayes <- function(rankings = NULL, counts = NULL, weights = NULL,
                           soft_pmfs = NULL, products = NULL, reference = NULL,
@@ -1375,6 +1401,11 @@ hierarchical_ranking_bayes <- function(rankings = NULL, subject_id = NULL, count
 #'
 #' @return A list with the permutation matrix, counts, products, rank order, and
 #'   bibliographic source.
+#' @examples
+#' tbl <- ennis2013_table3()
+#' sum(tbl$counts)
+#' gifts <- mckeon_gifts()
+#' sum(gifts$counts)
 #' @export
 ennis2013_table3 <- function() {
   paths <- .ranking_permutations(4L)
@@ -1957,6 +1988,12 @@ plot.sensbayes_ranking_fit <- function(x, ..., xlim = NULL) {
 #' @return An object of class `sensbayes_ranking_mle` with product, pairwise, and
 #'   rank-threshold summaries, plug-in permutation probabilities, likelihood
 #'   statistics, and a convergence status.
+#' @examples
+#' tbl <- ennis2013_table3()
+#' fit <- ranking_mle(
+#'   tbl$rankings, counts = tbl$counts, products = tbl$products, order = tbl$order
+#' )
+#' summary(fit)
 #' @export
 ranking_mle <- function(rankings = NULL, counts = NULL, weights = NULL,
                         soft_pmfs = NULL, products = NULL, reference = NULL,

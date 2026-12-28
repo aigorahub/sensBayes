@@ -9,6 +9,10 @@
 #' @param launch.browser Open the dashboard in a browser on launch.
 #' @param ... Further arguments passed to `shiny::runApp()`.
 #' @return Invisibly returns when the Shiny app stops.
+#' @examples
+#' if (interactive()) {
+#'   run_app()
+#' }
 #' @export
 run_app <- function(port = getOption("shiny.port"), host = "127.0.0.1",
                     launch.browser = interactive(), ...) {

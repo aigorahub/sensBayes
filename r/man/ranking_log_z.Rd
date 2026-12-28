@@ -39,3 +39,7 @@ The log normalizer uses a subset dynamic program with time complexity
 \verb{O(t^2 2^t)}. Displayed probabilities may underflow in very deep tails.
 The matching log probabilities preserve information in those tails.
 }
+\examples{
+ranking_log_z(c(0, 0.5, 1.0), c(0.5, 0.5))
+ranking_probs(c(0, 0.5, 1.0), products = c("A", "B", "C"))
+}

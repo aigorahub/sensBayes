@@ -5,6 +5,27 @@ dashboard_test_env <- function() {
   env
 }
 
+dashboard_open_device <- function(width = 7, height = 7) {
+  path <- NULL
+  if (isTRUE(capabilities("cairo"))) {
+    path <- tempfile(fileext = ".pdf")
+    grDevices::cairo_pdf(path, width = width, height = height)
+  } else if (isTRUE(capabilities("png"))) {
+    path <- tempfile(fileext = ".png")
+    grDevices::png(path, width = round(width * 96), height = round(height * 96), res = 96)
+  } else {
+    grDevices::pdf(NULL, width = width, height = height)
+  }
+  list(device = grDevices::dev.cur(), path = path)
+}
+
+dashboard_close_device <- function(dev) {
+  if (!is.null(dev$device) && dev$device %in% grDevices::dev.list()) {
+    grDevices::dev.off(dev$device)
+  }
+  if (!is.null(dev$path) && file.exists(dev$path)) unlink(dev$path)
+}
+
 dashboard_test_fit <- function() {
   pop <- seq(0.75, 1.25, length.out = 40L)
   draws <- data.frame(dprime_pop = pop)
@@ -196,8 +217,8 @@ test_that("forest, contour and comparison plots support ggplot and base R", {
   table <- summary(dashboard_test_fit(), include_panelists = TRUE)
   surface <- list(d = 1:3, tau = 1:3, density = matrix((1:9) / 9, 3L))
   curves <- data.frame(x = 1:3, y = 1:3 / 3, series = "Triangle")
-  grDevices::pdf(NULL)
-  on.exit(grDevices::dev.off())
+  dev <- dashboard_open_device()
+  on.exit(dashboard_close_device(dev), add = TRUE)
   if (requireNamespace("ggplot2", quietly = TRUE)) {
     expect_s3_class(h$dashboard_plot_forest(table), "ggplot")
     expect_s3_class(h$dashboard_plot_contour(surface), "ggplot")
@@ -607,8 +628,8 @@ test_that("Compare snippet and chart reproduce both methods on a shared axis", {
   expect_identical(ctx$frequentist, freq)
   expect_equal(ctx$comparison, h$dashboard_compare_tab_table(freq, fit, 1, .95))
   expect_match(ctx$other_priors, "d′", fixed = TRUE)
-  grDevices::cairo_pdf(tempfile(fileext = ".pdf"))
-  on.exit(grDevices::dev.off(), add = TRUE)
+  dev <- dashboard_open_device()
+  on.exit(dashboard_close_device(dev), add = TRUE)
   if (requireNamespace("ggplot2", quietly = TRUE)) {
     chart <- h$dashboard_plot_compare(freq, fit, 1, .95)
     expect_equal(chart$coordinates$limits$x, c(0, 1.1 * freq$lower))
@@ -709,8 +730,8 @@ test_that("panel and contour charts respect their supports in both graphics engi
   table$mean <- table$mean * 1e-9
   table$hdi_low <- table$hdi_low * 1e-9
   table$hdi_high <- table$hdi_high * 1e-9
-  grDevices::cairo_pdf(tempfile(fileext = ".pdf"))
-  on.exit(grDevices::dev.off())
+  dev <- dashboard_open_device()
+  on.exit(dashboard_close_device(dev), add = TRUE)
   for (base in c(FALSE, TRUE)) {
     if (!base && !requireNamespace("ggplot2", quietly = TRUE)) next
     if (base) h$requireNamespace <- function(...) FALSE
@@ -1286,6 +1307,7 @@ test_that("ranking plot labels preserve both ends and reserve other products' la
 
 
 test_that("Ranking MLE tables, portable code and forest plots share the interval level", {
+  skip_on_cran()
   h <- dashboard_test_env()
   data <- h$dashboard_ranking_presets()[["Three-product test"]]
   opts <- h$dashboard_ranking_options(level = .8)

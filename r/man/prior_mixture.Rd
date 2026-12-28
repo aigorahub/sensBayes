@@ -17,3 +17,10 @@ A \code{sensbayes_prior} containing at most 16 flattened atomic components.
 \description{
 Finite mixture of sensory priors
 }
+\examples{
+mix <- prior_mixture(
+  list(prior_truncated_normal(1.0, 0.4, lower = 0), prior_half_normal(1.5)),
+  weights = c(0.8, 0.2)
+)
+discrim_bayes(18, 30, method = "triangle", dprime_prior = mix)
+}

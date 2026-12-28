@@ -30,3 +30,7 @@ Posterior Probability of Similarity \code{P(param < delta | y)}
 \item \code{prob_similar(sensbayes_fit)}: Posterior similarity probability \code{P(param < delta | y)}.
 
 }}
+\examples{
+fit <- discrim_bayes(18, 30, method = "triangle")
+prob_similar(fit, delta = 1.0)
+}

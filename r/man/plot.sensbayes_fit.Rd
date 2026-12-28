@@ -28,3 +28,7 @@ A \code{ggplot} object when \code{ggplot2} is installed, or invisibly returns
 \description{
 Uses \code{ggplot2} when installed and falls back to base R graphics otherwise.
 }
+\examples{
+fit <- discrim_bayes(18, 30, method = "triangle")
+plot(fit, rope = 1.0)
+}

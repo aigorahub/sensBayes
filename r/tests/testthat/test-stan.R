@@ -2,6 +2,7 @@
 # Tier 2 hierarchical Stan convergence, 3-SD recovery, and extra random effects).
 
 skip_without_cmdstan <- function() {
+  skip_on_cran()
   skip_if_not_installed("cmdstanr")
   path <- tryCatch(cmdstanr::cmdstan_path(), error = function(e) NULL)
   if (is.null(path) || !dir.exists(path)) {
