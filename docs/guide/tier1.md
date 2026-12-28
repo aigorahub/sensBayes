@@ -12,12 +12,14 @@ Rather than using a fixed uniform grid (which loses precision at large sample si
     3. Place composite Gauss-Legendre panels (32-point per panel in Python; 24-point per panel in R) around the mode and compute exact posterior moments plus a spectral CDF.
     4. Evaluate ROPE probabilities (`prob_similar`, `prob_different`), medians, and continuous equal-density Highest Density Intervals (`hdi`) via cubic Hermite CDF evaluation and safeguarded Newton inversion.
 
-- **2D protocols (`A-not-A`, `same-different`, `2-AC`):**
+- **2D protocols at `dim = 1` (`A-not-A`, `same-different`, `2-AC`):**
     1. For each candidate $d'$, locate the conditional ridge mode $\hat{\tau}(d')$ via analytic warm-starts and safeguarded Newton + zoom refinement, then integrate out $\tau$ using ridge-centered composite Gauss-Legendre panels.
     2. Adapt the outer marginal $d'$ panels directly to $\log p(d' \mid y)$, inserting extra breakpoints whenever the conditional $\tau$-ridge hits a boundary cliff.
     3. Recover both the exact marginal posterior over $d'$ (grid, PDF, CDF, mean, median, SD, HDI, ROPE probabilities) and the exact marginal posterior mean and SD of $\tau$.
 
 Accuracy is verified to $< 10^{-4}$ against high-precision reference posteriors across boundary cases (`0` correct, at-chance, all-correct), bounded priors, skewed 2D ridges, and extreme sample sizes up to $n = 10{,}000$.
+
+For equal-covariance multidimensional sensitivity analysis (`dim = 2, 3`), `discrim_bayes()` uses shared degree-56 Chebyshev surrogates for `tetrad` (summed squared within-pair Mahalanobis distance rule), `triangle`, and `duotrio`, and dedicated exact central/noncentral $\chi^2_d$ conditional quadrature for `samediff`; Python `assurance()` also supports `dim = 1, 2, 3` for `tetrad`, `triangle`, and `duotrio`. See [Equal-covariance sensory dimensions](protocols.md#equal-covariance-sensory-dimensions).
 
 ## Working with Priors and Bounds
 

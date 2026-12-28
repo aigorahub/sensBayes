@@ -1,6 +1,6 @@
 # Tier 2: Hierarchical Panelist Models
 
-When panelists complete replicated trials (or when studies span multiple sessions, product batches, or product pairs), assuming a single shared $d'$ across all observations ignores between-panelist heterogeneity and understates uncertainty. `hierarchical_discrim()` fits a non-centered hierarchical Thurstonian model across all six 1D protocols (`2-AFC`, `3-AFC`, `duo-trio`, `triangle`, `tetrad`, `hexad`).
+When panelists complete replicated trials (or when studies span multiple sessions, product batches, or product pairs), assuming a single shared $d'$ across all observations ignores between-panelist heterogeneity and understates uncertainty. `hierarchical_discrim()` fits a non-centered hierarchical Thurstonian model across all six 1D protocols (`2-AFC`, `3-AFC`, `duo-trio`, `triangle`, `tetrad`, `hexad`), and supports equal-covariance multidimensional sensitivity (`dim = 1, 2, 3`) for `tetrad`, `triangle`, and `duotrio` across all four Tier 2 backends ([Equal-covariance sensory dimensions](protocols.md#equal-covariance-sensory-dimensions)).
 
 ## Identical Mathematical Specification Across Engines
 

@@ -46,7 +46,7 @@ that would matter to your decision.
 
 ## About the package
 
-`sensBayes` provides fast, exact, and cross-language Bayesian inference for Thurstonian sensory discrimination, conflict-aware historical borrowing, and ranking studies in both **Python** (`sensbayes`) and **R** (`sensBayes`), backed by a single shared mathematical source of truth (`shared/chebyshev_coeffs.json`, degree-32 Chebyshev surrogates with maximum error $< 3 \times 10^{-13}$ on $d' \in [0, 8]$ and $C^1$-smooth exponential tails for $d' > 8$).
+`sensBayes` provides fast, exact, and cross-language Bayesian inference for Thurstonian sensory discrimination, conflict-aware historical borrowing, and ranking studies in both **Python** (`sensbayes`) and **R** (`sensBayes`), backed by a single shared mathematical source of truth (`shared/chebyshev_coeffs.json`, degree-32 Chebyshev surrogates for 1D protocols and degree-56 log-failure surrogates for equal-covariance multidimensional `dim = 2, 3` Tetrad, Triangle, and Duo-Trio, each with maximum error $< 10^{-12}$ on $d' \in [0, 8]$ and $C^1$-smooth exponential tails for $d' > 8$, plus exact central/noncentral $\chi^2_d$ Same-Different).
 
 ## Bayesian ranking
 
@@ -55,13 +55,13 @@ Fit complete rankings and incomplete-block designs, combine hard observations wi
 ## Two-Tier Architecture
 
 - **Tier 1 — Exact Deterministic Quadrature (`discrim_bayes`, `assurance`)**
-    - Mode-centered adaptive composite Gauss-Legendre quadrature across all **9 protocols** (six 1D forced-choice + three 2D signal-detection protocols) with **zero MCMC dependencies**.
-    - **Python (`sensbayes`)**: Numba-accelerated (`< 1 ms` warmed), exact continuous HDI and ROPE similarity/difference probabilities, interactive Plotly posterior plots, plus exact discrete Bayesian `assurance()` sample-size planning.
-    - **R (`sensBayes`)**: Vectorized pure base R with **no C++ toolchain required** (`1.7–4.1 ms` warmed on typical unreplicated designs), plus S3 methods (`summary`, `print`, `hdi`, `prob_similar`, `prob_different`, `plot`).
+    - Mode-centered adaptive composite Gauss-Legendre quadrature across all **9 protocols** (six 1D forced-choice + three 2D signal-detection protocols at `dim = 1`) with **zero MCMC dependencies**, plus equal-covariance multidimensional sensitivity (`dim = 2, 3`) for Tetrad, Triangle, and Duo-Trio via shared Chebyshev surrogates and for Same-Different via dedicated central/noncentral $\chi^2_d$ conditional quadrature ([Equal-covariance sensory dimensions](guide/protocols.md#equal-covariance-sensory-dimensions)).
+    - **Python (`sensbayes`)**: Numba-accelerated (`< 1 ms` warmed at `dim = 1`), exact continuous HDI and ROPE similarity/difference probabilities, interactive Plotly posterior plots, plus exact discrete Bayesian `assurance()` sample-size planning.
+    - **R (`sensBayes`)**: Vectorized pure base R with **no C++ toolchain required** (`1.7–4.1 ms` warmed on typical unreplicated `dim = 1` designs), plus S3 methods (`summary`, `print`, `hdi`, `prob_similar`, `prob_different`, `plot`).
     - Verified to $< 10^{-4}$ posterior accuracy up to $n = 10{,}000$, including skewed 2D ridges and bounded priors.
 
 - **Tier 2 — Hierarchical Panelist Modeling (`hierarchical_discrim`)**
-    - Identical non-centered softplus hierarchical model with panelist random effects and optional `session_id`, `batch_id`, and `product_pair` random effects across all six 1D protocols.
+    - Identical non-centered softplus hierarchical model with panelist random effects and optional `session_id`, `batch_id`, and `product_pair` random effects across all six 1D protocols (plus `dim = 1, 2, 3` equal-covariance sensitivity for Tetrad, Triangle, and Duo-Trio).
     - **Python (`sensbayes`)**: Lazily imported optional backends — **PyMC 6** (`nutpie` Rust NUTS or `numpyro` JAX samplers) and **native NumPyro** (JAX `float64`). Top-level `import sensbayes` never imports MCMC libraries.
     - **R (`sensBayes`)**: Identical **Stan** model via `cmdstanr` (strictly in `Suggests`, loaded lazily).
     - **4-Way Cross-Language Parity**: All 24 runs had zero divergences and maximum $\hat{R} < 1.01$. All 5,496 MCSE checks and 5,496 HDI checks passed. See [Benchmarks](guide/benchmarks.md).
