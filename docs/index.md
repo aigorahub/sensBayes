@@ -55,9 +55,9 @@ Fit complete rankings and incomplete-block designs, combine hard observations wi
 ## Two-Tier Architecture
 
 - **Tier 1 — Exact Deterministic Quadrature (`discrim_bayes`, `assurance`)**
-    - Mode-centered adaptive composite Gauss-Legendre quadrature across all **9 protocols** (six 1D forced-choice + three 2D signal-detection protocols) with **zero MCMC dependencies**, plus equal-covariance multidimensional sensitivity (`dim = 1, 2, 3`) for Tetrad, Triangle, Duo-Trio, and Same-Different ([Equal-covariance sensory dimensions](guide/protocols.md#equal-covariance-sensory-dimensions)).
-    - **Python (`sensbayes`)**: Numba-accelerated (`< 1 ms` warmed), exact continuous HDI and ROPE similarity/difference probabilities, interactive Plotly posterior plots, plus exact discrete Bayesian `assurance()` sample-size planning.
-    - **R (`sensBayes`)**: Vectorized pure base R with **no C++ toolchain required** (`1.7–4.1 ms` warmed on typical unreplicated designs), plus S3 methods (`summary`, `print`, `hdi`, `prob_similar`, `prob_different`, `plot`).
+    - Mode-centered adaptive composite Gauss-Legendre quadrature across all **9 protocols** (six 1D forced-choice + three 2D signal-detection protocols at `dim = 1`) with **zero MCMC dependencies**, plus equal-covariance multidimensional sensitivity (`dim = 2, 3`) for Tetrad, Triangle, and Duo-Trio via shared Chebyshev surrogates and for Same-Different via dedicated central/noncentral $\chi^2_d$ conditional quadrature ([Equal-covariance sensory dimensions](guide/protocols.md#equal-covariance-sensory-dimensions)).
+    - **Python (`sensbayes`)**: Numba-accelerated (`< 1 ms` warmed at `dim = 1`), exact continuous HDI and ROPE similarity/difference probabilities, interactive Plotly posterior plots, plus exact discrete Bayesian `assurance()` sample-size planning.
+    - **R (`sensBayes`)**: Vectorized pure base R with **no C++ toolchain required** (`1.7–4.1 ms` warmed on typical unreplicated `dim = 1` designs), plus S3 methods (`summary`, `print`, `hdi`, `prob_similar`, `prob_different`, `plot`).
     - Verified to $< 10^{-4}$ posterior accuracy up to $n = 10{,}000$, including skewed 2D ridges and bounded priors.
 
 - **Tier 2 — Hierarchical Panelist Modeling (`hierarchical_discrim`)**

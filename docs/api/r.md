@@ -210,7 +210,7 @@ log1m_psi(d_prime, protocol, dim = 1L)
 
 - **`normalize_protocol(protocol)`**: Maps any supported 1D or 2D protocol name or alias to its canonical lowercase key (`"twoafc"`, `"threeafc"`, `"duotrio"`, `"triangle"`, `"tetrad"`, `"hexad"`, `"anota"`, `"samediff"`, `"twoac"`).
 - **`p_guess(protocol)`**: Returns the chance guessing probability for a 1D protocol ($1/2$, $1/3$, or $1/10$).
-- **`get_surrogate_spec(protocol, dim = 1L)`**: Returns the packaged Chebyshev coefficient specification, domain, tail parameters, and error metadata for `protocol` and `dim` (`dim = 1` degree 32; `dim = 2, 3` degree 56 log-failure surrogates for `tetrad`, `triangle`, and `duotrio`).
+- **`get_surrogate_spec(protocol, dim = 1L)`**: Returns the packaged Chebyshev coefficient specification, domain, chance probability, and tail parameters for `protocol` and `dim` (`dim = 1` degree 32 for `triangle`, `threeafc`, `tetrad`, and `hexad`; `dim = 2, 3` degree 56 log-failure surrogates for `tetrad`, `triangle`, and `duotrio`).
 - **`psi(d_prime, protocol, dim = 1L)`**: Evaluates $\Psi(d')$ via closed forms (`twoafc`, 1D `duotrio`) or shared Chebyshev surrogates with $C^1$ tail extrapolation above $d' = 8$ (`triangle`, `threeafc`, `tetrad`, `hexad`, and `dim = 2, 3` `tetrad`/`triangle`/`duotrio`). For `tetrad` with `dim >= 2`, uses the summed squared within-pair Mahalanobis distance rule.
 - **`log1m_psi(d_prime, protocol, dim = 1L)`**: Evaluates $\log(1 - \Psi(d'))$ stably in log-space without underflowing to `-Inf` at large $d'$.
 
