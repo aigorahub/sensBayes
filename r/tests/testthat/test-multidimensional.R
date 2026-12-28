@@ -191,6 +191,20 @@ test_that("central overflow and far noncentral tails remain accurate in log spac
   expect_lt(abs(tails[[4L]][2L] - (-562.9752160707046)), 1e-12)
 })
 
+test_that("large noncentrality has accurate same-different tails and evidence", {
+  tails <- .samediff_response_logs(c(55, 28.75), c(97, 3), 2)
+  # Independent high-precision integration of the radial Bessel density.
+  expect_lt(abs(tails[[4L]][1L] - (-445.027184593668)), 1e-12)
+  expect_lt(abs(tails[[3L]][2L] - (-170.729544321741)), 1e-12)
+  d_bounds <- c(28.75, 28.750001)
+  tau_bounds <- c(3, 3.000001)
+  fit <- discrim_bayes(method = "samediff", dim = 2, data = c(0, 0, 1, 0),
+                       dprime_bounds = d_bounds, tau_bounds = tau_bounds,
+                       dprime_prior = prior_uniform(d_bounds[1L], d_bounds[2L]),
+                       tau_prior = prior_uniform(tau_bounds[1L], tau_bounds[2L]))
+  expect_lt(abs(fit$log_marginal_likelihood - (-170.729544245)), 1e-9)
+})
+
 test_that("history components keep provenance and cannot fill other prior roles", {
   studies <- data.frame(correct = c(17, 19, 18), total = 30)
   history <- prior_from_history(studies, "tetrad", dim = 2, max_components = 1, l1_tol = .5)

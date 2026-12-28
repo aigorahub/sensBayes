@@ -99,7 +99,8 @@ def _noncentral_log_tail(
     x, ncp = np.broadcast_arrays(x, ncp)
     validate_dim(df, "samediff")
     logp = np.empty_like(x)
-    direct = (ncp < 100_000) & (x <= 1e7)
+    # Boost can return finite but inaccurate log tails at large noncentrality.
+    direct = (ncp < 80) & (x <= 1e7)
     logp[direct] = evaluate(x[direct], df, ncp[direct])
     for index in zip(*np.nonzero(np.atleast_1d(~direct)), strict=True):
         key = index if logp.ndim else ()

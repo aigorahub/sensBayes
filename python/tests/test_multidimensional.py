@@ -382,6 +382,27 @@ def test_samediff_central_overflow_and_far_noncentral_tail():
     assert abs(dd[1] - (-562.9752160707046)) < 1e-12
 
 
+def test_samediff_large_noncentrality_tails_and_evidence():
+    _, _, log_cdf, log_sf = _response_logs(
+        np.array([55.0, 28.75]), np.array([97.0, 3.0]), 2
+    )
+    # Independent high-precision integration of the radial Bessel density.
+    assert abs(log_sf[0] - (-445.027184593668)) < 1e-12
+    assert abs(log_cdf[1] - (-170.729544321741)) < 1e-12
+    d_bounds = (28.75, 28.750001)
+    tau_bounds = (3.0, 3.000001)
+    fit = discrim_bayes(
+        method="samediff",
+        dim=2,
+        data=(0, 0, 1, 0),
+        dprime_bounds=d_bounds,
+        tau_bounds=tau_bounds,
+        dprime_prior=Prior.uniform(*d_bounds),
+        tau_prior=Prior.uniform(*tau_bounds),
+    )
+    assert abs(fit.log_marginal_likelihood - (-170.729544245)) < 1e-9
+
+
 def test_history_components_keep_provenance_and_cannot_be_used_for_other_roles():
     studies = [(17, 30), (19, 30), (18, 30)]
     history = prior_from_history(studies, "tetrad", dim=2, max_components=1, l1_tol=0.5)
