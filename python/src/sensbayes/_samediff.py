@@ -89,6 +89,7 @@ def _radial_log_tail(radius: float, center: float, dim: int, upper: bool) -> flo
 
 
 _RADIAL_RULE = special.roots_legendre(64)
+_TAU_CHECK_RULE = special.roots_legendre(16)
 
 
 def _noncentral_log_tail(
@@ -103,7 +104,7 @@ def _noncentral_log_tail(
     for index in zip(*np.nonzero(np.atleast_1d(~direct)), strict=True):
         key = index if logp.ndim else ()
         logp[key] = _radial_log_tail(math.sqrt(x[key]), math.sqrt(ncp[key]), df, upper)
-    missing = direct & (x > 0) & (~np.isfinite(logp) | (logp < -650))
+    missing = direct & (x > 0) & (~np.isfinite(logp) | (logp < -450))
     for index in zip(*np.nonzero(np.atleast_1d(missing)), strict=True):
         key = index if logp.ndim else ()
         rate = ncp[key] / 2
@@ -142,25 +143,29 @@ def _response_logs(
     np.square(center, out=noncentrality, where=center < square_limit)
     df_half = np.asarray(dim / 2)
 
-    # Work on the radius scale when squaring would overflow or the exact
-    # Poisson series would require a prohibitive number of terms.
+    # Only the chi-square argument can overflow here. The radial upper tail
+    # can still have a representable log probability.
+    central_overflow = ~np.isfinite(square)
+    central = center == 0.0
     extreme = (noncentrality >= 100_000) | (square > 1e7)
+    same: list[FloatArray] = []
     diff: list[FloatArray] = []
     for upper in (False, True):
-        values = np.empty_like(radius)
-        values[~extreme] = _noncentral_log_tail(
-            square[~extreme], dim, noncentrality[~extreme], upper
+        central_values = _gamma_log_tail(df_half, square / 2, upper)
+        for key in zip(*np.nonzero(np.atleast_1d(central_overflow)), strict=True):
+            index = key if radius.ndim else ()
+            central_values[index] = _radial_log_tail(radius[index], 0.0, dim, upper)
+        values = central_values.copy()
+        native = ~extreme & ~central
+        values[native] = _noncentral_log_tail(
+            square[native], dim, noncentrality[native], upper
         )
-        for key in zip(*np.nonzero(np.atleast_1d(extreme)), strict=True):
+        for key in zip(*np.nonzero(np.atleast_1d(extreme & ~central)), strict=True):
             index = key if radius.ndim else ()
             values[index] = _radial_log_tail(radius[index], center[index], dim, upper)
+        same.append(central_values)
         diff.append(values)
-    return (
-        _gamma_log_tail(df_half, square / 2, False),
-        _gamma_log_tail(df_half, square / 2, True),
-        diff[0],
-        diff[1],
-    )
+    return same[0], same[1], diff[0], diff[1]
 
 
 def _rate_breaks(yes: int, no: int) -> FloatArray:
@@ -241,6 +246,77 @@ def _panel_edges(
     return edges(dp, db, np.asarray(d_extra)), edges(tp, tb, t_extra)
 
 
+def _boundary_knots(
+    d: FloatArray,
+    counts: tuple[int, int, int, int],
+    dim: int,
+    bounds: tuple[float, float],
+) -> FloatArray:
+    """Estimate how far inward each endpoint loses one log-likelihood unit."""
+    outputs = []
+    for edge, direction in ((bounds[0], 1), (bounds[1], -1)):
+        span = bounds[1] - bounds[0]
+        step = min(
+            span / 4,
+            max(8 * math.ulp(edge), min(span * 1e-6, abs(edge) * 1e-4)),
+        )
+        inward = edge + direction * step
+        response = _response_logs(d, np.array([edge, inward]), dim)
+        drop = np.zeros(len(d))
+        for count, logp in zip(counts, response, strict=True):
+            if count:
+                finite = np.isfinite(logp).all(axis=1)
+                drop[finite] += count * (logp[finite, 0] - logp[finite, 1])
+        scale = np.zeros_like(drop)
+        np.divide(abs(inward - edge), np.maximum(drop, 1e-8), out=scale, where=drop > 0)
+        # Skip inactive endpoints by repeating the endpoint itself.
+        offsets = np.minimum(scale[:, None] * np.array([0.25, 1, 4, 16, 48]), span)
+        outputs.append(np.clip(edge + direction * offsets, *bounds))
+    return np.column_stack(outputs)
+
+
+def _joint_tau_knots(
+    d: float,
+    counts: tuple[int, int, int, int],
+    dim: int,
+    prior: Prior,
+    bounds: tuple[float, float],
+) -> FloatArray:
+    """Resolve a narrow conditional mode between the two row-specific modes."""
+
+    def log_density(tau: float) -> float:
+        t = np.array([tau])
+        response = _response_logs(np.array([d]), t, dim)
+        return float(prior._log_kernel_on_interval(t, *bounds)[0]) + sum(
+            n * float(logp[0]) for n, logp in zip(counts, response, strict=True) if n
+        )
+
+    span = bounds[1] - bounds[0]
+    mode = float(
+        optimize.minimize_scalar(
+            lambda tau: -log_density(tau),
+            bounds=bounds,
+            method="bounded",
+            options={"xatol": span * 1e-11},
+        ).x
+    )
+    step = span * 1e-5
+    lo, hi = mode - step, mode + step
+    if lo <= bounds[0] or hi >= bounds[1]:
+        return np.full(7, bounds[0])
+    peak = log_density(mode)
+    drop = (peak - log_density(lo)) + (peak - log_density(hi))
+    scale = step / math.sqrt(drop) if math.isfinite(drop) and drop > 0 else step
+    return np.asarray(
+        np.clip(mode + scale * np.array([-9, -3, -1, 0, 1, 3, 9]), *bounds)
+    )
+
+
+def _split_tau_panels(edges: FloatArray) -> FloatArray:
+    midpoint = edges[:, :-1] + np.diff(edges, axis=1) / 2
+    return np.sort(np.concatenate((edges, midpoint), axis=1), axis=1)
+
+
 def _conditional_integrals(
     d: FloatArray,
     common: FloatArray,
@@ -253,47 +329,115 @@ def _conditional_integrals(
     sharp: bool,
 ) -> tuple[FloatArray, FloatArray, FloatArray]:
     dim = validate_dim(dim, "samediff")
-    log_density, means, seconds = (np.empty_like(d) for _ in range(3))
+    size = len(d)
+    diff_total = sum(counts[2:])
+    if diff_total == 0:
+        # The same-pair likelihood is independent of d-prime.
+        d = np.zeros(1)
+    log_density, means, variances = (np.empty_like(d) for _ in range(3))
     for start in range(0, len(d), 64):
         block = slice(start, start + 64)
         values = d[block, None]
+        edges = common[None, :]
         if sharp:
-            # At each d', put breaks near the empirical different-pair
-            # probability. A common tau stencil can miss an entire ridge.
-            rates = _rate_breaks(*counts[2:])
-            native = values[:, 0] < math.sqrt(200_000)
-            # For enormous locations the normal limit only supplies knot hints.
-            # The quadrature still evaluates the radial likelihood there.
-            ridge = values + math.sqrt(2) * special.ndtri(rates)
-            ridge[native] = np.sqrt(
-                2 * stats.ncx2.ppf(rates, dim, values[native] ** 2 / 2)
-            )
-            ridge = np.clip(ridge, *bounds)
             fixed = np.broadcast_to(common, (len(values), common.size))
-            edges = np.sort(np.concatenate((fixed, ridge), axis=1), axis=1)
-        else:
-            edges = common[None, :]
-        half = np.diff(edges, axis=1)[:, :, None] / 2
-        tau = (edges[:, :-1, None] + half * (roots + 1)).reshape(len(edges), -1)
-        tw = (half * weights).reshape(len(edges), -1)
-        log_post = np.broadcast_to(
-            prior._log_kernel_on_interval(tau, *bounds), (len(values), tau.shape[1])
-        ).copy()
-        for count, logp in zip(counts, _response_logs(values, tau, dim), strict=True):
-            if count:
-                log_post += count * logp
-        np.copyto(log_post, -np.inf, where=tw == 0)
-        peak = np.max(log_post, axis=1)
-        live = np.isfinite(peak)
-        mass = np.exp(log_post - np.where(live, peak, 0.0)[:, None]) * tw
-        total = mass.sum(axis=1)
-        log_mass = np.full_like(total, -np.inf)
-        np.log(total, out=log_mass, where=total > 0)
-        norm = np.where(total > 0, total, 1.0)
-        log_density[block] = peak + log_mass
-        means[block] = np.sum(mass * tau, axis=1) / norm
-        seconds[block] = np.sum(mass * tau**2, axis=1) / norm
-    return log_density, means, seconds
+            knots = [fixed, _boundary_knots(values, counts, dim, bounds)]
+            if diff_total:
+                # Resolve the different-pair ridge at each fixed d-prime.
+                rates = _rate_breaks(*counts[2:])
+                native = values[:, 0] < math.sqrt(200_000)
+                ridge = values + math.sqrt(2) * special.ndtri(rates)
+                ridge[native] = np.sqrt(
+                    2 * stats.ncx2.ppf(rates, dim, values[native] ** 2 / 2)
+                )
+                knots.append(np.clip(ridge, *bounds))
+            edges = np.sort(np.concatenate(knots, axis=1), axis=1)
+
+        # Do not evaluate nodes of panels that are empty in every row.
+        edges = edges[:, np.r_[True, np.any(np.diff(edges, axis=1) > 0, axis=0)]]
+
+        def integrate(
+            panels: FloatArray, rule: tuple[FloatArray, FloatArray]
+        ) -> tuple[FloatArray, FloatArray, FloatArray]:
+            nodes, node_weights = rule
+            half = np.diff(panels, axis=1)[:, :, None] / 2
+            tau = (panels[:, :-1, None] + half * (nodes + 1)).reshape(len(panels), -1)
+            tw = (half * node_weights).reshape(len(panels), -1)
+            log_post = np.broadcast_to(
+                prior._log_kernel_on_interval(tau, *bounds), (len(values), tau.shape[1])
+            ).copy()
+            for count, logp in zip(
+                counts, _response_logs(values, tau, dim), strict=True
+            ):
+                if count:
+                    log_post += count * logp
+            np.copyto(log_post, -np.inf, where=tw == 0)
+            peak = np.max(log_post, axis=1)
+            live = np.isfinite(peak)
+            mass = np.exp(log_post - np.where(live, peak, 0.0)[:, None]) * tw
+            total = mass.sum(axis=1)
+            log_mass = np.full_like(total, -np.inf)
+            np.log(total, out=log_mass, where=total > 0)
+            norm = np.where(total > 0, total, 1.0)
+            offset = tau - bounds[0]
+            mean = np.sum(mass * offset, axis=1) / norm
+            variance = np.sum(mass * (offset - mean[:, None]) ** 2, axis=1) / norm
+            return peak + log_mass, mean, variance
+
+        def agrees(
+            first: tuple[FloatArray, FloatArray, FloatArray],
+            second: tuple[FloatArray, FloatArray, FloatArray],
+        ) -> NDArray[np.bool_]:
+            live = np.isfinite(second[0])
+            match = live == np.isfinite(first[0])
+            comparable = live & match
+            tol = np.maximum(1e-7, 8 * np.spacing(np.abs(second[0][comparable])))
+            match[comparable] = (
+                (np.abs(second[0][comparable] - first[0][comparable]) <= tol)
+                & (np.abs(second[1][comparable] - first[1][comparable]) <= 1e-7)
+                & (
+                    np.abs(
+                        np.sqrt(second[2][comparable]) - np.sqrt(first[2][comparable])
+                    )
+                    <= 1e-7
+                )
+            )
+            return np.asarray(match, dtype=np.bool_)
+
+        rule = (roots, weights)
+        result = integrate(edges, rule)
+        if sharp:
+            match = agrees(integrate(edges, _TAU_CHECK_RULE), result)
+            if not match.all():
+                if diff_total and sum(counts[:2]):
+                    # Two sharp rows can place their joint mode between both
+                    # sets of rate knots. Only search the unresolved slices.
+                    cuts = np.full((len(values), 7), bounds[0])
+                    for i in np.flatnonzero(~match):
+                        cuts[i] = _joint_tau_knots(
+                            float(values[i, 0]), counts, dim, prior, bounds
+                        )
+                    edges = np.sort(np.column_stack((edges, cuts)), axis=1)
+                    result = integrate(edges, rule)
+                for _ in range(3):
+                    edges = _split_tau_panels(edges)
+                    refined = integrate(edges, rule)
+                    match = agrees(result, refined)
+                    result = refined
+                    if match.all():
+                        break
+                else:
+                    raise ValueError(
+                        "Same-different inner tau quadrature did not converge."
+                    )
+        log_density[block], means[block], variances[block] = result
+    if diff_total == 0:
+        return (
+            np.full(size, log_density[0]),
+            np.full(size, means[0]),
+            np.full(size, variances[0]),
+        )
+    return log_density, means, variances
 
 
 def solve(
@@ -312,7 +456,7 @@ def solve(
     """Integrate the joint posterior and project its d-prime marginal."""
     dim = validate_dim(dim, "samediff")
     de, te = _panel_edges(counts, dim, dp, tp, db, tb)
-    sharp = sum(counts[2:]) >= 1000
+    sharp = max(sum(counts[:2]), sum(counts[2:])) >= 1000
 
     def integrate(
         edges: FloatArray,
@@ -329,7 +473,7 @@ def solve(
     ]:
         d, dw = _composite_nodes(edges, roots, weights)
         grid = np.r_[db[0], d, db[1]]
-        log_density, tau_mean, tau_second = _conditional_integrals(
+        log_density, tau_mean, tau_variance = _conditional_integrals(
             grid, te, counts, dim, tp, tb, roots, weights, sharp
         )
         log_density += dp._log_kernel_on_interval(grid, *db)
@@ -345,8 +489,8 @@ def solve(
         dm = float(mass @ d)
         tm = float(mass @ tau_mean[1:-1])
         ds = math.sqrt(float(mass @ (d - dm) ** 2))
-        ts = math.sqrt(max(0.0, float(mass @ tau_second[1:-1]) - tm * tm))
-        return grid, dw, pdf, mass, dm, ds, tm, ts, peak + math.log(norm)
+        ts = math.sqrt(float(mass @ (tau_variance[1:-1] + (tau_mean[1:-1] - tm) ** 2)))
+        return grid, dw, pdf, mass, dm, ds, tb[0] + tm, ts, peak + math.log(norm)
 
     result = integrate(de)
     if sharp:

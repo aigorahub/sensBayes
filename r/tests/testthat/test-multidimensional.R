@@ -152,3 +152,73 @@ test_that("nested and serialized historical priors retain their dimension", {
   legacy$dim <- NULL
   expect_identical(prior_conflict(legacy, 20, 30)$dim, 1L)
 })
+
+
+test_that("conditional tau quadrature resolves non-unanimous boundary peaks", {
+  # Independent 70-digit integration in the endpoint-scaled tau coordinate,
+  # using log likelihood ss*log1p(-exp(-tau^2/4)) - ds*tau^2/4.
+  fit <- discrim_bayes(method = "samediff", dim = 2, data = c(999900, 100, 0, 0))
+  expect_warning(
+    bounded <- discrim_bayes(method = "samediff", dim = 2, data = c(900000, 100000, 0, 0),
+                             tau_bounds = c(1e-6, 1)),
+    "tau prior has"
+  )
+  for (case in list(
+    list(fit, 4.999782069375223, 0.00021781488245974534, -1551.7946429781822),
+    list(bounded, 0.9999993482657244, 6.517337089696412e-7, -1057761.331398502)
+  )) {
+    result <- case[[1L]]
+    expect_lt(abs(result$tau_summary$mean - case[[2L]]), 2e-11)
+    expect_lt(abs(result$tau_summary$sd / case[[3L]] - 1), 2e-7)
+    expect_lt(abs(result$mean - 1.1968261597189653), 2e-11)
+    expect_lt(abs(result$log_marginal_likelihood - case[[4L]]), 1e-8)
+  }
+})
+
+test_that("conditional tau variance is centered for a narrow prior", {
+  fit <- discrim_bayes(method = "samediff", dim = 2, data = c(1, 0, 0, 0),
+                       tau_prior = prior_uniform(2, 2 + 1e-9))
+  expect_lt(abs(fit$tau_summary$sd / (1e-9 / sqrt(12)) - 1), 5e-7)
+})
+
+test_that("central overflow and far noncentral tails remain accurate in log space", {
+  tails <- .samediff_response_logs(c(0, 12.7), c(2e154, 60), 2)
+  expect_identical(tails[[1L]][1L], tails[[3L]][1L])
+  expect_true(is.finite(tails[[2L]][1L]))
+  expect_identical(tails[[2L]][1L], tails[[4L]][1L])
+  expect_lt(abs(tails[[2L]][1L] / -1e308 - 1), 1e-15)
+  # Independent integral of the radial Bessel density.
+  expect_lt(abs(tails[[4L]][2L] - (-562.9752160707046)), 1e-12)
+})
+
+test_that("history components keep provenance and cannot fill other prior roles", {
+  studies <- data.frame(correct = c(17, 19, 18), total = 30)
+  history <- prior_from_history(studies, "tetrad", dim = 2, max_components = 1, l1_tol = .5)
+  for (method in c("samediff", "anota", "twoac")) {
+    expect_error(discrim_bayes(method = method, dim = if (method == "samediff") 3 else 1,
+                              tau_prior = history$map_prior),
+                 "historical d-prime prior.*tau_prior")
+  }
+  for (role in c("mu_prior", "sigma_prior")) {
+    prior_arg <- setNames(list(history$map_prior), role)
+    expect_error(do.call(prior_from_history, c(list(studies, "tetrad", dim = 3), prior_arg)),
+                 paste0("historical d-prime prior.*", role))
+    expect_error(do.call(hierarchical_discrim,
+                         c(list(c(5L, 6L), c(10L, 10L), method = "tetrad", dim = 3), prior_arg)),
+                 paste0("historical d-prime prior.*", role))
+  }
+
+  multi <- prior_from_history(studies, "tetrad", dim = 2, l1_tol = .03)
+  for (prior in list(multi$prior, multi$map_prior)) {
+    expect_gt(length(prior$components), 1L)
+    for (component in prior$components) {
+      expect_identical(component$from_history, TRUE)
+      expect_identical(component$history_dim, 2L)
+    }
+    reweighted <- prior_mixture(prior$components, seq_along(prior$components))
+    expect_identical(reweighted$from_history, TRUE)
+    expect_identical(reweighted$history_dim, 2L)
+    expect_error(discrim_bayes(20, 30, "tetrad", dim = 3, dprime_prior = reweighted),
+                 "historical prior")
+  }
+})

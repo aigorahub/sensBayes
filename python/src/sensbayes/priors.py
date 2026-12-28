@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from functools import lru_cache
 from numbers import Real
 
@@ -50,14 +50,34 @@ class Prior:
     _log_weights: tuple[float, ...] = ()
     from_history: bool = field(default=False, compare=False, repr=False)
 
-    history_dim: int = field(default=1, compare=False, repr=False)
+    history_dim: int | None = field(default=None, compare=False, repr=False)
+
+    @property
+    def _provenance_dim(self) -> int | None:
+        if self.history_dim is not None:
+            return self.history_dim
+        return 1 if self.from_history else None
+
+    def _mark_historical(self, dim: int) -> Prior:
+        return replace(
+            self,
+            from_history=True,
+            history_dim=dim,
+            components=tuple(
+                component._mark_historical(dim) for component in self.components
+            ),
+        )
 
     def _check_history_dim(self, dim: int) -> None:
-        if self.from_history and self.history_dim != dim:
+        history_dim = self._provenance_dim
+        if history_dim is not None and history_dim != dim:
             raise ValueError(
-                f"dim={dim} does not match the historical prior's "
-                f"dim={self.history_dim}"
+                f"dim={dim} does not match the historical prior's dim={history_dim}"
             )
+
+    def _check_prior_role(self, role: str) -> None:
+        if self._provenance_dim is not None:
+            raise ValueError(f"A historical d-prime prior cannot be used as {role}")
 
     def __post_init__(self) -> None:
         fam = self.family.lower()
@@ -151,8 +171,8 @@ class Prior:
                 raise ValueError("Every mixture component must be a Prior")
             if not isinstance(weight, Real) or not math.isfinite(weight) or weight <= 0:
                 raise ValueError("Mixture weights must be positive finite numbers")
-            if component.from_history:
-                history_dims.add(component.history_dim)
+            if (dim := component._provenance_dim) is not None:
+                history_dims.add(dim)
             log_weight = math.log(weight)
             if component.family == "mixture":
                 atomic.extend(component.components)
@@ -162,20 +182,25 @@ class Prior:
                 logs.append(log_weight)
         if len(atomic) > 16:
             raise ValueError("A mixture can have at most 16 atomic components")
+        history_dims.update(
+            dim
+            for component in atomic
+            if (dim := component._provenance_dim) is not None
+        )
         if len(history_dims) > 1:
             raise ValueError(
                 "Cannot mix historical priors with conflicting history_dim values"
             )
+        history_dim = next(iter(history_dims), None)
         normalization = float(special.logsumexp(logs))
-        return cls(
+        mixture = cls(
             "mixture",
             lower=min(c.support[0] for c in atomic),
             upper=max(c.support[1] for c in atomic),
             components=tuple(atomic),
             _log_weights=tuple(value - normalization for value in logs),
-            from_history=bool(history_dims),
-            history_dim=next(iter(history_dims), 1),
         )
+        return mixture if history_dim is None else mixture._mark_historical(history_dim)
 
     @property
     def weights(self) -> tuple[float, ...]:
@@ -403,10 +428,9 @@ class Prior:
             spec.update(lower=self.lower, upper=self.upper)
         else:
             raise ValueError(f"Unknown prior family {self.family!r}")
-        if self.from_history:
+        if (history_dim := self._provenance_dim) is not None:
             spec["from_history"] = True
-            if self.history_dim > 1:
-                spec["history_dim"] = self.history_dim
+            spec["history_dim"] = history_dim
         return spec
 
 

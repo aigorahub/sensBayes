@@ -322,3 +322,86 @@ def test_multidimensional_backend_parity():
                 np.testing.assert_allclose(dq_jax, dq_pt, atol=1e-12, rtol=0)
                 slope = -get_surrogate_spec(method, dim).tail_rate
                 np.testing.assert_allclose(dq_pt[5:], slope, atol=1e-12, rtol=0)
+
+
+@pytest.mark.parametrize(
+    ("counts", "bounds", "tau_mean", "tau_sd", "log_evidence"),
+    [
+        (
+            (999_900, 100, 0, 0),
+            None,
+            4.999782069375223,
+            0.00021781488245974534,
+            -1551.7946429781822,
+        ),
+        (
+            (900_000, 100_000, 0, 0),
+            (1e-6, 1.0),
+            0.9999993482657244,
+            6.517337089696412e-7,
+            -1057761.331398502,
+        ),
+    ],
+)
+def test_samediff_nonunanimous_tau_boundary(
+    counts, bounds, tau_mean, tau_sd, log_evidence
+):
+    # Independent 70-digit integration in the endpoint-scaled tau coordinate
+    # using log likelihood ss*log1p(-exp(-tau**2/4)) - ds*tau**2/4.
+    if bounds is None:
+        fit = discrim_bayes(method="samediff", dim=2, data=counts)
+    else:
+        with pytest.warns(UserWarning, match="tau prior has"):
+            fit = discrim_bayes(
+                method="samediff", dim=2, data=counts, tau_bounds=bounds
+            )
+    assert fit.tau_summary is not None
+    assert fit.tau_summary["mean"] == pytest.approx(tau_mean, abs=2e-11)
+    assert fit.tau_summary["sd"] == pytest.approx(tau_sd, rel=2e-7, abs=0)
+    assert fit.mean == pytest.approx(1.1968261597189653, abs=2e-11)
+    assert fit.log_marginal_likelihood == pytest.approx(log_evidence, abs=1e-8)
+
+
+def test_samediff_centered_tau_variance_for_narrow_prior():
+    fit = discrim_bayes(
+        method="samediff",
+        dim=2,
+        data=(1, 0, 0, 0),
+        tau_prior=Prior.uniform(2, 2 + 1e-9),
+    )
+    assert fit.tau_summary is not None
+    assert fit.tau_summary["sd"] == pytest.approx(1e-9 / np.sqrt(12), rel=5e-7, abs=0)
+
+
+def test_samediff_central_overflow_and_far_noncentral_tail():
+    ss, ds, sd, dd = _response_logs(np.array([0.0, 12.7]), np.array([2e154, 60.0]), 2)
+    assert ss[0] == sd[0]
+    assert np.isfinite(ds[0]) and ds[0] == dd[0]
+    assert ds[0] / -1e308 == pytest.approx(1.0, rel=1e-15)
+    # Independent integral of the radial Bessel density.
+    assert abs(dd[1] - (-562.9752160707046)) < 1e-12
+
+
+def test_history_components_keep_provenance_and_cannot_be_used_for_other_roles():
+    studies = [(17, 30), (19, 30), (18, 30)]
+    history = prior_from_history(studies, "tetrad", dim=2, max_components=1, l1_tol=0.5)
+    for method, dim in [("samediff", 3), ("anota", 1), ("twoac", 1)]:
+        with pytest.raises(ValueError, match="historical d-prime prior.*tau_prior"):
+            discrim_bayes(method=method, dim=dim, tau_prior=history.map_prior)
+    for role in ("mu_prior", "sigma_prior"):
+        with pytest.raises(ValueError, match=f"historical d-prime prior.*{role}"):
+            prior_from_history(studies, "tetrad", dim=3, **{role: history.map_prior})
+        with pytest.raises(ValueError, match=f"historical d-prime prior.*{role}"):
+            hierarchical_discrim(
+                [5, 6], [10, 10], method="tetrad", dim=3, **{role: history.map_prior}
+            )
+
+    multi = prior_from_history(studies, "tetrad", dim=2, l1_tol=0.03)
+    for prior in (multi.prior, multi.map_prior):
+        components = prior.components
+        assert components is not None and len(components) > 1
+        assert all(c.from_history and c.history_dim == 2 for c in components)
+        reweighted = Prior.mixture(components, list(range(1, len(components) + 1)))
+        assert reweighted.from_history and reweighted.history_dim == 2
+        with pytest.raises(ValueError, match="historical prior"):
+            discrim_bayes(20, 30, method="tetrad", dim=3, dprime_prior=reweighted)

@@ -1747,6 +1747,7 @@ discrim_bayes <- function(
   }
 
   t_prior <- if (is.null(tau_prior)) .default_tau_prior(canon) else tau_prior
+  .check_prior_role(t_prior, "tau_prior")
   if (!inherits(t_prior, "sensbayes_prior")) {
     stop("`tau_prior` must be a `sensbayes_prior` created with prior_*().", call. = FALSE)
   }

@@ -153,6 +153,13 @@ def hierarchical_discrim(
         if eff_vals is not None:
             extra_effects[eff_name] = _encode_group_ids(eff_vals, n_obs, arg)
 
+    for role, prior in (
+        ("mu_prior", mu_prior),
+        ("sigma_prior", sigma_prior),
+        ("re_prior", re_prior),
+    ):
+        if isinstance(prior, Prior):
+            prior._check_prior_role(role)
     if any(
         isinstance(prior, Prior) and prior.family == "mixture"
         for prior in (mu_prior, sigma_prior, re_prior)

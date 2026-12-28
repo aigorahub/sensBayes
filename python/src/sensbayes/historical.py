@@ -6,7 +6,7 @@ import math
 import warnings
 from collections import Counter
 from collections.abc import Iterator, Mapping, Sequence
-from dataclasses import asdict, dataclass, field, replace
+from dataclasses import asdict, dataclass, field
 from functools import lru_cache
 from numbers import Integral
 from typing import Literal, NamedTuple, overload
@@ -755,6 +755,10 @@ def _fit_historical_prior(
         raise ValueError(
             "robust_prior must be atomic and nonnegative with mass in [0, 8]"
         )
+    if mu_prior is not None:
+        mu_prior._check_prior_role("mu_prior")
+    if sigma_prior is not None:
+        sigma_prior._check_prior_role("sigma_prior")
     fit = _fit_hyperposterior(
         rows,
         _BASE_MU if mu_prior is None else mu_prior,
@@ -766,7 +770,7 @@ def _fit_historical_prior(
         d, w * pdf, mu, sig, hyper, max_components, l1_tol
     )
     joint_mass = hyper.reshape(len(mu_axis.x), len(sigma_axis.x))
-    fitted = replace(fitted, from_history=True, history_dim=dim)
+    fitted = fitted._mark_historical(dim)
     prior = fitted
     if robust_weight:
         prior = Prior.mixture([fitted, vague], [1.0 - robust_weight, robust_weight])

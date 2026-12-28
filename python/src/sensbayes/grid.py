@@ -2487,6 +2487,7 @@ def _discrim_bayes_2d(
 ) -> BayesDiscrimResult:
     assert canon in PROTOCOLS_2D
     t_prior = default_tau_prior(canon) if tau_prior is None else tau_prior
+    t_prior._check_prior_role("tau_prior")
     if canon == "anota":
         if data is not None or correct is not None or total is not None:
             raise ValueError(

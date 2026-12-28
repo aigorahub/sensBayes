@@ -1,20 +1,27 @@
 # List fields survive JSON serialization. Accept attributes on older priors.
 .history_prior_dim <- function(prior) {
   if (!is.list(prior)) return(NULL)
-  if (!isTRUE(prior$from_history) && !isTRUE(attr(prior, "from_history"))) return(NULL)
   dim <- prior$history_dim
   if (is.null(dim)) dim <- attr(prior, "history_dim")
-  if (is.null(dim)) 1L else .validate_dim(dim)
+  if (!is.null(dim)) return(.validate_dim(dim))
+  if (isTRUE(prior$from_history) || isTRUE(attr(prior, "from_history"))) 1L else NULL
 }
 
 .mark_history_prior <- function(prior, dim) {
   attr(prior, "from_history") <- TRUE
   prior$from_history <- TRUE
-  if (dim > 1L) {
-    attr(prior, "history_dim") <- dim
-    prior$history_dim <- dim
+  attr(prior, "history_dim") <- dim
+  prior$history_dim <- dim
+  if (identical(prior$family, "mixture")) {
+    prior$components <- lapply(prior$components, .mark_history_prior, dim = dim)
   }
   prior
+}
+
+.check_prior_role <- function(prior, role) {
+  if (!is.null(.history_prior_dim(prior))) {
+    stop(sprintf("A historical d-prime prior cannot be used as %s.", role), call. = FALSE)
+  }
 }
 
 .check_history_dim <- function(prior, dim) {
@@ -457,6 +464,8 @@ prior_from_history <- function(studies, method = NULL, mu_prior = NULL,
   rows <- .history_studies(studies, method)
   dim <- .validate_dim(dim)
   for (kind in unique(rows$protocol)) .validate_dim(dim, kind)
+  .check_prior_role(mu_prior, "mu_prior")
+  .check_prior_role(sigma_prior, "sigma_prior")
   if (!is.numeric(robust_weight) || length(robust_weight) != 1L ||
       !is.finite(robust_weight) || robust_weight < 0 || robust_weight >= 1) {
     stop("robust_weight must be at least zero and less than one.", call. = FALSE)

@@ -211,6 +211,9 @@ hierarchical_discrim <- function(
   bat <- if (!is.null(batch_id)) .encode_group_r(batch_id, n_obs, "batch_id") else NULL
   pp <- if (!is.null(product_pair)) .encode_group_r(product_pair, n_obs, "product_pair") else NULL
 
+  .check_prior_role(mu_prior, "mu_prior")
+  .check_prior_role(sigma_prior, "sigma_prior")
+  .check_prior_role(re_prior, "re_prior")
   if (any(vapply(list(mu_prior, sigma_prior, re_prior), function(prior) {
     inherits(prior, "sensbayes_prior") && prior$family == "mixture"
   }, logical(1)))) {

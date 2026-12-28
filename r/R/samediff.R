@@ -91,18 +91,26 @@
   ncp <- rep(Inf, size)
   x[radius < limit] <- radius[radius < limit]^2
   ncp[center < limit] <- center[center < limit]^2
+  central <- center == 0
+  central_overflow <- !is.finite(x)
   extreme <- ncp >= 100000 | x > 1e7
-  diff_tail <- function(upper) {
-    result <- numeric(size)
-    result[!extreme] <- .samediff_log_tail(x[!extreme], dim, ncp[!extreme], upper)
-    result[extreme] <- vapply(which(extreme), function(i) {
+  tails <- function(upper) {
+    same <- stats::pchisq(x, dim, lower.tail = !upper, log.p = TRUE)
+    same[central_overflow] <- vapply(which(central_overflow), function(i) {
+      .samediff_radial_log_tail(radius[i], 0, dim, upper)
+    }, numeric(1L))
+    result <- same
+    native <- !extreme & !central
+    result[native] <- .samediff_log_tail(x[native], dim, ncp[native], upper)
+    far <- extreme & !central
+    result[far] <- vapply(which(far), function(i) {
       .samediff_radial_log_tail(radius[i], center[i], dim, upper)
     }, numeric(1L))
-    result
+    list(same = same, diff = result)
   }
-  list(stats::pchisq(x, dim, log.p = TRUE),
-       stats::pchisq(x, dim, lower.tail = FALSE, log.p = TRUE),
-       diff_tail(FALSE), diff_tail(TRUE))
+  lower <- tails(FALSE)
+  upper <- tails(TRUE)
+  list(lower$same, upper$same, lower$diff, upper$diff)
 }
 
 .samediff_rate_breaks <- function(yes, no) {
@@ -161,53 +169,151 @@
                                  .prior_support_edges(tp, tb), extra_t)))
 }
 
+.samediff_boundary_knots <- function(d, counts, dim, bounds) {
+  span <- diff(bounds)
+  out <- lapply(1:2, function(i) {
+    edge <- bounds[i]
+    direction <- if (i == 1L) 1 else -1
+    step <- min(span / 4, max(8 * .Machine$double.eps * abs(edge),
+                              min(span * 1e-6, abs(edge) * 1e-4)))
+    inward <- edge + direction * step
+    response <- .samediff_response_logs(rep(d, 2L), rep(c(edge, inward), each = length(d)), dim)
+    drop <- numeric(length(d))
+    for (j in which(counts > 0)) {
+      pair <- matrix(response[[j]], ncol = 2L)
+      finite <- is.finite(pair[, 1L]) & is.finite(pair[, 2L])
+      drop[finite] <- drop[finite] + counts[j] * (pair[finite, 1L] - pair[finite, 2L])
+    }
+    scale <- numeric(length(d))
+    scale[drop > 0] <- abs(inward - edge) / pmax(drop[drop > 0], 1e-8)
+    offsets <- outer(scale, c(.25, 1, 4, 16, 48))
+    offsets[] <- pmin(offsets, span)
+    knots <- edge + direction * offsets
+    knots[] <- pmax(bounds[1L], pmin(bounds[2L], knots))
+    knots
+  })
+  do.call(cbind, out)
+}
+
+.samediff_joint_tau_knots <- function(d, counts, dim, prior, bounds) {
+  # The conditional mode can lie between the two row-specific modes.
+  active <- which(counts > 0)
+  log_density <- function(tau) {
+    response <- unlist(.samediff_response_logs(d, tau, dim), use.names = FALSE)
+    .log_prior_vec(tau, prior) + sum(counts[active] * response[active])
+  }
+  span <- diff(bounds)
+  mode <- stats::optimize(log_density, bounds, maximum = TRUE, tol = span * 1e-11)$maximum
+  step <- span * 1e-5
+  lo <- mode - step
+  hi <- mode + step
+  if (lo <= bounds[1L] || hi >= bounds[2L]) return(rep(bounds[1L], 7L))
+  peak <- log_density(mode)
+  drop <- (peak - log_density(lo)) + (peak - log_density(hi))
+  scale <- if (is.finite(drop) && drop > 0) step / sqrt(drop) else step
+  pmax(bounds[1L], pmin(bounds[2L], mode + scale * c(-9, -3, -1, 0, 1, 3, 9)))
+}
+
 .samediff_conditional <- function(d, common, counts, dim, prior, bounds, rule, sharp) {
   dim <- .validate_dim(dim, "samediff")
-  log_density <- mean <- second <- numeric(length(d))
+  size <- length(d)
+  diff_total <- sum(as.double(counts[3:4]))
+  if (diff_total == 0) d <- 0
+  log_density <- mean <- variance <- numeric(length(d))
   for (start in seq.int(1L, length(d), by = 64L)) {
     indices <- start:min(start + 63L, length(d))
     values <- d[indices]
+    edges <- list(common)
     if (sharp) {
-      p <- .samediff_rate_breaks(counts[3L], counts[4L])
-      native <- values < sqrt(200000)
-      ridge <- outer(values, sqrt(2) * stats::qnorm(p), "+")
-      if (any(native)) {
-        selected <- values[native]
-        q <- stats::qchisq(rep(p, each = length(selected)), dim,
-                          ncp = rep(selected^2 / 2, length(p)))
-        ridge[native, ] <- sqrt(2 * q)
+      boundary <- .samediff_boundary_knots(values, counts, dim, bounds)
+      if (diff_total > 0) {
+        p <- .samediff_rate_breaks(counts[3L], counts[4L])
+        native <- values < sqrt(200000)
+        ridge <- outer(values, sqrt(2) * stats::qnorm(p), "+")
+        if (any(native)) {
+          selected <- values[native]
+          q <- stats::qchisq(rep(p, each = length(selected)), dim,
+                            ncp = rep(selected^2 / 2, length(p)))
+          ridge[native, ] <- sqrt(2 * q)
+        }
+        ridge[] <- pmax(bounds[1L], pmin(bounds[2L], ridge))
+        boundary <- cbind(boundary, ridge)
       }
-      ridge[] <- pmax(bounds[1L], pmin(bounds[2L], ridge))
-      panels <- lapply(seq_along(values), function(i) {
-        .expand_gl_panels(sort(c(common, ridge[i, ])), rule)
-      })
-      tau <- do.call(rbind, lapply(panels, "[[", "x"))
-      weights <- do.call(rbind, lapply(panels, "[[", "w"))
-    } else {
-      panel <- .expand_gl_panels(common, rule)
-      tau <- matrix(rep(panel$x, each = length(values)), nrow = length(values))
-      weights <- matrix(rep(panel$w, each = length(values)), nrow = length(values))
+      edges <- lapply(seq_along(values), function(i) sort(c(common, boundary[i, ])))
     }
-    lp <- matrix(.log_prior_vec(as.vector(tau), prior), nrow = length(values))
-    response <- .samediff_response_logs(rep(values, ncol(tau)), as.vector(tau), dim)
-    for (i in which(counts > 0)) lp <- lp + counts[i] * response[[i]]
-    lp[weights == 0] <- -Inf
-    peak <- apply(lp, 1L, max)
-    mass <- exp(lp - ifelse(is.finite(peak), peak, 0)) * weights
-    total <- rowSums(mass)
-    norm <- ifelse(total > 0, total, 1)
-    log_density[indices] <- peak + log(total)
-    mean[indices] <- rowSums(mass * tau) / norm
-    second[indices] <- rowSums(mass * tau^2) / norm
+
+    keep <- Reduce("|", lapply(edges, function(x) c(TRUE, diff(x) > 0)))
+    edges <- lapply(edges, function(x) x[keep])
+
+    integrate <- function(panels, gl = rule) {
+      grids <- lapply(panels, .expand_gl_panels, gl_rule = gl)
+      if (length(panels) == 1L) {
+        tau <- matrix(rep(grids[[1L]]$x, each = length(values)), nrow = length(values))
+        weights <- matrix(rep(grids[[1L]]$w, each = length(values)), nrow = length(values))
+      } else {
+        tau <- do.call(rbind, lapply(grids, "[[", "x"))
+        weights <- do.call(rbind, lapply(grids, "[[", "w"))
+      }
+      lp <- matrix(.log_prior_vec(as.vector(tau), prior), nrow = length(values))
+      response <- .samediff_response_logs(rep(values, ncol(tau)), as.vector(tau), dim)
+      for (j in which(counts > 0)) lp <- lp + counts[j] * response[[j]]
+      lp[weights == 0] <- -Inf
+      peak <- apply(lp, 1L, max)
+      mass <- exp(lp - ifelse(is.finite(peak), peak, 0)) * weights
+      total <- rowSums(mass)
+      norm <- ifelse(total > 0, total, 1)
+      offset <- tau - bounds[1L]
+      center <- rowSums(mass * offset) / norm
+      list(log_density = peak + log(total), mean = center,
+           variance = rowSums(mass * (offset - center)^2) / norm)
+    }
+
+    agrees <- function(first, second) {
+      live <- is.finite(second$log_density)
+      match <- live == is.finite(first$log_density)
+      comparable <- live & match
+      tolerance <- pmax(1e-7, 8 * .Machine$double.eps * abs(second$log_density[comparable]))
+      match[comparable] <-
+        abs(second$log_density[comparable] - first$log_density[comparable]) <= tolerance &
+        abs(second$mean[comparable] - first$mean[comparable]) <= 1e-7 &
+        abs(sqrt(second$variance[comparable]) - sqrt(first$variance[comparable])) <= 1e-7
+      match
+    }
+    result <- integrate(edges)
+    if (sharp) {
+      match <- agrees(integrate(edges, .historical_gl(16L)), result)
+      if (!all(match)) {
+        if (diff_total > 0 && any(counts[1:2] > 0)) {
+          cuts <- matrix(bounds[1L], nrow = length(values), ncol = 7L)
+          for (i in which(!match)) {
+            cuts[i, ] <- .samediff_joint_tau_knots(values[i], counts, dim, prior, bounds)
+          }
+          edges <- lapply(seq_along(values), function(i) sort(c(edges[[i]], cuts[i, ])))
+          result <- integrate(edges)
+        }
+        for (step in seq_len(3L)) {
+          edges <- lapply(edges, function(x) sort(c(x, x[-length(x)] + diff(x) / 2)))
+          refined <- integrate(edges)
+          match <- agrees(result, refined)
+          result <- refined
+          if (all(match)) break
+        }
+        if (!all(match)) stop("Same-different inner tau quadrature did not converge.", call. = FALSE)
+      }
+    }
+    log_density[indices] <- result$log_density
+    mean[indices] <- result$mean
+    variance[indices] <- result$variance
   }
-  list(log_density = log_density, mean = mean, second = second)
+  list(log_density = rep_len(log_density, size), mean = rep_len(mean, size),
+       variance = rep_len(variance, size))
 }
 
 .solve_samediff_multidimensional <- function(counts, dim, dp, tp, db, tb) {
   dim <- .validate_dim(dim, "samediff")
   edges <- .samediff_edges(counts, dim, dp, tp, db, tb)
   rule <- .historical_gl(32L)
-  sharp <- sum(as.double(counts[3:4])) >= 1000
+  sharp <- max(sum(as.double(counts[1:2])), sum(as.double(counts[3:4]))) >= 1000
   d_prior <- .quadrature_prior(dp, db)
   t_prior <- .quadrature_prior(tp, tb)
 
@@ -229,7 +335,10 @@
     list(grid = grid, weights = c(0, mass, 0), pdf = pdf,
          cdf = .spectral_cdf_from_panels(pdf[interior], d_edges, rule),
          mean = dm, sd = sqrt(sum(mass * (d$x - dm)^2)),
-         tau_summary = list(mean = tm, sd = sqrt(max(0, sum(mass * marginal$second[interior]) - tm^2))),
+         tau_summary = list(
+           mean = tb[1L] + tm,
+           sd = sqrt(sum(mass * (marginal$variance[interior] + (marginal$mean[interior] - tm)^2)))
+         ),
          log_kernel = peak + log(norm))
   }
   fit <- integrate(edges$d)
