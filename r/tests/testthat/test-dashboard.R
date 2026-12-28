@@ -121,6 +121,7 @@ dashboard_test_assurance <- function() {
 }
 
 test_that("assurance matches Python probability, first n and acceptance range", {
+  skip_on_cran()
   h <- dashboard_test_env()
   # Python sensbayes.assurance(method="triangle", n_min=10, n_max=15, ...)
   expected <- data.frame(
@@ -231,6 +232,7 @@ test_that("forest, contour and comparison plots support ggplot and base R", {
 })
 
 test_that("Shiny reacts to inputs and freezes the completed hierarchical fit", {
+  skip_on_cran()
   skip_if_not_installed("shiny")
   skip_if_not_installed("bslib")
   app <- new.env(parent = globalenv())
@@ -439,6 +441,7 @@ test_that("CRLF CSV records retain protected cells but reject line breaks in IDs
 })
 
 test_that("Shiny fits retain output when density is unavailable", {
+  skip_on_cran()
   skip_if_not_installed("shiny")
   skip_if_not_installed("bslib")
   app <- new.env(parent = globalenv())
@@ -662,6 +665,7 @@ test_that("Compare snippet and chart reproduce both methods on a shared axis", {
 })
 
 test_that("Panel gives an installation path and data without a sampler", {
+  skip_on_cran()
   skip_if_not_installed("shiny")
   skip_if_not_installed("bslib")
   app <- new.env(parent = globalenv())
@@ -691,6 +695,7 @@ test_that("sample-size range error identifies the Details control", {
 })
 
 test_that("Shiny uses the visible defaults and translates duplicate support warnings", {
+  skip_on_cran()
   skip_if_not_installed("shiny")
   skip_if_not_installed("bslib")
   app <- new.env(parent = globalenv())
@@ -780,6 +785,7 @@ test_that("power matches exact sensR on the shipped psychometric scale", {
 })
 
 test_that("both comparisons use their reported sample sizes at the boundary", {
+  skip_on_cran()
   env <- dashboard_test_env()
   settings <- list(method = "triangle", criterion = "difference", design_prior = 1.5,
     analysis_prior = prior_half_normal(), n_min = 10, n_max = 120, target_assurance = .8,
@@ -833,6 +839,7 @@ test_that("historical CSV validates complete rows, formats and safe protocols", 
 })
 
 test_that("Shiny historical analysis preserves the library and clears invalid results", {
+  skip_on_cran()
   skip_if_not_installed("shiny")
   skip_if_not_installed("bslib")
   app <- new.env(parent = globalenv())
@@ -923,6 +930,7 @@ test_that("sample-size copy shares precision across the two rows and takeaway", 
 })
 
 test_that("uploaded history keeps pasted sample provenance separate", {
+  skip_on_cran()
   skip_if_not_installed("shiny")
   skip_if_not_installed("bslib")
   app <- new.env(parent = globalenv())
@@ -1052,6 +1060,7 @@ test_that("Ranking plots paint contrast-safe cells and snippets quote hostile la
 })
 
 test_that("Ranking testServer routes preflight, uploads, and snapshot downloads", {
+  skip_on_cran()
   skip_if_not_installed("shiny")
   skip_if_not_installed("bslib")
   app <- new.env(parent = globalenv())
@@ -1153,6 +1162,7 @@ test_that("ranking CSV honors quote boundaries, Unicode trimming and underflow",
 })
 
 test_that("ranking ties follow maximum probabilities and product order", {
+  skip_on_cran()
   h <- new.env()
   sys.source(system.file("shiny", "helpers.R", package = "sensBayes"), envir = h)
   data <- h$dashboard_parse_ranking_csv("ranking,count\nA;B;C;D,5\nD;C;B;A,5\n")
@@ -1192,6 +1202,7 @@ test_that("ranking base-R plots accommodate twenty long product labels", {
 })
 
 test_that("Ranking client reference resets on presets and restores custom labels", {
+  skip_on_cran()
   skip_if_not_installed("shiny")
   skip_if_not_installed("bslib")
   app <- new.env(parent = globalenv())
@@ -1219,6 +1230,7 @@ test_that("Ranking client reference resets on presets and restores custom labels
 })
 
 test_that("Ranking automatic subject effects yield to an explicit client choice", {
+  skip_on_cran()
   skip_if_not_installed("shiny")
   skip_if_not_installed("bslib")
   app <- new.env(parent = globalenv())
@@ -1247,6 +1259,7 @@ test_that("Ranking automatic subject effects yield to an explicit client choice"
 
 
 test_that("Ranking ignores inactive threshold and subject settings in fits and code", {
+  skip_on_cran()
   skip_if_not_installed("shiny")
   skip_if_not_installed("bslib")
   app <- new.env(parent = globalenv())
@@ -1387,6 +1400,7 @@ test_that("Ranking MLE formats wide intervals from tiny CSV weights", {
 })
 
 test_that("Ranking displays standalone MLE without CmdStan and retains tier-specific snapshots", {
+  skip_on_cran()
   skip_if_not_installed("shiny")
   skip_if_not_installed("bslib")
   app <- new.env(parent = globalenv())
@@ -1494,6 +1508,7 @@ test_that("Ranking displays standalone MLE without CmdStan and retains tier-spec
 
 
 test_that("Ranking Table 3 offers a standalone MLE with CmdStan absent", {
+  skip_on_cran()
   skip_if_not_installed("shiny")
   skip_if_not_installed("bslib")
   app <- new.env(parent = globalenv())
@@ -1632,6 +1647,7 @@ test_that("dashboard numeric labels suppress rounded negative zero", {
 })
 
 test_that("dashboard tables preserve integer columns and clear signed double zeros", {
+  skip_on_cran()
   skip_if_not_installed("shiny")
   skip_if_not_installed("bslib")
   app <- new.env(parent = globalenv())
@@ -1645,6 +1661,7 @@ test_that("dashboard tables preserve integer columns and clear signed double zer
 })
 
 test_that("uploaded Panel session IDs are preselected just as in Streamlit", {
+  skip_on_cran()
   skip_if_not_installed("shiny")
   skip_if_not_installed("bslib")
   app <- new.env(parent = globalenv())

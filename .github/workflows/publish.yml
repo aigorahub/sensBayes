@@ -36,17 +36,19 @@ jobs:
         run: |
           python -m venv /tmp/wheel-smoke
           /tmp/wheel-smoke/bin/pip install dist/*.whl
-          /tmp/wheel-smoke/bin/python -c '
-            import importlib.resources as ir, sensbayes
-            assert (ir.files("sensbayes") / "py.typed").is_file()
-            assert (ir.files("sensbayes") / "data" / "chebyshev_coeffs.json").is_file()
-            fit = sensbayes.discrim_bayes(18, 30, method="triangle")
-            assert fit.mean > 0
-            rfit = sensbayes.ranking_bayes([("A", "B", "C"), ("A", "C", "B")], counts=[16, 8])
-            assert len(rfit.product_summary) == 3
-            rmle = sensbayes.ranking_mle([("A", "B"), ("B", "A")], counts=[12, 8])
-            assert rmle.converged
-          '
+          /tmp/wheel-smoke/bin/python - <<'PY'
+          import importlib.resources as ir
+          import sensbayes
+
+          assert (ir.files("sensbayes") / "py.typed").is_file()
+          assert (ir.files("sensbayes") / "data" / "chebyshev_coeffs.json").is_file()
+          fit = sensbayes.discrim_bayes(18, 30, method="triangle")
+          assert fit.mean > 0
+          rfit = sensbayes.ranking_bayes([("A", "B", "C"), ("A", "C", "B")], counts=[16, 8])
+          assert len(rfit.product_summary) == 3
+          rmle = sensbayes.ranking_mle([("A", "B"), ("B", "A")], counts=[12, 8])
+          assert rmle.converged
+          PY
           /tmp/wheel-smoke/bin/sensbayes-dashboard --help
       - uses: actions/upload-artifact@v4
         with:
