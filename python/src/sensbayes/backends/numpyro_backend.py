@@ -22,6 +22,7 @@ from scipy import special
 from sensbayes.backends._diagnostics import (
     build_hierarchical_result,
     build_ranking_result,
+    build_ratings_result,
 )
 from sensbayes.priors import Prior
 from sensbayes.ranking import (
@@ -31,6 +32,7 @@ from sensbayes.ranking import (
     _RankingData,
     _Sampling,
 )
+from sensbayes.ratings import BayesRatingsResult, _RatingsData
 from sensbayes.results import BayesDiscrimResult
 from sensbayes.surrogates import CHEBYSHEV_PROTOCOLS, get_surrogate_spec, validate_dim
 
@@ -454,3 +456,207 @@ def fit_ranking(
 
 
 fit_hierarchical_ranking = fit_ranking
+
+
+_LOG_2 = math.log(2.0)
+
+
+def _jax_log1mexp(x: Any) -> Any:
+    x_small = jnp.where(x <= _LOG_2, x, _LOG_2)
+    x_large = jnp.where(x > _LOG_2, x, _LOG_2)
+    return jnp.where(
+        x <= _LOG_2, jnp.log(-jnp.expm1(-x_small)), jnp.log1p(-jnp.exp(-x_large))
+    )
+
+
+def _jax_log_phi_diff(lo: Any, hi: Any) -> Any:
+    """Overflow/underflow-safe log(Phi(hi) - Phi(lo)) for lo < hi in JAX float64."""
+    lp_b_pos = jax_log_ndtr(-lo)
+    lp_a_pos = jax_log_ndtr(-hi)
+    diff_pos = jnp.where(lo >= 0.0, jnp.maximum(lp_b_pos - lp_a_pos, 1e-300), 1.0)
+    res_pos = lp_b_pos + _jax_log1mexp(diff_pos)
+
+    lp_b_neg = jax_log_ndtr(hi)
+    lp_a_neg = jax_log_ndtr(lo)
+    diff_neg = jnp.where(hi <= 0.0, jnp.maximum(lp_b_neg - lp_a_neg, 1e-300), 1.0)
+    res_neg = lp_b_neg + _jax_log1mexp(diff_neg)
+
+    straddle = (lo < 0.0) & (hi > 0.0)
+    tail_sum = jax_ndtr(-hi) + jax_ndtr(lo)
+    small_tail = straddle & (tail_sum < 0.5)
+    safe_tail = jnp.where(small_tail, tail_sum, 0.25)
+    res_wide = jnp.log1p(-safe_tail)
+
+    erf_sum = 0.5 * (
+        jax.scipy.special.erf(hi * _INV_SQRT2) + jax.scipy.special.erf(-lo * _INV_SQRT2)
+    )
+    safe_erf = jnp.where(straddle & ~small_tail, jnp.maximum(erf_sum, 1e-300), 0.5)
+    res_narrow = jnp.log(safe_erf)
+    res_straddle = jnp.where(small_tail, res_wide, res_narrow)
+
+    return jnp.where(lo >= 0.0, res_pos, jnp.where(hi <= 0.0, res_neg, res_straddle))
+
+
+def jax_ordered_probit_log_likelihood(
+    eta: Any,
+    boundaries: Any,
+    sigma: float,
+    nz_row: Any,
+    nz_cat: Any,
+    nz_mass: Any,
+    n_cat: int,
+) -> Any:
+    """Evaluate weighted ordered-probit log-likelihood in traced JAX float64."""
+    scaled = (boundaries[None, :] - eta[:, None]) / sigma
+    parts = [jax_log_ndtr(scaled[:, 0:1])]
+    if n_cat > 2:
+        parts.append(_jax_log_phi_diff(scaled[:, :-1], scaled[:, 1:]))
+    parts.append(jax_log_ndtr(-scaled[:, -1:]))
+    log_probs = jnp.concatenate(parts, axis=1)
+    return log_probs[nz_row, nz_cat] @ nz_mass
+
+
+def fit_ratings(
+    *,
+    data: _RatingsData,
+    dprime_scale: float,
+    tau_scale: float,
+    sigma_scale: float,
+    delta: float | None,
+    prob: float,
+    sampler: str | None,
+    sampling: _Sampling,
+) -> BayesRatingsResult:
+    """Sample an aggregate or hierarchical Thurstonian ratings model in NumPyro."""
+    import arviz as az
+    from numpyro.distributions import constraints
+
+    if sampler is not None and sampler.strip().lower() != "nuts":
+        raise ValueError("NumPyro ratings expects sampler='nuts'")
+
+    cores = sampling.chains if sampling.cores is None else sampling.cores
+    devices = configure_jax_host_devices(cores) if cores > 1 else 1
+    chains = sampling.chains
+    chain_method = (
+        "parallel"
+        if devices >= chains
+        else ("vectorized" if cores > 1 else "sequential")
+    )
+    seed = sampling.random_seed
+    if seed is None:
+        seed = int(np.random.default_rng().integers(0, 2**31 - 1))
+
+    n_prod = len(data.products)
+    n_cat = len(data.categories)
+    mass_table = data.hier_mass if data.hierarchical else data.cell_mass
+    nz_row, nz_cat = np.nonzero(mass_table > 0.0)
+    nz_mass_np = mass_table[nz_row, nz_cat].astype(np.float64)
+
+    with _jax_x64():
+        nz_row_j = jnp.asarray(nz_row, dtype=jnp.int32)
+        nz_cat_j = jnp.asarray(nz_cat, dtype=jnp.int32)
+        nz_mass_j = jnp.asarray(nz_mass_np, dtype=jnp.float64)
+        q_j = jnp.asarray(data.q, dtype=jnp.float64)
+        hier_prod_j = jnp.asarray(data.hier_product, dtype=jnp.int32)
+        hier_subj_j = jnp.asarray(data.hier_subject, dtype=jnp.int32)
+
+        def model() -> None:
+            if not data.is_relative:
+                z = numpyro.sample(
+                    "z",
+                    dist.Normal(0.0, dprime_scale / math.sqrt(2.0))
+                    .expand((n_prod - 1,))
+                    .to_event(1),
+                )
+                deltas = q_j @ z
+                if n_cat == 2:
+                    boundaries = numpyro.sample(
+                        "tau",
+                        dist.Normal(0.0, tau_scale).expand((1,)).to_event(1),
+                    )
+                else:
+                    boundaries = numpyro.sample(
+                        "tau",
+                        dist.ImproperUniform(
+                            constraints.ordered_vector, (), event_shape=(n_cat - 1,)
+                        ),
+                    )
+                    numpyro.factor(
+                        "tau_prior",
+                        dist.Normal(0.0, tau_scale).log_prob(boundaries).sum(),
+                    )
+            else:
+                m = (n_cat - 1) // 2
+                deltas = numpyro.sample(
+                    "delta",
+                    dist.Normal(0.0, dprime_scale).expand((n_prod,)).to_event(1),
+                )
+                if m == 1:
+                    tau_pos = numpyro.sample(
+                        "tau_pos",
+                        dist.HalfNormal(tau_scale).expand((1,)).to_event(1),
+                    )
+                else:
+                    tau_pos = numpyro.sample(
+                        "tau_pos",
+                        dist.ImproperUniform(
+                            constraints.positive_ordered_vector, (), event_shape=(m,)
+                        ),
+                    )
+                    numpyro.factor(
+                        "tau_pos_prior",
+                        dist.HalfNormal(tau_scale).log_prob(tau_pos).sum(),
+                    )
+                boundaries = jnp.concatenate([-tau_pos[::-1], tau_pos])
+
+            if data.hierarchical:
+                tau_subject = numpyro.sample(
+                    "tau_subject", dist.HalfNormal(sigma_scale)
+                )
+                z_subject = numpyro.sample(
+                    "z_subject",
+                    dist.Normal(0.0, 1.0).expand((len(data.subjects),)).to_event(1),
+                )
+                u_subject = tau_subject * z_subject
+                eta = deltas[hier_prod_j] + u_subject[hier_subj_j]
+            else:
+                eta = deltas
+
+            numpyro.factor(
+                "ratings_likelihood",
+                jax_ordered_probit_log_likelihood(
+                    eta,
+                    boundaries,
+                    data.sigma,
+                    nz_row_j,
+                    nz_cat_j,
+                    nz_mass_j,
+                    n_cat,
+                ),
+            )
+
+        started = time.perf_counter()
+        mcmc = MCMC(
+            NUTS(model, target_accept_prob=sampling.target_accept),
+            num_warmup=sampling.tune,
+            num_samples=sampling.draws,
+            num_chains=chains,
+            chain_method=chain_method,
+            progress_bar=False,
+        )
+        mcmc.run(jax.random.PRNGKey(seed))
+        sample_sec = time.perf_counter() - started
+        idata = az.from_numpyro(mcmc)
+
+    return build_ratings_result(
+        idata,
+        data,
+        "numpyro",
+        "nuts",
+        delta,
+        prob,
+        sample_sec=sample_sec,
+    )
+
+
+fit_hierarchical_ratings = fit_ratings

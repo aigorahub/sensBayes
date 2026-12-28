@@ -36,5 +36,9 @@ r/src/*.so
 r/inst/stan/*.hpp
 r/inst/stan/hierarchical_discrim
 r/inst/stan/hierarchical_ranking
+r/inst/stan/ranking_rid
+r/inst/stan/hierarchical_ranking_rid
+r/inst/stan/ratings_ord
+r/inst/stan/hierarchical_ratings_ord
 r/tests/testthat/stan/*.hpp
 r/tests/testthat/stan/unreplicated_discrim

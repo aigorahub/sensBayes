@@ -11,6 +11,7 @@ from scipy.stats import binom
 from sensbayes.assurance import AssuranceResult
 from sensbayes.historical import HistoricalPriorResult, PriorConflictResult, prior_ess
 from sensbayes.ranking import BayesRankingResult, FrequentistRankingResult
+from sensbayes.ratings import BayesRatingsResult, FrequentistRatingsResult
 from sensbayes.results import BayesDiscrimResult
 from sensbayes.surrogates import _dimension_note, log1m_psi, psi
 
@@ -20,6 +21,8 @@ _Result = (
     | PriorConflictResult
     | BayesRankingResult
     | FrequentistRankingResult
+    | BayesRatingsResult
+    | FrequentistRatingsResult
     | AssuranceResult
 )
 
@@ -508,6 +511,168 @@ def _assurance(result: AssuranceResult) -> str:
     return text + _dimension_note(result.dim, (result.protocol,))
 
 
+def _ratings(result: BayesRatingsResult) -> str:
+    table = result.product_summary.set_index("product").loc[list(result.products)]
+    mean = table["mean"]
+    best = table["prob_best"]
+    is_jar = result.scale_type == "jar"
+    is_relative = result.scale_type in ("jar", "relative")
+
+    if is_jar:
+        abs_mean = mean.abs()
+        closest = abs_mean[abs_mean - abs_mean.min() <= 0.01].index.tolist()
+        if len(result.products) == 1:
+            p0 = result.products[0]
+            row = table.loc[p0]
+            text = (
+                f"On the JAR scale, {p0}'s estimated deviation from ideal is "
+                f"{_dprime(row['mean'])} d-prime with a "
+                f"{_interval_percent(result.hdi_prob)} credible interval from "
+                f"{_dprime(row['hdi_low'])} to {_dprime(row['hdi_high'])}."
+            )
+        else:
+            leader_text = (
+                f"{', '.join(map(str, closest))} are closely tied for closest to ideal."
+                if len(closest) > 1
+                else f"{closest[0]} is closest to ideal on estimated location."
+            )
+            top_chances = best[best.max() - best <= 1e-12].index.tolist()
+            chance = _percent(float(best.max()), exact_endpoints=False)
+            chance_text = (
+                f"{', '.join(map(str, top_chances))} tie for the highest chance of "
+                f"being closest to ideal ({chance} each)."
+                if len(top_chances) > 1
+                else f"{top_chances[0]} has the highest chance of being closest to "
+                f"ideal ({chance})."
+            )
+            row = table.loc[closest[0]]
+            text = (
+                f"{leader_text} {chance_text} Relative to ideal, "
+                f"{closest[0]}'s estimated deviation is {_dprime(row['mean'])} d-prime "
+                f"with a {_interval_percent(result.hdi_prob)} credible interval from "
+                f"{_dprime(row['hdi_low'])} to {_dprime(row['hdi_high'])}."
+            )
+    elif is_relative and len(result.products) == 1:
+        p0 = result.products[0]
+        row = table.loc[p0]
+        text = (
+            f"On the relative scale, {p0}'s estimated deviation from reference is "
+            f"{_dprime(row['mean'])} d-prime with a "
+            f"{_interval_percent(result.hdi_prob)} credible interval from "
+            f"{_dprime(row['hdi_low'])} to {_dprime(row['hdi_high'])}."
+        )
+    else:
+        close_means = mean[mean.max() - mean <= 0.01].index.tolist()
+        top_chances = best[best.max() - best <= 1e-12].index.tolist()
+        mean_leader = mean.idxmax()
+        mean_text = (
+            f"{', '.join(map(str, close_means))} are closely tied on "
+            "estimated location."
+            if len(close_means) > 1
+            else f"{mean_leader} has the highest estimated location."
+        )
+        chance = _percent(float(best.max()), exact_endpoints=False)
+        chance_text = (
+            f"{', '.join(map(str, top_chances))} tie for the highest chance of being "
+            f"highest ({chance} each)."
+            if len(top_chances) > 1
+            else f"{top_chances[0]} has the highest chance of being highest ({chance})."
+        )
+        if is_relative:
+            reference_text = "the reference"
+            interval_label = mean_leader
+        else:
+            is_centered = result.reference not in result.products
+            reference_text = (
+                "the mean product location" if is_centered else str(result.reference)
+            )
+            interval_label = mean_leader
+            if not is_centered and mean_leader == result.reference:
+                interval_label = mean.drop(index=mean_leader).idxmax()
+        row = table.loc[interval_label]
+        text = (
+            f"{mean_text} {chance_text} Relative to {reference_text}, "
+            f"{interval_label}'s estimated location is {_dprime(row['mean'])} d-prime "
+            f"with a {_interval_percent(result.hdi_prob)} credible interval from "
+            f"{_dprime(row['hdi_low'])} to {_dprime(row['hdi_high'])}."
+        )
+
+    if result.unobserved_products:
+        unobs = ", ".join(map(str, result.unobserved_products))
+        text += f" Product(s) {unobs} had no observations and rely on the prior."
+    if result.is_hierarchical:
+        text += " The model allows rating scale usage to vary by subject."
+    if result.has_soft_ratings:
+        text += (
+            " The fit includes weighted soft ratings. Compare with human data alone."
+        )
+    if result.has_soft_ratings or result.has_non_unit_weights:
+        text += " The weights make this a weighted pseudo-likelihood fit."
+    text += _sampling_note(result.diagnostics)
+    return text
+
+
+def _frequentist_ratings(result: FrequentistRatingsResult) -> str:
+    if not result.converged:
+        msg = result.status_message.rstrip(".")
+        return f"{msg}. Use ratings_bayes() to inspect a fit with explicit priors."
+    table = result.product_summary.set_index("product").loc[list(result.products)]
+    estimates = table["estimate"]
+    is_jar = result.scale_type == "jar"
+    is_relative = result.scale_type in ("jar", "relative")
+
+    if is_jar and len(result.products) == 1:
+        p0 = result.products[0]
+        row = table.loc[p0]
+        text = (
+            f"On the JAR scale, {p0}'s maximum likelihood deviation from ideal is "
+            f"{_dprime(row['estimate'])} d-prime."
+        )
+    elif is_jar:
+        abs_est = estimates.abs()
+        closest = abs_est[abs_est - abs_est.min() <= 0.01].index.tolist()
+        text = (
+            f"{', '.join(map(str, closest))} are closely tied for closest to ideal "
+            "by maximum likelihood."
+            if len(closest) > 1
+            else f"{closest[0]} is closest to ideal by maximum likelihood."
+        )
+    elif is_relative and len(result.products) == 1:
+        p0 = result.products[0]
+        row = table.loc[p0]
+        text = (
+            f"On the relative scale, {p0}'s maximum likelihood deviation from "
+            f"reference is {_dprime(row['estimate'])} d-prime."
+        )
+    else:
+        tied = estimates[estimates.max() - estimates <= 0.01].index.tolist()
+        text = (
+            f"{', '.join(map(str, tied))} are closely tied by maximum likelihood."
+            if len(tied) > 1
+            else f"{tied[0]} has the highest maximum likelihood estimate."
+        )
+
+    if (
+        not result.is_weighted_likelihood
+        and result.lrt_p is not None
+        and math.isfinite(result.lrt_p)
+    ):
+        null_desc = (
+            "all products matching ideal"
+            if is_jar
+            else "all products matching reference"
+            if is_relative
+            else "equal product locations"
+        )
+        text += f" The p-value for {null_desc} is {result.lrt_p:.3g}."
+    if result.dropped_categories:
+        dropped = ", ".join(map(str, result.dropped_categories))
+        text += f" Empty rating categories ({dropped}) were dropped before fitting."
+    if result.is_weighted_likelihood:
+        text += " The weights make this a weighted pseudo-likelihood fit."
+    return text
+
+
 def interpret(
     result: _Result, delta: float | None = None, prob: float | None = None
 ) -> str:
@@ -534,6 +699,10 @@ def interpret(
         return _ranking(result)
     if isinstance(result, FrequentistRankingResult):
         return _frequentist_ranking(result)
+    if isinstance(result, BayesRatingsResult):
+        return _ratings(result)
+    if isinstance(result, FrequentistRatingsResult):
+        return _frequentist_ratings(result)
     if isinstance(result, AssuranceResult):
         return _assurance(result)
     raise TypeError("interpret() needs a sensBayes fit, conflict result, or plan")

@@ -36,6 +36,7 @@ Use the same `method` strings in Python and R. For forced choice, pass `correct`
 | Label each sample A or Not-A | `anota` | `hits, n_a, false_alarms, n_not_a` |
 | Label each pair same or different | `samediff` | `data` in order same/same, different/same, same/different, different/different (answer/truth) |
 | Choose A, no preference, or B | `twoac` | `data` in order `n_a, n_no_pref, n_b` |
+| Rate products on an ordered or JAR/relative scale | `ratings_mle`, `ratings_bayes`, `hierarchical_ratings_bayes` | `counts` table, `data` / `product`+`rating`, optional `soft_pmfs`, `scale_type` (`standard`, `jar`, `relative`) |
 | Order every product the assessor saw | `ranking_bayes` and `ranking_mle` | `rankings`, optional `counts`, and default order `low_to_high` |
 
 ### Match Python and R names
@@ -43,6 +44,7 @@ Use the same `method` strings in Python and R. For forced choice, pass `correct`
 | Task | Python (`sensbayes`) | R (`sensBayes`) |
 | --- | --- | --- |
 | Discrimination, isolated or repeated | `discrim_bayes`, `hierarchical_discrim` | Same names |
+| Ordered-category ratings | `ratings_mle`, `ratings_bayes`, `hierarchical_ratings_bayes` | Same names |
 | Ranking | `ranking_bayes`, `ranking_mle`, `hierarchical_ranking_bayes` | Same names |
 | Past studies | `prior_from_history`, `prior_ess`, `evaluate_conflict` | `prior_from_history`, `prior_ess`, `prior_conflict` |
 | Priors | `HalfNormal`, `Normal`, `TruncatedNormal`, `Uniform`, `Prior.mixture` | `prior_half_normal`, `prior_normal`, `prior_truncated_normal`, `prior_uniform`, `prior_mixture` |
@@ -58,6 +60,7 @@ Use the same `method` strings in Python and R. For forced choice, pass `correct`
 - Use historical borrowing only for internal R&D decisions. Check comparability, conflict, and prior effective sample size. Retain a new-data-only fit. Borrowed evidence cannot stand alone for regulatory claim substantiation.
 - Prefer Tier 1 for unreplicated discrimination and for two- or three-product aggregate ranking with equal dependency. Use Tier 2 if the design needs panelist effects or if the ranking model exceeds the Tier 1 limits. Check R-hat, effective sample size, and divergences.
 - Pair aggregate `ranking_bayes` with `ranking_mle`. With `soft_pmfs`, compare human-only results at weight zero with results at positive weights. Treat weighted fits as sensitivity analyses.
+- Pair `ratings_bayes` with `ratings_mle` on standard and JAR/relative scales. For JAR/relative scales (`scale_type="jar"` or `"relative"`), use odd $K \ge 3$ categories and leave `reference` unset so the middle category anchors ideal/reference at 0 (difference variance 2). Use `ratings_bayes` when MLE reports separation or boundary collapse, and compare `soft_pmfs` against human-only ratings (`weight = 0`).
 - For equal-covariance multidimensional sensitivity (`dim` in `{1, 2, 3}`), use `tetrad`, `triangle`, `duotrio`, or Tier 1 `samediff`. Single-pair data do not identify `dim`; keep `dim` fixed across borrowing, conflict checks, and planning. Multidimensional `tetrad` uses the summed squared within-pair Mahalanobis distance rule.
 
 ## Start here
@@ -74,6 +77,7 @@ Use the same `method` strings in Python and R. For forced choice, pass `correct`
 - [Python API](https://aigorahub.github.io/sensBayes/api/python/)
 - [R API](https://aigorahub.github.io/sensBayes/api/r/)
 - [Discrimination protocols](https://aigorahub.github.io/sensBayes/guide/protocols/)
+- [Ordered-category ratings and JAR/relative scales](https://aigorahub.github.io/sensBayes/guide/ratings/)
 - [Rankings and soft probability records](https://aigorahub.github.io/sensBayes/guide/ranking/)
 - [Historical priors and study planning](https://aigorahub.github.io/sensBayes/guide/historical-priors/)
 - [Source](https://github.com/aigorahub/sensBayes)

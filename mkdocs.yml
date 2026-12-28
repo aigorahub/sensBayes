@@ -73,6 +73,7 @@ nav:
     - Tier 1 Exact Inference & Assurance: guide/tier1.md
     - Tier 2 Hierarchical Models: guide/hierarchical.md
     - Historical Priors: guide/historical-priors.md
+    - Ordered-Category Ratings: guide/ratings.md
     - Bayesian Ranking: guide/ranking.md
     - Interactive Dashboards: guide/dashboards.md
     - Modeling Conventions: guide/conventions.md

@@ -379,3 +379,172 @@ interpret.sensbayes_ranking_mle <- function(x, delta = NULL, prob = NULL, ...) {
   }
   message
 }
+
+#' @rdname interpret
+#' @export
+interpret.sensbayes_ratings_fit <- function(x, delta = NULL, prob = NULL, ...) {
+  .interpret_prob(prob)
+  tab <- x$product_summary[match(x$products, x$product_summary$product), ]
+  is_jar <- identical(x$scale_type, "jar")
+  is_relative <- x$scale_type %in% c("jar", "relative")
+  level <- if (is.null(x$hdi_prob)) "" else paste0(.interpret_interval_percent(x$hdi_prob), " ")
+
+  if (is_jar && nrow(tab) == 1L) {
+    row <- tab[1L, ]
+    text <- sprintf(
+      paste(
+        "On the JAR scale, %s's estimated deviation from ideal is %s d-prime",
+        "with a %scredible interval from %s to %s."
+      ),
+      row$product, .interpret_dprime(row$mean), level,
+      .interpret_dprime(row$hdi_low), .interpret_dprime(row$hdi_high)
+    )
+  } else if (is_jar) {
+    abs_m <- abs(tab$mean)
+    closest <- tab$product[abs_m - min(abs_m) <= 0.01]
+    chances <- tab$product[max(tab$prob_best) - tab$prob_best <= 1e-12]
+    leader_text <- if (length(closest) > 1L) {
+      sprintf("%s are closely tied for closest to ideal.", paste(closest, collapse = ", "))
+    } else {
+      sprintf("%s is closest to ideal on estimated location.", closest)
+    }
+    best <- .interpret_percent(max(tab$prob_best), exact_endpoints = FALSE)
+    chance_text <- if (length(chances) > 1L) {
+      sprintf("%s tie for the highest chance of being closest to ideal (%s each).",
+              paste(chances, collapse = ", "), best)
+    } else {
+      sprintf("%s has the highest chance of being closest to ideal (%s).", chances, best)
+    }
+    row <- tab[match(closest[1L], tab$product), ]
+    text <- sprintf(
+      paste(
+        "%s %s Relative to ideal, %s's estimated deviation is %s d-prime",
+        "with a %scredible interval from %s to %s."
+      ),
+      leader_text, chance_text, row$product, .interpret_dprime(row$mean), level,
+      .interpret_dprime(row$hdi_low), .interpret_dprime(row$hdi_high)
+    )
+  } else if (is_relative && nrow(tab) == 1L) {
+    row <- tab[1L, ]
+    text <- sprintf(
+      paste(
+        "On the relative scale, %s's estimated deviation from reference is %s d-prime",
+        "with a %scredible interval from %s to %s."
+      ),
+      row$product, .interpret_dprime(row$mean), level,
+      .interpret_dprime(row$hdi_low), .interpret_dprime(row$hdi_high)
+    )
+  } else {
+    means <- tab$product[max(tab$mean) - tab$mean <= 0.01]
+    chances <- tab$product[max(tab$prob_best) - tab$prob_best <= 1e-12]
+    mean_text <- if (length(means) > 1L) {
+      sprintf("%s are closely tied on estimated location.", paste(means, collapse = ", "))
+    } else {
+      sprintf("%s has the highest estimated location.", means)
+    }
+    best <- .interpret_percent(max(tab$prob_best), exact_endpoints = FALSE)
+    chance_text <- if (length(chances) > 1L) {
+      sprintf("%s tie for the highest chance of being highest (%s each).",
+              paste(chances, collapse = ", "), best)
+    } else {
+      sprintf("%s has the highest chance of being highest (%s).", chances, best)
+    }
+    leader <- which.max(tab$mean)
+    if (is_relative) {
+      ref_text <- "the reference"
+    } else {
+      centered <- !x$reference %in% x$products
+      ref_text <- if (centered) "the mean product location" else x$reference
+      if (!centered && tab$product[leader] == x$reference) {
+        leader <- which.max(replace(tab$mean, leader, -Inf))
+      }
+    }
+    row <- tab[leader, ]
+    text <- sprintf(
+      paste(
+        "%s %s Relative to %s, %s's estimated location is %s d-prime",
+        "with a %scredible interval from %s to %s."
+      ),
+      mean_text, chance_text, ref_text, row$product, .interpret_dprime(row$mean),
+      level, .interpret_dprime(row$hdi_low), .interpret_dprime(row$hdi_high)
+    )
+  }
+
+  if (length(x$unobserved_products) > 0L) {
+    text <- paste0(
+      text,
+      sprintf(" Product(s) %s had no observations and rely on the prior.",
+              paste(x$unobserved_products, collapse = ", "))
+    )
+  }
+  if (isTRUE(x$is_hierarchical)) {
+    text <- paste0(text, " The model allows rating scale usage to vary by subject.")
+  }
+  if (isTRUE(x$has_soft_ratings)) {
+    text <- paste0(text, " The fit includes weighted soft ratings. Compare with human data alone.")
+  }
+  if (isTRUE(x$has_soft_ratings) || isTRUE(x$has_non_unit_weights)) {
+    text <- paste0(text, " The weights make this a weighted pseudo-likelihood fit.")
+  }
+  paste0(text, .interpret_sampling(x$diagnostics))
+}
+
+#' @rdname interpret
+#' @export
+interpret.sensbayes_ratings_mle <- function(x, delta = NULL, prob = NULL, ...) {
+  .interpret_prob(prob)
+  if (!isTRUE(x$converged)) {
+    msg <- sub("[.]$", "", x$status_message)
+    return(paste0(msg, ". Use ratings_bayes() to inspect a fit with explicit priors."))
+  }
+  tab <- x$product_summary[match(x$products, x$product_summary$product), ]
+  is_jar <- identical(x$scale_type, "jar")
+  is_relative <- x$scale_type %in% c("jar", "relative")
+
+  if (is_jar && nrow(tab) == 1L) {
+    text <- sprintf(
+      "On the JAR scale, %s's maximum likelihood deviation from ideal is %s d-prime.",
+      tab$product[1L], .interpret_dprime(tab$estimate[1L])
+    )
+  } else if (is_jar) {
+    abs_e <- abs(tab$estimate)
+    closest <- tab$product[abs_e - min(abs_e) <= 0.01]
+    text <- if (length(closest) > 1L) {
+      sprintf("%s are closely tied for closest to ideal by maximum likelihood.",
+              paste(closest, collapse = ", "))
+    } else {
+      sprintf("%s is closest to ideal by maximum likelihood.", closest)
+    }
+  } else if (is_relative && nrow(tab) == 1L) {
+    text <- sprintf(
+      "On the relative scale, %s's maximum likelihood deviation from reference is %s d-prime.",
+      tab$product[1L], .interpret_dprime(tab$estimate[1L])
+    )
+  } else {
+    tied <- tab$product[max(tab$estimate) - tab$estimate <= 0.01]
+    text <- if (length(tied) > 1L) {
+      sprintf("%s are closely tied by maximum likelihood.", paste(tied, collapse = ", "))
+    } else {
+      sprintf("%s has the highest maximum likelihood estimate.", tied)
+    }
+  }
+
+  if (!isTRUE(x$is_weighted_likelihood) && !is.null(x$lrt_p) && is.finite(x$lrt_p)) {
+    null_desc <- if (is_jar) {
+      "all products matching ideal"
+    } else if (is_relative) {
+      "all products matching reference"
+    } else {
+      "equal product locations"
+    }
+    text <- paste(text, sprintf("The p-value for %s is %.3g.", null_desc, x$lrt_p))
+  }
+  if (length(x$dropped_categories) > 0L) {
+    text <- paste(text, sprintf("Empty rating categories (%s) were dropped before fitting.",
+                                paste(x$dropped_categories, collapse = ", ")))
+  }
+  if (isTRUE(x$is_weighted_likelihood)) {
+    text <- paste(text, "The weights make this a weighted pseudo-likelihood fit.")
+  }
+  text
+}

@@ -16,6 +16,7 @@ from scipy import special
 from sensbayes.backends._diagnostics import (
     build_hierarchical_result,
     build_ranking_result,
+    build_ratings_result,
 )
 from sensbayes.priors import Prior
 from sensbayes.ranking import (
@@ -25,6 +26,7 @@ from sensbayes.ranking import (
     _RankingData,
     _Sampling,
 )
+from sensbayes.ratings import BayesRatingsResult, _RatingsData
 from sensbayes.results import BayesDiscrimResult
 from sensbayes.surrogates import CHEBYSHEV_PROTOCOLS, get_surrogate_spec, validate_dim
 
@@ -494,3 +496,227 @@ def fit_ranking(
 
 
 fit_hierarchical_ranking = fit_ranking
+
+
+_LOG_2 = math.log(2.0)
+
+
+def _pt_log1mexp(x: Any) -> Any:
+    x_small = pt.where(x <= _LOG_2, x, _LOG_2)
+    x_large = pt.where(x > _LOG_2, x, _LOG_2)
+    return pt.where(
+        x <= _LOG_2, pt.log(-pt.expm1(-x_small)), pt.log1p(-pt.exp(-x_large))
+    )
+
+
+def _pt_log_phi_diff(lo: Any, hi: Any) -> Any:
+    """Overflow/underflow-safe log(Phi(hi) - Phi(lo)) for lo < hi in PyTensor."""
+    # Right tail: lo >= 0 -> flip to (-hi, -lo) <= 0
+    lp_b_pos = _pt_log_ndtr(-lo)
+    lp_a_pos = _pt_log_ndtr(-hi)
+    diff_pos = pt.where(lo >= 0.0, pt.maximum(lp_b_pos - lp_a_pos, 1e-300), 1.0)
+    res_pos = lp_b_pos + _pt_log1mexp(diff_pos)
+
+    # Left tail: hi <= 0
+    lp_b_neg = _pt_log_ndtr(hi)
+    lp_a_neg = _pt_log_ndtr(lo)
+    diff_neg = pt.where(hi <= 0.0, pt.maximum(lp_b_neg - lp_a_neg, 1e-300), 1.0)
+    res_neg = lp_b_neg + _pt_log1mexp(diff_neg)
+
+    # Straddling zero: lo < 0 < hi
+    straddle = (lo < 0.0) & (hi > 0.0)
+    tail_sum = _pt_ndtr(-hi) + _pt_ndtr(lo)
+    small_tail = straddle & (tail_sum < 0.5)
+    safe_tail = pt.where(small_tail, tail_sum, 0.25)
+    res_wide = pt.log1p(-safe_tail)
+
+    erf_sum = 0.5 * (pt.erf(hi * _INV_SQRT2) + pt.erf(-lo * _INV_SQRT2))
+    safe_erf = pt.where(straddle & ~small_tail, pt.maximum(erf_sum, 1e-300), 0.5)
+    res_narrow = pt.log(safe_erf)
+    res_straddle = pt.where(small_tail, res_wide, res_narrow)
+
+    return pt.where(lo >= 0.0, res_pos, pt.where(hi <= 0.0, res_neg, res_straddle))
+
+
+def pt_ordered_probit_log_likelihood(
+    eta: Any,
+    boundaries: Any,
+    sigma: float,
+    nz_row: NDArray[np.int64],
+    nz_cat: NDArray[np.int64],
+    nz_mass: NDArray[np.float64],
+    n_cat: int,
+) -> Any:
+    """Evaluate weighted ordered-probit log-likelihood in PyTensor."""
+    scaled = (boundaries[None, :] - eta[:, None]) / sigma
+    parts = [_pt_log_ndtr(scaled[:, 0:1])]
+    if n_cat > 2:
+        parts.append(_pt_log_phi_diff(scaled[:, :-1], scaled[:, 1:]))
+    parts.append(_pt_log_ndtr(-scaled[:, -1:]))
+    log_probs = pt.concatenate(parts, axis=1)
+    return pt.dot(log_probs[nz_row, nz_cat], nz_mass)
+
+
+def fit_ratings(
+    *,
+    data: _RatingsData,
+    dprime_scale: float,
+    tau_scale: float,
+    sigma_scale: float,
+    delta: float | None,
+    prob: float,
+    sampler: str | None,
+    sampling: _Sampling,
+) -> BayesRatingsResult:
+    """Sample an aggregate or hierarchical Thurstonian ratings model in PyMC."""
+    eff_sampler = "nutpie" if sampler is None else sampler.strip().lower()
+    if eff_sampler not in ("nutpie", "numpyro"):
+        raise ValueError("PyMC ratings expects sampler='nutpie' or 'numpyro'")
+
+    n_prod = len(data.products)
+    n_cat = len(data.categories)
+    mass_table = data.hier_mass if data.hierarchical else data.cell_mass
+    nz_row, nz_cat = np.nonzero(mass_table > 0.0)
+    nz_row_i = nz_row.astype(np.int64)
+    nz_cat_i = nz_cat.astype(np.int64)
+    nz_mass = mass_table[nz_row_i, nz_cat_i].astype(np.float64)
+
+    with pm.Model() as model:
+        if not data.is_relative:
+            z = pm.Normal(
+                "z",
+                mu=0.0,
+                sigma=dprime_scale / math.sqrt(2.0),
+                shape=n_prod - 1,
+            )
+            deltas = pt.dot(data.q, z)
+            if n_cat == 2:
+                boundaries = pm.Normal(
+                    "tau",
+                    mu=0.0,
+                    sigma=tau_scale,
+                    shape=1,
+                    initval=np.array([0.0]),
+                )
+            else:
+                boundaries = pm.Normal(
+                    "tau",
+                    mu=0.0,
+                    sigma=tau_scale,
+                    shape=n_cat - 1,
+                    transform=pm.distributions.transforms.ordered,
+                    initval=np.linspace(-1.0, 1.0, n_cat - 1),
+                )
+        else:
+            m = (n_cat - 1) // 2
+            deltas = pm.Normal("delta", mu=0.0, sigma=dprime_scale, shape=n_prod)
+            if m == 1:
+                tau_pos = pm.HalfNormal(
+                    "tau_pos", sigma=tau_scale, shape=1, initval=np.array([0.7])
+                )
+            else:
+                # Exact positive_ordered transform matching Stan's positive_ordered[m]
+                # with HalfNormal(tau_scale) density on 0 < tau_1 < ... < tau_m.
+                tau_pos_raw = pm.Normal(
+                    "tau_pos_raw",
+                    mu=0.0,
+                    sigma=1.0,
+                    shape=m,
+                    initval=np.full(m, math.log(0.7)),
+                )
+                tau_pos = pm.Deterministic("tau_pos", pt.cumsum(pt.exp(tau_pos_raw)))
+                pm.Potential(
+                    "tau_pos_prior",
+                    pt.sum(
+                        -0.5 * (tau_pos / tau_scale) ** 2
+                        + tau_pos_raw
+                        + 0.5 * tau_pos_raw**2
+                    ),
+                )
+            boundaries = pt.concatenate([-tau_pos[::-1], tau_pos])
+
+        if data.hierarchical:
+            tau_subject = pm.HalfNormal("tau_subject", sigma=sigma_scale)
+            z_subject = pm.Normal(
+                "z_subject", mu=0.0, sigma=1.0, shape=len(data.subjects)
+            )
+            u_subject = tau_subject * z_subject
+            eta = deltas[data.hier_product] + u_subject[data.hier_subject]
+        else:
+            eta = deltas
+
+        pm.Potential(
+            "ratings_likelihood",
+            pt_ordered_probit_log_likelihood(
+                eta,
+                boundaries,
+                data.sigma,
+                nz_row_i,
+                nz_cat_i,
+                nz_mass,
+                n_cat,
+            ),
+        )
+
+    cores = sampling.chains if sampling.cores is None else sampling.cores
+    seed = sampling.random_seed
+    if seed is None:
+        seed = int(np.random.default_rng().integers(0, 2**31 - 1))
+
+    if eff_sampler == "nutpie":
+        import nutpie
+        from pymc.sampling.mcmc import patch_nutpie_idata
+
+        started = time.perf_counter()
+        compiled = nutpie.compile_pymc_model(model)
+        compile_sec = time.perf_counter() - started
+        started = time.perf_counter()
+        idata = nutpie.sample(
+            compiled,
+            chains=sampling.chains,
+            tune=sampling.tune,
+            draws=sampling.draws,
+            cores=cores,
+            seed=seed,
+            target_accept=sampling.target_accept,
+            save_warmup=False,
+            progress_bar=False,
+        )
+        sample_sec = time.perf_counter() - started
+        patch_nutpie_idata(idata, model, sampling_time=sample_sec)
+    else:
+        from sensbayes.backends.numpyro_backend import _jax_x64
+
+        compile_sec = 0.0
+        started = time.perf_counter()
+        with _jax_x64(), model:
+            idata = pm.sample(
+                chains=sampling.chains,
+                tune=sampling.tune,
+                draws=sampling.draws,
+                cores=cores,
+                nuts_sampler="numpyro",
+                nuts={
+                    "target_accept": sampling.target_accept,
+                    "chain_method": "sequential",
+                },
+                random_seed=seed,
+                progressbar=False,
+                quiet=True,
+                compute_convergence_checks=False,
+            )
+        sample_sec = time.perf_counter() - started
+
+    return build_ratings_result(
+        idata,
+        data,
+        "pymc",
+        eff_sampler,
+        delta,
+        prob,
+        compile_sec=compile_sec,
+        sample_sec=sample_sec,
+    )
+
+
+fit_hierarchical_ratings = fit_ratings

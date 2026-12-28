@@ -31,6 +31,30 @@ All top-level symbols are importable directly from `sensbayes` without importing
 See the [historical prior guide](../guide/historical-priors.md) for the
 bounded model, the analysis mixture, and the conflict and prior-size estimands.
 
+## Ordered-Category Ratings
+
+### `ratings_mle`
+
+::: sensbayes.ratings_mle
+
+### `FrequentistRatingsResult`
+
+::: sensbayes.FrequentistRatingsResult
+
+### `ratings_bayes`
+
+::: sensbayes.ratings_bayes
+
+### `hierarchical_ratings_bayes`
+
+::: sensbayes.hierarchical_ratings_bayes
+
+### `BayesRatingsResult`
+
+::: sensbayes.BayesRatingsResult
+
+See the [ordered-category ratings guide](../guide/ratings.md) for standard vs. Just-About-Right / Relative scale parameterizations, soft PMFs, and hierarchical subject scale-usage modeling.
+
 ## Ranking
 
 ### `ranking_bayes`

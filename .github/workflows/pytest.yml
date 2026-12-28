@@ -47,7 +47,7 @@ jobs:
 
       - name: Lint and typecheck sensbayes
         run: |
-          .venv/bin/ruff check src/sensbayes tests/test_sensbayes_core.py tests/test_sensbayes_backends.py tests/test_dashboard.py tests/test_ranking.py tests/test_historical.py tests/test_multidimensional.py
+          .venv/bin/ruff check src/sensbayes tests/test_sensbayes_core.py tests/test_sensbayes_backends.py tests/test_dashboard.py tests/test_ranking.py tests/test_ratings.py tests/test_historical.py tests/test_multidimensional.py
           .venv/bin/mypy src/sensbayes
 
       - name: Run core sensbayes tests
@@ -139,8 +139,8 @@ jobs:
 
       - name: Run Bayesian backend smoke tests (incl. lazy-import check with extras installed)
         run: |
-          .venv/bin/pytest tests/test_ranking.py -k test_lazy_ranking_import_with_bayes -W error
-          .venv/bin/pytest tests/test_sensbayes_backends.py tests/test_ranking.py tests/test_multidimensional.py \
+          .venv/bin/pytest tests/test_ranking.py tests/test_ratings.py -k "test_lazy_ranking_import_with_bayes or test_lazy_ratings_import_with_bayes" -W error
+          .venv/bin/pytest tests/test_sensbayes_backends.py tests/test_ranking.py tests/test_ratings.py tests/test_multidimensional.py \
             -m "(bayes_pymc or bayes_numpyro) and not slow" \
             -v --tb=short --junitxml=bayes-smoke-results.xml
           .venv/bin/python - <<'PYTHON'
@@ -169,14 +169,14 @@ jobs:
           uv pip install --python .venv/bin/python -e ".[bayes]" pytest
       - name: Run slow backend parity tests
         run: |
-          .venv/bin/pytest tests/test_sensbayes_backends.py tests/test_ranking.py tests/test_multidimensional.py \
+          .venv/bin/pytest tests/test_sensbayes_backends.py tests/test_ranking.py tests/test_ratings.py tests/test_multidimensional.py \
             -m "slow" --tb=short --junitxml=bayes-parity-results.xml
           .venv/bin/python - <<'PYTHON'
           from xml.etree import ElementTree
           results = ElementTree.parse("bayes-parity-results.xml")
           cases = results.findall(".//testcase")
           names = {c.get("name") for c in cases}
-          expected = {"test_ranking_benchmarks_three_engine_contract", "test_multidimensional_backend_parity"}
+          expected = {"test_ranking_benchmarks_three_engine_contract", "test_multidimensional_backend_parity", "test_ratings_full_backend_parity"}
           if not expected <= names or results.findall(".//skipped"):
-              raise SystemExit("Ranking and multidimensional parity tests must pass without skips.")
+              raise SystemExit("Ranking, ratings, and multidimensional parity tests must pass without skips.")
           PYTHON

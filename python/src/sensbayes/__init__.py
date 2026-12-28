@@ -42,6 +42,13 @@ from sensbayes.ranking import (
     ranking_mle,
     ranking_probs,
 )
+from sensbayes.ratings import (
+    BayesRatingsResult,
+    FrequentistRatingsResult,
+    hierarchical_ratings_bayes,
+    ratings_bayes,
+    ratings_mle,
+)
 from sensbayes.results import BayesDiscrimResult
 from sensbayes.surrogates import get_surrogate_spec, log1m_psi, psi
 
@@ -79,4 +86,9 @@ __all__ = [
     "hierarchical_ranking_bayes",
     "ennis2013_table3",
     "mckeon_gifts",
+    "BayesRatingsResult",
+    "FrequentistRatingsResult",
+    "ratings_mle",
+    "ratings_bayes",
+    "hierarchical_ratings_bayes",
 ]
