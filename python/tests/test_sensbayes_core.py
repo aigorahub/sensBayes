@@ -1251,6 +1251,13 @@ def test_narrow_boundary_prior_does_not_hide_an_interior_posterior_mode():
     assert fit.prob_similar(0.5) == pytest.approx(lower / (lower + upper), abs=1e-8)
 
 
+def test_tetrad_boundary_scan_resolves_both_posterior_modes():
+    prior = TruncatedNormal(-0.9573, 0.08753, lower=0.0)
+    fit = discrim_bayes(706, 1040, method="tetrad", dprime_prior=prior)
+    # Independent adaptive integration of the likelihood times the prior.
+    assert abs(fit.mean - 0.5840096683356668) < 1e-8
+
+
 def test_plot_hdi_label_preserves_fractional_percentages():
     fit = discrim_bayes(18, 30, method="triangle")
     assert any(

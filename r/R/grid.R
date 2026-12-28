@@ -556,13 +556,13 @@
   edges <- .build_panels_asym(lo, hi, mode, sigma_l, sigma_r, mult_in = 3, mult_out = 10)
   if (width < 1e-3 * span) {
     edges <- sort(unique(c(edges, .prior_support_edges(d_prior, c(lo, hi)))))
-    if (center == lo || center == hi) {
-      # A sharp boundary mode can coexist with a secondary interior mode.
-      scan <- g1[-c(1L, length(g1))]
-      gap <- abs(outer(scan, edges, "-"))
-      keep <- rowSums(gap <= max(1e-12, 1e-10 * span)) == 0L
-      edges <- sort(c(edges, scan[keep]))
-    }
+  }
+  if (width < 1e-2 * span && (center == lo || center == hi)) {
+    # Retain the scan cuts to resolve a secondary interior mode.
+    scan <- g1[-c(1L, length(g1))]
+    gap <- abs(outer(scan, edges, "-"))
+    keep <- rowSums(gap <= max(1e-12, 1e-10 * span)) == 0L
+    edges <- sort(c(edges, scan[keep]))
   }
   pan <- .expand_gl_panels(edges, gl)
 

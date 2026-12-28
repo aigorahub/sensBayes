@@ -664,14 +664,13 @@ def _solve_1d_njit(
     edges = _build_panels_asym(lo, hi, mode, sigma_l, sigma_r, 3.0, 10.0)
     if prior_width < 1e-3 * span:
         edges = _add_prior_scale_edges(edges, lo, hi, prior_center, prior_width)
-        if prior_center == lo or prior_center == hi:
-            # A sharp boundary mode can coexist with a secondary interior mode.
-            # Keep the coarse scan cuts so one broad tail panel cannot miss it.
-            scan = np.linspace(lo, hi, n_scan)[1:-1]
-            keep = np.ones(len(scan), dtype=np.bool_)
-            for edge in edges:
-                keep &= np.abs(scan - edge) > max(1e-12, 1e-10 * span)
-            edges = np.sort(np.concatenate((edges, scan[keep])))
+    if prior_width < 1e-2 * span and (prior_center == lo or prior_center == hi):
+        # Retain the scan cuts to resolve a secondary interior mode.
+        scan = np.linspace(lo, hi, n_scan)[1:-1]
+        keep = np.ones(len(scan), dtype=np.bool_)
+        for edge in edges:
+            keep &= np.abs(scan - edge) > max(1e-12, 1e-10 * span)
+        edges = np.sort(np.concatenate((edges, scan[keep])))
     n_panels = len(edges) - 1
     m_gl = len(gl_x)
     n_total = n_panels * m_gl + 2

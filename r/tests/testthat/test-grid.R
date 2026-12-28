@@ -494,3 +494,10 @@ test_that("narrow boundary priors retain a secondary interior posterior peak", {
   expect_lt(abs(fit$mean - sum(moments(1)) / sum(mass)), 1e-8)
   expect_lt(abs(prob_similar(fit, .5) - sum(mass[1:2]) / sum(mass)), 1e-8)
 })
+
+test_that("Tetrad boundary scans resolve both posterior modes", {
+  prior <- prior_truncated_normal(-0.9573, 0.08753, lower = 0)
+  fit <- discrim_bayes(706, 1040, "tetrad", dprime_prior = prior)
+  # Independent adaptive integration of the likelihood times the prior.
+  expect_lt(abs(fit$mean - 0.5840096683356668), 1e-8)
+})

@@ -429,7 +429,7 @@ dashboard_display_table <- function(data) {
       data[[name]] <- format_number(data[[name]], "%.4f")
     } else if (name %in% c("ess_bulk", "ess_tail")) {
       data[[name]] <- format_number(data[[name]], "%.0f")
-    } else if (is.numeric(data[[name]])) {
+    } else if (is.double(data[[name]])) {
       # renderTable uses two decimal places for the remaining numeric columns.
       values <- data[[name]]
       values[is.finite(values) & round(values, 2L) == 0] <- 0

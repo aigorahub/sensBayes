@@ -1609,6 +1609,19 @@ test_that("dashboard numeric labels suppress rounded negative zero", {
   expect_identical(h$dashboard_fmt_d(-.005), "-0.01")
 })
 
+test_that("dashboard tables preserve integer columns and clear signed double zeros", {
+  skip_if_not_installed("shiny")
+  skip_if_not_installed("bslib")
+  app <- new.env(parent = globalenv())
+  sys.source(system.file("shiny", "app.R", package = "sensBayes", mustWork = TRUE),
+             envir = app)
+  data <- data.frame(n = c(10L, 11L), estimate = c(-0.0, -0.004))
+  displayed <- app$dashboard_display_table(data)
+  expect_identical(displayed$n, data$n)
+  expect_identical(displayed$estimate, c(0.0, 0.0))
+  expect_identical(1 / displayed$estimate, c(Inf, Inf))
+})
+
 test_that("uploaded Panel session IDs are preselected just as in Streamlit", {
   skip_if_not_installed("shiny")
   skip_if_not_installed("bslib")
