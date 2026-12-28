@@ -113,6 +113,12 @@ def hierarchical_discrim(
     JAX samplers use float64 for the duration of the fit. JAX fixes the number
     of host devices at backend initialization. Use ``cores=1`` for sequential
     JAX chains.
+
+    In dimensions 2 and 3, Tetrad minimizes the sum of within-pair squared
+    distances, equivalently maximizing the separation between pair centroids.
+    Summed unsquared distances and closest-pair-first can select other pairings.
+    Ennis et al. (1998) is the univariate unspecified Tetrad reference, where
+    the two summed-distance rules coincide.
     """
     canon = normalize_protocol(method)
     dim = validate_dim(dim, canon)
@@ -199,5 +205,4 @@ def hierarchical_discrim(
         random_seed=random_seed,
         cores=cores,
     )
-    result.dim = dim
     return result

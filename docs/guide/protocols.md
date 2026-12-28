@@ -65,10 +65,18 @@ Choose `dim=2` or `dim=3` in Python and R to compare the same data under two or 
 
 | Protocol | Decision rule with multiple dimensions |
 | --- | --- |
-| Tetrad (unspecified) | Choose the pairing with the smallest **sum of squared** distances between paired samples. Equivalently, maximize the squared separation of the two pair centroids. Minimizing the sum of **unsquared** distances can give a different answer in dimensions 2 and 3. |
+| Tetrad (unspecified) | Choose the pairing with the smallest **sum of squared** distances between paired samples. Equivalently, maximize the squared separation of the two pair centroids. |
 | Triangle | Select the closest pair and designate the remaining sample as the odd one. |
 | Duo-Trio | Select the sample nearest the reference. |
 | Same-Different | Respond “same” if the distance between the samples is below the threshold. |
+
+Three Tetrad rules can choose different pairings in dimensions 2 and 3:
+
+- **Summed squared distances** minimizes the total squared distance within the two pairs. This is the sensBayes rule and is equivalent to maximizing the separation between pair centroids.
+- **Summed unsquared distances** minimizes the total Euclidean distance within the two pairs.
+- **Closest-pair-first** takes the closest two samples as the first pair and puts the remaining samples together.
+
+In one dimension the two summed-distance rules coincide. Ennis, Ennis, Yip, and O’Mahony (1998) is the univariate reference for unspecified Tetrad.
 
 Distances use the common within-product covariance as the metric. In coordinates where that covariance is the identity, $d'$ is the length of the difference between the product means.
 
@@ -76,7 +84,7 @@ For Tetrad, $\Psi(d') = E[F_{\chi^2_m}(Q)^2]$ for $Q$ distributed as noncentral 
 
 Python and R share degree-56 Chebyshev coefficients for the log failure probability in these three forced-choice protocols. Over $[0,8]$, the generation checks give absolute errors below $10^{-12}$ for both $\Psi$ and $\log(1-\Psi)$. The exponential continuation above 8 matches the value and slope at the boundary. Same-Different instead uses central and noncentral chi-square probabilities directly.
 
-At a correct-response rate of 55% on Tetrad, the implied $d'$ rises from about **1.20** to **1.36** and **1.48** as dimension increases from 1 to 3. A single pair's responses do not identify both the sensory dimension and sensitivity. Choose a dimension based on the design or external evidence, or report how the decision changes across plausible dimensions. Keep the dimension fixed across historical borrowing, conflict checks, and planning.
+At a correct-response rate of 55% on Tetrad, the implied $d'$ rises from **1.195** to **1.359** and **1.475** as dimension increases from 1 to 3. A single pair's responses do not identify both the sensory dimension and sensitivity. Choose a dimension based on the design or external evidence, or report how the decision changes across plausible dimensions. Keep the dimension fixed across historical borrowing, conflict checks, and planning.
 
 === "Python"
 
@@ -104,7 +112,7 @@ The implementation was inspired by Greengard, Hong, Brainard, and Williams (2026
 - Ennis and Mullen (1985), *The effect of dimensionality on results from the triangular method*, and Ennis and Mullen (1986), *A multivariate model for discrimination methods*, Journal of Mathematical Psychology 30, 206–219. [1985 paper](https://doi.org/10.1093/chemse/10.4.605)
 - Kapenga, Mullen, de Doncker, and Ennis (1987), *The integration of the multivariate normal density function for the triangular method*, Numerical Integration, pp. 321–328.
 - Ennis and Johnson (1994), *A general model for preferential and triadic choice in terms of central F distribution functions*, Psychometrika 59(1), 91–96.
-- Ennis, Ennis, Yip, and O’Mahony (1998), *Thurstonian models for variants of the method of tetrads*. [1998 paper](https://doi.org/10.1111/j.2044-8317.1998.tb00677.x)
+- Ennis, Ennis, Yip, and O’Mahony (1998), *Thurstonian models for variants of the method of tetrads*, the univariate reference for unspecified Tetrad. [1998 paper](https://doi.org/10.1111/j.2044-8317.1998.tb00677.x)
 
 ## Three 2D Signal-Detection Protocols
 

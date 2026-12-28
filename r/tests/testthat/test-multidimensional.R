@@ -15,7 +15,11 @@ test_that("multidimensional links, tail slopes and validation agree with the mod
       expect_true(is.finite(log1m_psi(1000, method, dim)))
     }
   }
-  for (dim in list(TRUE, 0L, 4L, 1.5, "2", NA_real_)) {
+  for (dim in list(1, 2, 3, 1L, 2L, 3L)) {
+    expect_identical(.validate_dim(dim), as.integer(dim))
+  }
+  for (dim in list(matrix(2, 1, 1), array(2, dim = 1), 2.5, TRUE, FALSE,
+                   0L, 4L, NA, NA_real_, NaN, Inf, "2", c(2, 2), numeric(0))) {
     expect_error(psi(1, "tetrad", dim), "integer")
   }
   for (method in c("twoafc", "threeafc", "anota", "twoac")) {
@@ -59,8 +63,15 @@ test_that("multidimensional fits and historical priors track dimension", {
     history <- prior_from_history(rows, "tetrad", dim = dim, l1_tol = .03)
     expect_identical(history$dim, dim)
     expect_gt(prior_ess(history$prior, dim = dim, n_max = 12), 0)
-    expect_equal(prior_conflict(history, 20, 30),
-                 prior_conflict(history, 20, 30, dim = dim))
+    conflict <- prior_conflict(history, 20, 30)
+    expect_equal(conflict, prior_conflict(history, 20, 30, dim = dim))
+    expect_identical(conflict$method, "tetrad")
+    expect_identical(conflict$dim, dim)
+    for (result in list(history, conflict)) {
+      expect_identical("dim" %in% names(summary(result)), dim > 1)
+      expect_identical(any(grepl("squared distances", capture.output(print(result)))), dim > 1)
+      expect_identical(grepl("pair centroids", interpret(result)), dim > 1)
+    }
     other_dim <- if (dim == 1L) 2L else 1L
     expect_error(prior_conflict(history, 20, 30, dim = other_dim), "does not match")
     expect_error(discrim_bayes(20, 30, "tetrad", dim = other_dim, dprime_prior = history$prior),
@@ -82,4 +93,62 @@ test_that("Stan samples an actual dimension-two duo-trio likelihood", {
   expect_identical(fit$dim, 2L)
   expect_true(is.finite(fit$mean) && fit$mean > 0)
   expect_equal(nrow(fit$draws), 160L)
+})
+
+
+test_that("conditional tau quadrature resolves a sharp different-pair ridge", {
+  # Independent probability-coordinate integral with the inverse chi-square Jacobian.
+  fit <- discrim_bayes(method = "samediff", dim = 2, data = c(0, 0, 500000, 500000))
+  expected <- c(1.0515604410463, .7593401119115, 0, 2.4876211795197, -14.2830622303674)
+  actual <- c(fit$mean, fit$sd, unname(hdi(fit)), fit$log_marginal_likelihood)
+  expect_lt(max(abs(actual - expected)), 2e-8)
+  expect_match(interpret(fit), "distance < tau", fixed = TRUE)
+})
+
+test_that("finite subnormal probabilities and overflowing squares preserve log tails", {
+  tails <- .samediff_response_logs(c(.1, 1e200, 1e200, .1), c(54.6, 1e200, .1, 1e200), 2)
+  expect_lt(abs(tails[[4L]][1L] - (-743.921559777351)), 1e-10)
+  expect_lt(max(abs(exp(tails[[1L]]) + exp(tails[[2L]]) - 1)), 1e-12)
+  expect_lt(max(abs(exp(tails[[3L]]) + exp(tails[[4L]]) - 1)), 1e-12)
+  expect_lt(abs(tails[[3L]][2L] + log(2)), 1e-12)
+  expect_lt(abs(tails[[4L]][2L] + log(2)), 1e-12)
+  expect_identical(tails[[3L]][3L], -Inf)
+  expect_identical(tails[[4L]][4L], -Inf)
+  for (bad in list(TRUE, 1.5, matrix(1, 1, 1))) {
+    expect_error(.samediff_response_logs(1, 1, bad), "integer")
+    expect_error(.samediff_log_tail(1, bad, 1, FALSE), "integer")
+  }
+})
+
+test_that("nested and serialized historical priors retain their dimension", {
+  studies <- data.frame(correct = c(17, 19, 18), total = 30)
+  history <- prior_from_history(studies, "tetrad", dim = 2, max_components = 1, l1_tol = .5)
+  other <- prior_from_history(studies, "tetrad", dim = 3, max_components = 1, l1_tol = .5)
+  wrapped <- prior_mixture(list(history$prior, prior_half_normal()), c(1, 1))
+  nested <- prior_mixture(list(wrapped, prior_half_normal()), c(1, 1))
+  restored <- unserialize(serialize(nested, NULL))
+  expect_identical(.history_prior_dim(restored), 2L)
+  wire <- jsonlite::fromJSON(jsonlite::toJSON(unclass(nested), auto_unbox = TRUE, force = TRUE))
+  expect_identical(wire$from_history, TRUE)
+  expect_identical(wire$history_dim, 2L)
+  expect_error(prior_mixture(list(restored, other$prior), c(1, 1)), "conflicting history_dim")
+  for (mismatched in c(1L, 3L)) {
+    expect_error(discrim_bayes(20, 30, "tetrad", dprime_prior = restored, dim = mismatched),
+                 "historical prior")
+    expect_error(prior_ess(restored, dim = mismatched), "historical prior")
+  }
+  expect_error(prior_ess(other$prior, reference_prior = history$map_prior, dim = 3),
+               "historical prior")
+  expect_error(prior_from_history(studies, "tetrad", dim = 3, robust_prior = history$map_prior),
+               "historical prior")
+  forged <- other
+  forged$prior <- nested
+  expect_error(prior_conflict(forged, 20, 30), "historical prior")
+  forged <- other
+  forged$robust_component <- history$map_prior
+  expect_error(prior_conflict(forged, 20, 30), "historical prior")
+  expect_identical(prior_conflict(history, 20, 30, dim = NULL)$dim, 2L)
+  legacy <- prior_from_history(studies, "tetrad", l1_tol = .1)
+  legacy$dim <- NULL
+  expect_identical(prior_conflict(legacy, 20, 30)$dim, 1L)
 })

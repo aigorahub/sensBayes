@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import math
 import warnings
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from numbers import Integral, Real
 
 import numpy as np
@@ -19,8 +19,10 @@ from sensbayes.priors import (
     _prior_panel_edges,
     default_dprime_prior,
 )
+from sensbayes.results import _result_repr
 from sensbayes.surrogates import (
     PROTOCOLS_1D,
+    _dimension_metadata,
     log1m_psi,
     normalize_protocol,
     psi,
@@ -48,6 +50,16 @@ class AssuranceResult:
     n_min: int | None = None
     n_max: int | None = None
     dim: int = field(default=1, repr=False)
+
+    def summary(self) -> dict[str, object]:
+        """Summarize the design and its decision rule."""
+        result: dict[str, object] = asdict(self)
+        result.pop("dim")
+        result.update(_dimension_metadata(self.dim, (self.protocol,)))
+        return result
+
+    def __repr__(self) -> str:
+        return _result_repr(self, _dimension_metadata(self.dim, (self.protocol,)))
 
     def interpret(self, delta: float | None = None, prob: float | None = None) -> str:
         """Describe the plan in plain English using its fitted settings."""
@@ -364,6 +376,12 @@ def assurance(
     ``reached_target=None``. If HDI-width acceptance counts are disconnected,
     the result warns and leaves ``critical_k_range`` unset. Use the same
     sensory ``dim`` for planning and analysis.
+
+    In dimensions 2 and 3, Tetrad minimizes the sum of within-pair squared
+    distances, equivalently maximizing the separation between pair centroids.
+    Summed unsquared distances and closest-pair-first can select other pairings.
+    Ennis et al. (1998) is the univariate unspecified Tetrad reference, where
+    the two summed-distance rules coincide.
     """
     canon = normalize_protocol(method)
     dim = validate_dim(dim, canon)

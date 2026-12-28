@@ -6,7 +6,7 @@ import math
 import warnings
 from collections import Counter
 from collections.abc import Iterator, Mapping, Sequence
-from dataclasses import dataclass, field, replace
+from dataclasses import asdict, dataclass, field, replace
 from functools import lru_cache
 from numbers import Integral
 from typing import Literal, NamedTuple, overload
@@ -31,9 +31,15 @@ from sensbayes.priors import (
     _prior_panel_edges,
     _quadratic_difference,
 )
-from sensbayes.results import BayesDiscrimResult, _hdi_from_grid, _invert_cdf_hermite
+from sensbayes.results import (
+    BayesDiscrimResult,
+    _hdi_from_grid,
+    _invert_cdf_hermite,
+    _result_repr,
+)
 from sensbayes.surrogates import (
     PROTOCOLS_1D,
+    _dimension_metadata,
     log1m_psi,
     normalize_protocol,
     psi,
@@ -73,6 +79,21 @@ class PriorConflictResult:
     posterior_robust_weight: float
     weight_shift: float
     level: str
+    method: str = field(default="", repr=False)
+    dim: int = field(default=1, repr=False)
+
+    def summary(self) -> dict[str, object]:
+        """Summarize the conflict check and its decision rule."""
+        result: dict[str, object] = asdict(self)
+        result.pop("dim")
+        result.update(_dimension_metadata(self.dim, (self.method,)))
+        return result
+
+    def __repr__(self) -> str:
+        metadata = _dimension_metadata(self.dim, (self.method,))
+        if metadata:
+            metadata["method"] = self.method
+        return _result_repr(self, metadata)
 
     def interpret(self, delta: float | None = None, prob: float | None = None) -> str:
         """Describe how the new result changes the historical weight."""
@@ -98,6 +119,22 @@ class HistoricalPriorResult:
     d_weights: FloatArray
     max_mass_error: float
     dim: int = field(default=1, repr=False)
+
+    def summary(self) -> dict[str, object]:
+        """Summarize the fitted historical prior and its decision rule."""
+        return {
+            "map_summary": self.map_summary,
+            "hyper_summary": self.hyper_summary,
+            "robust_weight": self.robust_weight,
+            "l1_error": self.l1_error,
+            "max_mass_error": self.max_mass_error,
+            **_dimension_metadata(self.dim, {row[2] for row in self.studies}),
+        }
+
+    def __repr__(self) -> str:
+        return _result_repr(
+            self, _dimension_metadata(self.dim, {row[2] for row in self.studies})
+        )
 
     def interpret(self, delta: float | None = None, prob: float | None = None) -> str:
         """Describe the historical prior and its contribution to a new fit."""
@@ -642,6 +679,12 @@ def prior_from_history(
     """Fit a sensory MAP prior from historical counts and optional study protocols.
 
     All studies and subsequent analyses with this prior must use the same ``dim``.
+
+    In dimensions 2 and 3, Tetrad minimizes the sum of within-pair squared
+    distances, equivalently maximizing the separation between pair centroids.
+    Summed unsquared distances and closest-pair-first can select other pairings.
+    Ennis et al. (1998) is the univariate unspecified Tetrad reference, where
+    the two summed-distance rules coincide.
     """
     result = _fit_historical_prior(
         studies,
@@ -703,6 +746,7 @@ def _fit_historical_prior(
     if not math.isfinite(l1_tol) or l1_tol <= 0:
         raise ValueError("l1_tol must be positive and finite")
     vague = Prior.half_normal() if robust_prior is None else robust_prior
+    vague._check_history_dim(dim)
     if (
         vague.family == "mixture"
         or not vague.is_nonnegative
@@ -725,11 +769,7 @@ def _fit_historical_prior(
     fitted = replace(fitted, from_history=True, history_dim=dim)
     prior = fitted
     if robust_weight:
-        prior = replace(
-            Prior.mixture([fitted, vague], [1.0 - robust_weight, robust_weight]),
-            from_history=True,
-            history_dim=dim,
-        )
+        prior = Prior.mixture([fitted, vague], [1.0 - robust_weight, robust_weight])
     return HistoricalPriorResult(
         prior,
         fitted,
@@ -817,6 +857,7 @@ def prior_ess(
         raise ValueError("n_max must be an integer between 1 and 2000")
     n_max = int(n_max)
     reference = Prior.half_normal() if reference_prior is None else reference_prior
+    reference._check_history_dim(dim)
     x, (lp, lr) = _window_grid(prior, reference)
     p, r = np.exp(lp), np.exp(lr)
     mean = float(r @ x)
@@ -919,6 +960,12 @@ def evaluate_conflict(
     """Compare the new test with the prior predictive distribution on [0, 8].
 
     Omit ``dim`` to inherit the fitted historical dimension.
+
+    In dimensions 2 and 3, Tetrad minimizes the sum of within-pair squared
+    distances, equivalently maximizing the separation between pair centroids.
+    Summed unsquared distances and closest-pair-first can select other pairings.
+    Ennis et al. (1998) is the univariate unspecified Tetrad reference, where
+    the two summed-distance rules coincide.
     """
     k, n = _counts(correct, total)
     if method is None:
@@ -930,6 +977,8 @@ def evaluate_conflict(
     dim = validate_dim(history.dim if dim is None else dim, kind)
     if dim != history.dim:
         raise ValueError(f"dim={dim} does not match history.dim={history.dim}")
+    for prior in (history.prior, history.map_prior, history.robust_component):
+        prior._check_history_dim(dim)
     log_bf, pred, ratio = _conflict_diagnostics(
         history.map_prior, history.robust_component, k, n, kind, dim
     )
@@ -943,4 +992,6 @@ def evaluate_conflict(
         if pred < 0.15 or bf >= 1.5
         else "none"
     )
-    return PriorConflictResult(bf, log_bf, pred, w, posterior, posterior - w, level)
+    return PriorConflictResult(
+        bf, log_bf, pred, w, posterior, posterior - w, level, kind, dim
+    )

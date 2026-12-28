@@ -1,12 +1,27 @@
-# Check provenance on priors created by prior_from_history().
+# List fields survive JSON serialization. Accept attributes on older priors.
+.history_prior_dim <- function(prior) {
+  if (!is.list(prior)) return(NULL)
+  if (!isTRUE(prior$from_history) && !isTRUE(attr(prior, "from_history"))) return(NULL)
+  dim <- prior$history_dim
+  if (is.null(dim)) dim <- attr(prior, "history_dim")
+  if (is.null(dim)) 1L else .validate_dim(dim)
+}
+
+.mark_history_prior <- function(prior, dim) {
+  attr(prior, "from_history") <- TRUE
+  prior$from_history <- TRUE
+  if (dim > 1L) {
+    attr(prior, "history_dim") <- dim
+    prior$history_dim <- dim
+  }
+  prior
+}
+
 .check_history_dim <- function(prior, dim) {
-  if (isTRUE(attr(prior, "from_history"))) {
-    history_dim <- attr(prior, "history_dim")
-    if (is.null(history_dim)) history_dim <- 1L
-    if (dim != history_dim) {
-      stop(sprintf("dim=%d does not match the historical prior's dim=%d.", dim, history_dim),
-           call. = FALSE)
-    }
+  history_dim <- .history_prior_dim(prior)
+  if (!is.null(history_dim) && dim != history_dim) {
+    stop(sprintf("dim=%d does not match the historical prior's dim=%d.", dim, history_dim),
+         call. = FALSE)
   }
 }
 
@@ -415,7 +430,8 @@
 #' on the d-prime scale. A deterministic mixture approximates its predictive
 #' density and can include a vague safeguard for new data.
 #'
-#' @param dim Number of sensory dimensions shared by every study.
+#' @param dim A whole numeric or integer scalar: `1`, `2`, `3`, `1L`, `2L`,
+#'   or `3L`. Matrices, arrays, and logical values are invalid.
 #' @param studies Data frame with integer-valued `correct` and `total` columns
 #'   and an optional `protocol` column with one-dimensional protocol names.
 #' @param method Optional common protocol, which must agree with supplied rows.
@@ -429,6 +445,11 @@
 #'   `map_prior` without the safeguard, `robust_component`, `robust_weight`,
 #'   `l1_error`, `hyper_summary`, `map_summary`, `d_grid`, `map_pdf_exact`,
 #'   `studies`, `d_weights`, and `max_mass_error`.
+#' @details For Tetrad in dimensions 2 and 3, the model minimizes the sum of
+#'   within-pair squared distances, equivalently maximizing the separation
+#'   between pair centroids. Summed unsquared distances and closest-pair-first
+#'   can select other pairings. Ennis et al. (1998) is the univariate unspecified
+#'   Tetrad reference, where the two summed-distance rules coincide.
 #' @export
 prior_from_history <- function(studies, method = NULL, mu_prior = NULL,
                                sigma_prior = NULL, robust_weight = 0.2,
@@ -448,6 +469,7 @@ prior_from_history <- function(studies, method = NULL, mu_prior = NULL,
     stop("l1_tol must be positive and finite.", call. = FALSE)
   }
   if (is.null(robust_prior)) robust_prior <- prior_half_normal()
+  .check_history_dim(robust_prior, dim)
   if (!inherits(robust_prior, "sensbayes_prior") || robust_prior$family == "mixture" ||
       robust_prior$lower < 0 || !is.finite(.prior_log_mass_inside(robust_prior, 0, 8))) {
     stop("robust_prior must be atomic and nonnegative with mass in [0, 8].", call. = FALSE)
@@ -461,14 +483,10 @@ prior_from_history <- function(studies, method = NULL, mu_prior = NULL,
   if (mixture$error > l1_tol) {
     warning(sprintf("Historical mixture l1_error %.6g exceeds l1_tol %g.", mixture$error, l1_tol), call. = FALSE)
   }
-  map_prior <- mixture$prior
-  attr(map_prior, "from_history") <- TRUE
-  if (dim > 1L) attr(map_prior, "history_dim") <- dim
+  map_prior <- .mark_history_prior(mixture$prior, dim)
   prior <- if (robust_weight > 0) {
     prior_mixture(list(map_prior, robust_prior), c(1 - robust_weight, robust_weight))
   } else map_prior
-  attr(prior, "from_history") <- TRUE
-  if (dim > 1L) attr(prior, "history_dim") <- dim
   structure(list(prior = prior, map_prior = map_prior,
                  robust_component = robust_prior, robust_weight = robust_weight,
                  l1_error = mixture$error, hyper_summary = list(
@@ -485,12 +503,14 @@ print.sensbayes_historical_prior <- function(x, ...) {
   cat(sprintf("Historical sensory prior from %d past tests\n", nrow(x$studies)))
   cat(sprintf("Predictive mean d-prime: %.3f; safeguard weight: %.1f%%\n",
               x$map_summary$mean, 100 * x$robust_weight))
+  if (isTRUE(x$dim > 1L)) cat(trimws(.dimension_note(x$dim, x$studies$protocol)), "\n", sep = "")
   invisible(x)
 }
 
 #' @export
 summary.sensbayes_historical_prior <- function(object, ...) {
-  object[c("map_summary", "hyper_summary", "robust_weight", "l1_error", "max_mass_error")]
+  c(object[c("map_summary", "hyper_summary", "robust_weight", "l1_error", "max_mass_error")],
+    .dimension_metadata(object$dim, object$studies$protocol))
 }
 
 .history_window_grid <- function(...) {
@@ -515,9 +535,15 @@ summary.sensbayes_historical_prior <- function(object, ...) {
 #' @param prior Analysis prior.
 #' @param method One-dimensional sensory protocol.
 #' @param reference_prior Reference prior, default half-normal(1.5).
-#' @param dim Number of sensory dimensions in the reference test.
+#' @param dim A whole numeric or integer scalar: `1`, `2`, `3`, `1L`, `2L`,
+#'   or `3L`. Matrices, arrays, and logical values are invalid.
 #' @param n_max Search limit, an integer from 1 through 2000.
 #' @return Trial-equivalent size, with logical attribute `capped`.
+#' @details For Tetrad in dimensions 2 and 3, the model minimizes the sum of
+#'   within-pair squared distances, equivalently maximizing the separation
+#'   between pair centroids. Summed unsquared distances and closest-pair-first
+#'   can select other pairings. Ennis et al. (1998) is the univariate unspecified
+#'   Tetrad reference, where the two summed-distance rules coincide.
 #' @export
 prior_ess <- function(prior, method = "tetrad", reference_prior = NULL, n_max = 500L, dim = 1L) {
   kind <- .history_protocol(method)
@@ -528,6 +554,7 @@ prior_ess <- function(prior, method = "tetrad", reference_prior = NULL, n_max = 
     stop("n_max must be an integer between 1 and 2000.", call. = FALSE)
   }
   if (is.null(reference_prior)) reference_prior <- prior_half_normal()
+  .check_history_dim(reference_prior, dim)
   grid <- .history_window_grid(prior, reference_prior)
   x <- grid$x
   lp <- grid$log_mass[[1L]]
@@ -586,14 +613,21 @@ prior_ess <- function(prior, method = "tetrad", reference_prior = NULL, n_max = 
 #' on `[0, 8]`. The posterior safeguard uses the corresponding raw bounded
 #' marginal likelihoods, consistent with the analysis mixture.
 #'
-#' @param dim Number of sensory dimensions. If omitted, uses the historical fit's dimension.
+#' @param dim A whole numeric or integer scalar: `1`, `2`, `3`, `1L`, `2L`,
+#'   or `3L`. Matrices, arrays, and logical values are invalid.
+#'   A NULL value uses the historical fit's dimension (1 for older fits).
 #' @param history Result of `prior_from_history()`.
 #' @param correct,total Correct responses and total trials in the new test.
 #' @param method New test protocol. Required when past protocols differ.
 #' @return A `sensbayes_prior_conflict` list with Bayes factors, predictive
 #'   tail probability, safeguard weights and shift, and conflict level.
+#' @details For Tetrad in dimensions 2 and 3, the model minimizes the sum of
+#'   within-pair squared distances, equivalently maximizing the separation
+#'   between pair centroids. Summed unsquared distances and closest-pair-first
+#'   can select other pairings. Ennis et al. (1998) is the univariate unspecified
+#'   Tetrad reference, where the two summed-distance rules coincide.
 #' @export
-prior_conflict <- function(history, correct, total, method = NULL, dim = 1L) {
+prior_conflict <- function(history, correct, total, method = NULL, dim = NULL) {
   counts <- .history_counts(correct, total)
   k <- counts[1L]
   n <- counts[2L]
@@ -603,9 +637,12 @@ prior_conflict <- function(history, correct, total, method = NULL, dim = 1L) {
   }
   kind <- .history_protocol(method)
   history_dim <- if (is.null(history$dim)) 1L else history$dim
-  if (missing(dim)) dim <- history_dim
+  if (is.null(dim)) dim <- history_dim
   dim <- .validate_dim(dim, kind)
   if (dim != history_dim) stop("dim does not match the historical fit.", call. = FALSE)
+  for (prior in list(history$prior, history$map_prior, history$robust_component)) {
+    .check_history_dim(prior, dim)
+  }
   fit <- function(prior) withCallingHandlers(
     discrim_bayes(k, n, method = kind, dprime_prior = prior, dim = dim),
     warning = function(w) {
@@ -626,7 +663,7 @@ prior_conflict <- function(history, correct, total, method = NULL, dim = 1L) {
   level <- if (hm$p < 0.05 || bf >= 3) "strong" else if (hm$p < 0.15 || bf >= 1.5) "mild" else "none"
   structure(list(bf_conflict = bf, log_bf_conflict = log_bf, p_predictive = hm$p,
                  prior_robust_weight = w, posterior_robust_weight = posterior,
-                 weight_shift = posterior - w, level = level),
+                 weight_shift = posterior - w, level = level, method = kind, dim = dim),
             class = "sensbayes_prior_conflict")
 }
 
@@ -635,5 +672,17 @@ print.sensbayes_prior_conflict <- function(x, ...) {
   cat(sprintf("Prior-data conflict: %s; conditional Bayes factor: %.3g\n", x$level, x$bf_conflict))
   cat(sprintf("Safeguard weight: %.1f%% prior, %.1f%% posterior\n",
               100 * x$prior_robust_weight, 100 * x$posterior_robust_weight))
+  if (isTRUE(x$dim > 1L)) {
+    cat(sprintf("New test protocol: %s.\n", x$method))
+    cat(trimws(.dimension_note(x$dim, x$method)), "\n", sep = "")
+  }
   invisible(x)
+}
+
+
+#' @export
+summary.sensbayes_prior_conflict <- function(object, ...) {
+  result <- unclass(object)
+  result$dim <- NULL
+  c(result, .dimension_metadata(object$dim, object$method))
 }

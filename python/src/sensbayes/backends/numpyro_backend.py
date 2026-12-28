@@ -32,7 +32,7 @@ from sensbayes.ranking import (
     _Sampling,
 )
 from sensbayes.results import BayesDiscrimResult
-from sensbayes.surrogates import CHEBYSHEV_PROTOCOLS, get_surrogate_spec
+from sensbayes.surrogates import CHEBYSHEV_PROTOCOLS, get_surrogate_spec, validate_dim
 
 _INV_SQRT2 = 1.0 / math.sqrt(2.0)
 _INV_SQRT6 = 1.0 / math.sqrt(6.0)
@@ -71,6 +71,7 @@ def configure_jax_host_devices(n_devices: int = 4) -> int:
 
 def jax_psi_and_log1m_psi(d_prime: Any, protocol: str, dim: int = 1) -> tuple[Any, Any]:
     """Evaluate (Psi(d'), log(1 - Psi(d'))) in JAX float64 with C1 tail at d'=8."""
+    dim = validate_dim(dim, protocol)
     d_pos = jnp.maximum(jnp.asarray(d_prime, dtype=jnp.float64), 0.0)
 
     if protocol == "twoafc":
@@ -224,6 +225,7 @@ def fit_hierarchical(
     cores: int | None = None,
 ) -> BayesDiscrimResult:
     """Fit hierarchical model natively in NumPyro (JAX float64)."""
+    dim = validate_dim(dim, protocol)
     import arviz as az
 
     eff_sampler = "nuts" if sampler is None else sampler.strip().lower()
@@ -330,6 +332,7 @@ def fit_hierarchical(
     idata = az.from_numpyro(mcmc, coords=coords, dims=dims)
 
     return build_hierarchical_result(
+        dim=dim,
         idata=idata,
         protocol=protocol,
         engine="numpyro",

@@ -236,17 +236,22 @@ prior_mixture <- function(components, weights) {
       any(!is.finite(weights) | weights <= 0)) {
     stop("Provide a positive finite weight for each component.", call. = FALSE)
   }
+  history_dims <- unique(Filter(Negate(is.null), lapply(components, .history_prior_dim)))
+  if (length(history_dims) > 1L) {
+    stop("Cannot mix historical priors with conflicting history_dim values.", call. = FALSE)
+  }
   parts <- lapply(components, .prior_atoms)
   atoms <- do.call(c, lapply(parts, "[[", "components"))
   if (length(atoms) > 16L) stop("A mixture can have at most 16 atomic components.", call. = FALSE)
   log_weights <- unlist(Map(function(part, w) part$log_weights + log(w), parts, weights))
   log_weights <- log_weights - .prior_logsumexp(log_weights)
-  structure(list(family = "mixture", components = atoms, weights = exp(log_weights),
+  mixture <- structure(list(family = "mixture", components = atoms, weights = exp(log_weights),
                  log_weights = log_weights,
                  lower = min(vapply(atoms, "[[", numeric(1), "lower")),
                  upper = max(vapply(atoms, "[[", numeric(1), "upper")),
                  is_nonnegative = all(vapply(atoms, "[[", logical(1), "is_nonnegative"))),
             class = "sensbayes_prior")
+  if (length(history_dims)) .mark_history_prior(mixture, history_dims[[1L]]) else mixture
 }
 
 .prior_atoms <- function(prior) {

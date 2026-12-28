@@ -2348,6 +2348,12 @@ def discrim_bayes(
     Set ``dim=2`` or ``dim=3`` for equal-covariance Tetrad, Triangle, Duo-Trio,
     or Same-Different. ``dim`` counts sensory dimensions, separately from the
     number of parameters being estimated.
+
+    In dimensions 2 and 3, Tetrad minimizes the sum of within-pair squared
+    distances, equivalently maximizing the separation between pair centroids.
+    Summed unsquared distances and closest-pair-first can select other pairings.
+    Ennis et al. (1998) is the univariate unspecified Tetrad reference, where
+    the two summed-distance rules coincide.
     """
     if not (0.0 < float(hdi_prob) < 1.0):
         raise ValueError(f"hdi_prob must be strictly in (0, 1), got {hdi_prob!r}")

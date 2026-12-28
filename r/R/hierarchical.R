@@ -136,8 +136,9 @@
 #'
 #' @param correct Integer vector of correct counts per observation.
 #' @param total Integer vector of trial counts per observation.
-#' @param dim Number of sensory dimensions. Dimensions 2 and 3 are supported
-#'   for tetrad, triangle and duo-trio.
+#' @param dim A whole numeric or integer scalar: `1`, `2`, `3`, `1L`, `2L`,
+#'   or `3L`. Matrices, arrays, and logical values are invalid.
+#'   Dimensions 2 and 3 support Tetrad, Triangle, and Duo-Trio.
 #' @param method Character string naming a 1D discrimination protocol (default
 #'   `"triangle"`).
 #' @param panelist_id Optional vector of panelist IDs (defaults to `seq_along(correct)`).
@@ -159,6 +160,11 @@
 #' @param refresh Progress refresh interval passed to `cmdstanr` (default `0L`).
 #' @return An object of class `"sensbayes_fit"` wrapping `posterior::draws_df`
 #'   and full-model convergence diagnostics.
+#' @details For Tetrad in dimensions 2 and 3, the model minimizes the sum of
+#'   within-pair squared distances, equivalently maximizing the separation
+#'   between pair centroids. Summed unsquared distances and closest-pair-first
+#'   can select other pairings. Ennis et al. (1998) is the univariate unspecified
+#'   Tetrad reference, where the two summed-distance rules coincide.
 #' @export
 hierarchical_discrim <- function(
     correct,

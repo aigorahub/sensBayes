@@ -26,7 +26,7 @@ from sensbayes.ranking import (
     _Sampling,
 )
 from sensbayes.results import BayesDiscrimResult
-from sensbayes.surrogates import CHEBYSHEV_PROTOCOLS, get_surrogate_spec
+from sensbayes.surrogates import CHEBYSHEV_PROTOCOLS, get_surrogate_spec, validate_dim
 
 _INV_SQRT2 = 1.0 / math.sqrt(2.0)
 _INV_SQRT6 = 1.0 / math.sqrt(6.0)
@@ -58,6 +58,7 @@ def pt_psi_and_log1m_psi(d_prime: Any, protocol: str, dim: int = 1) -> tuple[Any
     Both branches remain finite with well-defined autodiff gradients across all d' >= 0,
     preventing 0 * (-inf) = NaN in binomial log-likelihoods at large d'.
     """
+    dim = validate_dim(dim, protocol)
     d_pos = pt.maximum(pt.as_tensor_variable(d_prime, dtype="float64"), 0.0)
 
     if protocol == "twoafc":
@@ -236,6 +237,7 @@ def fit_hierarchical(
     cores: int | None = None,
 ) -> BayesDiscrimResult:
     """Fit hierarchical model in PyMC 6 using ``nutpie`` (default) or ``numpyro``."""
+    dim = validate_dim(dim, protocol)
     eff_sampler = "nutpie" if sampler is None else sampler.strip().lower()
     if eff_sampler not in ("nutpie", "numpyro"):
         raise ValueError(
@@ -348,6 +350,7 @@ def fit_hierarchical(
             timing_includes_jit = True
 
     return build_hierarchical_result(
+        dim=dim,
         idata=idata,
         protocol=protocol,
         engine="pymc",

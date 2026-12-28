@@ -12,7 +12,7 @@ from sensbayes.assurance import AssuranceResult
 from sensbayes.historical import HistoricalPriorResult, PriorConflictResult, prior_ess
 from sensbayes.ranking import BayesRankingResult, FrequentistRankingResult
 from sensbayes.results import BayesDiscrimResult
-from sensbayes.surrogates import log1m_psi, psi
+from sensbayes.surrogates import _dimension_note, log1m_psi, psi
 
 _Result = (
     BayesDiscrimResult
@@ -336,7 +336,7 @@ def _history(result: HistoricalPriorResult) -> str:
         f"has a mean of {mean} and a standard deviation of {sd}. "
         f"{size_text} {safeguard} "
         f"{_INTERNAL}"
-    )
+    ) + _dimension_note(result.dim, methods)
 
 
 def _conflict(result: PriorConflictResult) -> str:
@@ -349,13 +349,18 @@ def _conflict(result: PriorConflictResult) -> str:
         1 - result.posterior_robust_weight,
         exact_endpoints=result.prior_robust_weight == 0,
     )
-    return (
+    text = (
         f"Historical weight moves from {_percent(1 - result.prior_robust_weight)} "
         f"before the new study to {posterior} after it. {verdict} "
         f"The prior predictive p-value is {_percent(result.p_predictive)}. "
         f"The Bayes factor for the broad component against the historical one is "
         f"{result.bf_conflict:.3g}. {_INTERNAL}"
     )
+    if result.dim > 1:
+        text += (
+            f" The new test uses {_PROTOCOL_NAMES.get(result.method, result.method)}."
+        )
+    return text + _dimension_note(result.dim, (result.method,))
 
 
 def _connected_ranking(result: BayesRankingResult) -> str:
@@ -498,7 +503,7 @@ def _assurance(result: AssuranceResult) -> str:
             f" At the action standard, the chance of a false call is {_percent(error)} "
             "(boundary Type I error)."
         )
-    return text
+    return text + _dimension_note(result.dim, (result.protocol,))
 
 
 def interpret(
@@ -516,16 +521,9 @@ def interpret(
         if not 0 < prob < 1:
             raise ValueError("prob must be strictly between zero and one")
     if isinstance(result, BayesDiscrimResult):
-        text = _discrimination(result, delta, prob)
-        if result.dim > 1:
-            rule = {
-                "tetrad": "pairs the samples to minimize the sum of squared distances",
-                "triangle": "selects the closest pair by squared distance",
-                "duotrio": "chooses the smaller squared distance to the reference",
-                "samediff": "compares squared distance with a decision threshold",
-            }[result.protocol]
-            text += f" This model uses {result.dim} sensory dimensions and {rule}."
-        return text
+        return _discrimination(result, delta, prob) + _dimension_note(
+            result.dim, (result.protocol,)
+        )
     if isinstance(result, HistoricalPriorResult):
         return _history(result)
     if isinstance(result, PriorConflictResult):

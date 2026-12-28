@@ -172,8 +172,11 @@ Use dim=2 or dim=3 with equal-covariance Tetrad, Triangle, or Duo-Trio in Tier
 1, assurance, historical borrowing, and Tier 2. Tier 1 Same-Different also
 supports dim=2 or dim=3, with exact chi-square response probabilities. It
 does not have a single psi(). Directional protocols and Hexad require dim=1.
-Tetrad uses minimum summed squared distances. Unsquared distances can produce
-different pairings. A single product pair cannot identify dim and d-prime.
+Multidimensional Tetrad minimizes summed squared distances, equivalently
+maximizing pair-centroid separation. Summed unsquared Euclidean distances and
+closest-pair-first can select other pairings. Ennis et al. (1998) is the
+univariate unspecified Tetrad reference, where the two summed rules coincide.
+A single product pair cannot identify dim and d-prime.
 Run a dimensionality sensitivity check when the dimension is uncertain.
 Match dim in the historical studies, ESS, analysis and planning. Conflict
 checks inherit the dimension from history and reject an explicit mismatch.
@@ -202,7 +205,7 @@ hierarchical_discrim(correct, total, method="triangle", panelist_id=NULL,
                      adapt_delta=0.95, seed=NULL, refresh=0L, dim=1L)
 prior_from_history(studies, method=NULL, mu_prior=NULL, sigma_prior=NULL,
                    robust_weight=0.2, robust_prior=NULL, max_components=3L, l1_tol=0.01, dim=1L)
-prior_conflict(history, correct, total, method=NULL, dim=1L)
+prior_conflict(history, correct, total, method=NULL, dim=NULL)
 prior_ess(prior, method="tetrad", reference_prior=NULL, n_max=500L, dim=1L)
 ranking_bayes(rankings=NULL, counts=NULL, weights=NULL, soft_pmfs=NULL, products=NULL,
               reference=NULL, dependency="equal", order="low_to_high", dprime_prior=NULL,

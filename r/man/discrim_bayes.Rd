@@ -55,8 +55,9 @@ Not-A samples.}
 \item{hdi_prob}{Credible mass for default HDI (default \code{0.95}). Note that
 \code{fit$hdi_95} always stores the 95\% HDI regardless of \code{hdi_prob}.}
 
-\item{dim}{Number of sensory dimensions (1, 2 or 3). Dimensions 2 and 3
-are supported for tetrad, triangle, duo-trio and same-different.}
+\item{dim}{A whole numeric or integer scalar: \code{1}, \code{2}, \code{3}, \code{1L}, \code{2L},
+or \code{3L}. Matrices, arrays, and logical values are invalid.
+Dimensions 2 and 3 support Tetrad, Triangle, Duo-Trio, and Same-Different.}
 }
 \value{
 An object of class \code{"sensbayes_fit"}.
@@ -73,4 +74,10 @@ For \code{method = "AnotA"} (\code{"anota"} / \code{"A-not-A"}), arguments follo
 \code{sensR::AnotA(x1, n1, x2, n2)} semantics: \code{x1} (\code{hits}) is the number of
 "A"-answers on A-samples out of \code{n1} (\code{n_a}), and \code{x2} (\code{false_alarms}) is
 the number of "A"-answers on Not-A samples out of \code{n2} (\code{n_not_a}).
+
+For Tetrad in dimensions 2 and 3, the model minimizes the sum of
+within-pair squared distances, equivalently maximizing the separation
+between pair centroids. Summed unsquared distances and closest-pair-first
+can select other pairings. Ennis et al. (1998) is the univariate unspecified
+Tetrad reference, where the two summed-distance rules coincide.
 }

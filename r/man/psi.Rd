@@ -13,8 +13,9 @@ psi(d_prime, protocol, dim = 1L)
 camelCase names such as \code{"twoAFC"} / \code{"threeAFC"} and aliases such as
 \code{"2-AFC"} / \code{"3-AFC"}).}
 
-\item{dim}{Perceptual dimension (1, 2 or 3). Dimensions 2 and 3 use
-equal-covariance distance comparisons for triangle, tetrad and duo-trio.}
+\item{dim}{A whole numeric or integer scalar: \code{1}, \code{2}, \code{3}, \code{1L}, \code{2L},
+or \code{3L}. Matrices, arrays, and logical values are invalid. Dimensions
+2 and 3 support Tetrad, Triangle, and Duo-Trio.}
 }
 \value{
 Numeric vector of probabilities \verb{Psi(d')}.
@@ -24,4 +25,11 @@ Evaluates the Thurstonian psychometric function \verb{Psi(d')} for any supported
 1D protocol using exact closed forms (\code{twoAFC}, \code{duotrio}) or degree-32
 Chebyshev surrogates (\code{triangle}, \code{threeAFC}, \code{tetrad}, \code{hexad}) on \verb{[0, 8]}
 with a C1-smooth exponential tail approaching \code{1.0} for \verb{d' > 8}.
+}
+\details{
+For Tetrad in dimensions 2 and 3, the model minimizes the sum of
+within-pair squared distances, equivalently maximizing the separation
+between pair centroids. Summed unsquared distances and closest-pair-first
+can select other pairings. Ennis et al. (1998) is the univariate unspecified
+Tetrad reference, where the two summed-distance rules coincide.
 }

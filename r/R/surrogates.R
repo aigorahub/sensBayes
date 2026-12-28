@@ -67,8 +67,9 @@ normalize_protocol <- function(protocol) {
 }
 
 .validate_dim <- function(dim, protocol = NULL) {
-  if (!is.numeric(dim) || length(dim) != 1L || is.na(dim) || !dim %in% 1:3) {
-    stop("`dim` must be an integer in {1, 2, 3}.", call. = FALSE)
+  if (!is.numeric(dim) || length(dim) != 1L || !is.null(base::dim(dim)) ||
+      !is.finite(dim) || !dim %in% 1:3) {
+    stop("`dim` must be a whole numeric or integer scalar in {1, 2, 3}.", call. = FALSE)
   }
   if (dim != 1 && !is.null(protocol)) {
     if (protocol == "hexad") stop("Multidimensional hexad is not yet supported.", call. = FALSE)
@@ -79,12 +80,40 @@ normalize_protocol <- function(protocol) {
   as.integer(dim)
 }
 
+.dimension_metadata <- function(dim, protocols) {
+  if (!isTRUE(dim > 1L)) return(list())
+  result <- list(dim = dim)
+  if ("tetrad" %in% protocols) {
+    result$decision_rule <- "Summed squared distances (maximum pair-centroid separation)."
+  }
+  result
+}
+
+.dimension_note <- function(dim, protocols) {
+  if (!isTRUE(dim > 1L)) return("")
+  text <- sprintf(" This model uses %d sensory dimensions.", dim)
+  if ("tetrad" %in% protocols) {
+    text <- paste0(text, " For Tetrad it minimizes summed squared distances, ",
+                   "which maximizes the separation between pair centroids.")
+  } else if ("samediff" %in% protocols) {
+    text <- paste0(text, " It calls a pair the same when distance < tau.")
+  }
+  text
+}
+
 #' Get a Psychometric Chebyshev Specification
 #'
 #' @param protocol Character string naming a discrimination protocol.
-#' @param dim Perceptual dimension, 1, 2 or 3.
+#' @param dim A whole numeric or integer scalar: `1`, `2`, `3`, `1L`, `2L`,
+#'   or `3L`. Matrices, arrays, and logical values are invalid. Dimensions
+#'   2 and 3 support Tetrad, Triangle, and Duo-Trio.
 #' @return A list containing the coefficients, domain and exponential tail.
 #'   For dimensions 2 and 3, coefficients approximate the log failure probability.
+#' @details For Tetrad in dimensions 2 and 3, the model minimizes the sum of
+#'   within-pair squared distances, equivalently maximizing the separation
+#'   between pair centroids. Summed unsquared distances and closest-pair-first
+#'   can select other pairings. Ennis et al. (1998) is the univariate unspecified
+#'   Tetrad reference, where the two summed-distance rules coincide.
 #' @export
 get_surrogate_spec <- function(protocol, dim = 1L) {
   canon <- normalize_protocol(protocol)
@@ -161,10 +190,16 @@ p_guess <- function(protocol) {
 #' @param protocol Character string naming a 1D protocol (accepts `sensR`
 #'   camelCase names such as `"twoAFC"` / `"threeAFC"` and aliases such as
 #'   `"2-AFC"` / `"3-AFC"`).
-#' @param dim Perceptual dimension (1, 2 or 3). Dimensions 2 and 3 use
-#'   equal-covariance distance comparisons for triangle, tetrad and duo-trio.
+#' @param dim A whole numeric or integer scalar: `1`, `2`, `3`, `1L`, `2L`,
+#'   or `3L`. Matrices, arrays, and logical values are invalid. Dimensions
+#'   2 and 3 support Tetrad, Triangle, and Duo-Trio.
 #' @return Numeric vector of probabilities `Psi(d')`.
 #' @importFrom stats pnorm
+#' @details For Tetrad in dimensions 2 and 3, the model minimizes the sum of
+#'   within-pair squared distances, equivalently maximizing the separation
+#'   between pair centroids. Summed unsquared distances and closest-pair-first
+#'   can select other pairings. Ennis et al. (1998) is the univariate unspecified
+#'   Tetrad reference, where the two summed-distance rules coincide.
 #' @export
 psi <- function(d_prime, protocol, dim = 1L) {
   canon <- normalize_protocol(protocol)
@@ -208,9 +243,16 @@ psi <- function(d_prime, protocol, dim = 1L) {
 #'
 #' @param d_prime Numeric vector of sensitivity values `d'`.
 #' @param protocol Character string naming a 1D protocol.
-#' @param dim Perceptual dimension (1, 2 or 3).
+#' @param dim A whole numeric or integer scalar: `1`, `2`, `3`, `1L`, `2L`,
+#'   or `3L`. Matrices, arrays, and logical values are invalid. Dimensions
+#'   2 and 3 support Tetrad, Triangle, and Duo-Trio.
 #' @return Numeric vector of finite `log(1 - Psi(d'))` values.
 #' @importFrom stats pnorm
+#' @details For Tetrad in dimensions 2 and 3, the model minimizes the sum of
+#'   within-pair squared distances, equivalently maximizing the separation
+#'   between pair centroids. Summed unsquared distances and closest-pair-first
+#'   can select other pairings. Ennis et al. (1998) is the univariate unspecified
+#'   Tetrad reference, where the two summed-distance rules coincide.
 #' @export
 log1m_psi <- function(d_prime, protocol, dim = 1L) {
   canon <- normalize_protocol(protocol)

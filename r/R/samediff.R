@@ -1,7 +1,50 @@
 # Exact response probabilities for the squared-distance criterion. R's noncentral
 # pchisq may switch to subtraction in the upper tail at ncp >= 80. Sum the
 # nonnegative Poisson mixture in that regime and recover unresolved log tails.
+# Evaluate on centered radii if a Poisson series would be impractical.
+.samediff_radial_log_tail <- function(radius, center, dim, upper) {
+  dim <- .validate_dim(dim, "samediff")
+  if (radius == 0) return(if (upper) 0 else -Inf)
+  offset <- radius - center
+  if ((offset < 0) == upper) {
+    return(log1p(-exp(.samediff_radial_log_tail(radius, center, dim, !upper))))
+  }
+  if (abs(offset) / sqrt(2) > sqrt(.Machine$double.xmax)) return(-Inf)
+  scale <- 1 / max(abs(offset), 1)
+  direction <- if (upper) 1 else -1
+  endpoint <- if (upper) 40 else min(40, radius / scale)
+  rule <- .historical_gl(64L)
+  steps <- (rule$x + 1) * (endpoint / 2)
+  shift <- steps * scale
+  radial <- radius + direction * shift
+  density <- -abs(offset) * shift - .5 * shift^2
+  if (center == 0) {
+    density <- density + (dim - 1) * log(radial) -
+      ((dim / 2 - 1) * log(2) + lgamma(dim / 2))
+  } else {
+    log_product <- log(radial) + log(center)
+    if (dim == 2L) {
+      moderate <- log_product < log(1e6)
+      adjustment <- numeric(length(radial))
+      adjustment[moderate] <- log(besselI(exp(log_product[moderate]), 0, expon.scaled = TRUE))
+      inverse <- exp(-log_product[!moderate])
+      adjustment[!moderate] <- -.5 * (log(2 * pi) + log_product[!moderate]) +
+        log1p(inverse * (1 / 8 + inverse * 9 / 128))
+      density <- density + log(radial) + adjustment
+    } else {
+      cross <- exp(pmin(log_product, log(400)))
+      density <- density - .5 * log(2 * pi)
+      if (dim == 1L) density <- density + log1p(exp(-2 * cross)) else {
+        density <- density + log(radial) - log(center) + log(-expm1(-2 * cross))
+      }
+    }
+  }
+  -.5 * offset * offset + log(scale) + log(endpoint / 2) +
+    .prior_logsumexp(density + log(rule$w))
+}
+
 .samediff_log_tail <- function(x, df, ncp, upper) {
+  df <- .validate_dim(df, "samediff")
   x <- rep_len(x, max(length(x), length(ncp)))
   ncp <- rep_len(ncp, length(x))
   output <- numeric(length(x))
@@ -12,16 +55,21 @@
                                  lower.tail = !upper, log.p = TRUE)
   # R truncates the Poisson sum at small absolute error. The relative error
   # can still be large for tiny upper tails, so use the positive terms there.
-  fallback <- which(!central & (!direct | !is.finite(output) | (upper & output < -20)) &
+  fallback <- which(!central & (!direct | !is.finite(output) | output < -650 | (upper & output < -20)) &
                       x > 0 & is.finite(x) & is.finite(ncp))
   if (length(fallback)) {
     rate <- ncp[fallback] / 2
     z <- x[fallback] / 2
-    limits <- ceiling(pmax(rate, sqrt(rate * z)) + 16 * sqrt(rate + z + 1) + 80)
-    if (max(limits) > 200000) {
-      stop("Same-different tail exceeds numerical integration range.", call. = FALSE)
-    }
-    for (block in .history_blocks(length(fallback), max(limits) + 1)) {
+    limits <- ceiling(pmax(rate, sqrt(rate) * sqrt(z)) + 16 * sqrt(rate + z + 1) + 80)
+    large <- !is.finite(limits) | limits > 200000
+    output[fallback[large]] <- vapply(fallback[large], function(i) {
+      .samediff_radial_log_tail(sqrt(x[i]), sqrt(ncp[i]), df, upper)
+    }, numeric(1L))
+    fallback <- fallback[!large]
+    rate <- rate[!large]
+    limits <- limits[!large]
+    blocks <- if (length(fallback)) .history_blocks(length(fallback), max(limits) + 1) else list()
+    for (block in blocks) {
       i <- fallback[block]
       last <- max(limits[block])
       j <- rep.int(seq.int(0, last), length(i))
@@ -34,25 +82,42 @@
 }
 
 .samediff_response_logs <- function(d, tau, dim) {
-  x <- tau^2 / 2
-  ncp <- d^2 / 2
+  dim <- .validate_dim(dim, "samediff")
+  size <- max(length(d), length(tau))
+  radius <- rep_len(abs(tau) / sqrt(2), size)
+  center <- rep_len(abs(d) / sqrt(2), size)
+  limit <- sqrt(.Machine$double.xmax)
+  x <- rep(Inf, size)
+  ncp <- rep(Inf, size)
+  x[radius < limit] <- radius[radius < limit]^2
+  ncp[center < limit] <- center[center < limit]^2
+  extreme <- ncp >= 100000 | x > 1e7
+  diff_tail <- function(upper) {
+    result <- numeric(size)
+    result[!extreme] <- .samediff_log_tail(x[!extreme], dim, ncp[!extreme], upper)
+    result[extreme] <- vapply(which(extreme), function(i) {
+      .samediff_radial_log_tail(radius[i], center[i], dim, upper)
+    }, numeric(1L))
+    result
+  }
   list(stats::pchisq(x, dim, log.p = TRUE),
        stats::pchisq(x, dim, lower.tail = FALSE, log.p = TRUE),
-       .samediff_log_tail(x, dim, ncp, FALSE),
-       .samediff_log_tail(x, dim, ncp, TRUE))
+       diff_tail(FALSE), diff_tail(TRUE))
+}
+
+.samediff_rate_breaks <- function(yes, no) {
+  n <- yes + no + 1
+  p <- (yes + 0.5) / n
+  sd <- sqrt(p * (1 - p) / n)
+  pmax(0.5 / n, pmin(1 - 0.5 / n, p + sd * c(-9, -3, 0, 3, 9)))
 }
 
 .samediff_edges <- function(counts, dim, dp, tp, db, tb) {
-  rates <- function(yes, no) {
-    n <- yes + no + 1
-    p <- (yes + 0.5) / n
-    sd <- sqrt(p * (1 - p) / n)
-    pmax(0.5 / n, pmin(1 - 0.5 / n, p + sd * c(-9, -3, 0, 3, 9)))
-  }
+  dim <- .validate_dim(dim, "samediff")
   counts <- as.double(counts)
   ns <- sum(counts[1:2])
   nd <- sum(counts[3:4])
-  rates_tau <- if (ns > 0) rates(counts[1L], counts[2L]) else rates(counts[3L], counts[4L])
+  rates_tau <- if (ns > 0) .samediff_rate_breaks(counts[1L], counts[2L]) else .samediff_rate_breaks(counts[3L], counts[4L])
   extra_t <- sqrt(2 * stats::qchisq(rates_tau, dim))
   extra_d <- numeric(0)
   if (ns + nd > 1000 && (sum(counts[c(1L, 3L)]) == 0 || sum(counts[c(2L, 4L)]) == 0)) {
@@ -67,7 +132,7 @@
     yes <- counts[1L] + counts[3L]
     p <- (yes + 0.5) / (ns + nd + 1)
     pooled <- stats::qchisq(p, dim)
-    extra_t <- c(extra_t, sqrt(2 * stats::qchisq(rates(yes, ns + nd - yes), dim)))
+    extra_t <- c(extra_t, sqrt(2 * stats::qchisq(.samediff_rate_breaks(yes, ns + nd - yes), dim)))
     curvature <- (counts[3L] - nd * p) / (2 * p * (1 - p)) *
       (p - stats::pchisq(pooled, dim + 2))
     if (curvature > 0) {
@@ -75,10 +140,15 @@
     }
   }
   extra_t <- pmax(tb[1L], pmin(tb[2L], extra_t))
-  if (ns > 0 && nd > 0) {
-    for (t in extra_t) {
-      for (p in rates(counts[3L], counts[4L])) {
-        residual <- function(d) exp(.samediff_log_tail(t^2 / 2, dim, d^2 / 2, FALSE)) - p
+  if (nd >= 1000 || (ns > 0 && nd > 0)) {
+    for (t in unique(c(extra_t, tb))) {
+      for (p in .samediff_rate_breaks(counts[3L], counts[4L])) {
+        residual <- function(d) {
+          log_cdf <- if (d >= sqrt(200000) || t > sqrt(2e7)) {
+            .samediff_radial_log_tail(t / sqrt(2), d / sqrt(2), dim, FALSE)
+          } else .samediff_log_tail(t^2 / 2, dim, d^2 / 2, FALSE)
+          exp(log_cdf) - p
+        }
         if (residual(db[1L]) > 0 && residual(db[2L]) < 0) {
           extra_d <- c(extra_d, stats::uniroot(residual, db, tol = 1e-13)$root)
         }
@@ -91,32 +161,87 @@
                                  .prior_support_edges(tp, tb), extra_t)))
 }
 
+.samediff_conditional <- function(d, common, counts, dim, prior, bounds, rule, sharp) {
+  dim <- .validate_dim(dim, "samediff")
+  log_density <- mean <- second <- numeric(length(d))
+  for (start in seq.int(1L, length(d), by = 64L)) {
+    indices <- start:min(start + 63L, length(d))
+    values <- d[indices]
+    if (sharp) {
+      p <- .samediff_rate_breaks(counts[3L], counts[4L])
+      native <- values < sqrt(200000)
+      ridge <- outer(values, sqrt(2) * stats::qnorm(p), "+")
+      if (any(native)) {
+        selected <- values[native]
+        q <- stats::qchisq(rep(p, each = length(selected)), dim,
+                          ncp = rep(selected^2 / 2, length(p)))
+        ridge[native, ] <- sqrt(2 * q)
+      }
+      ridge[] <- pmax(bounds[1L], pmin(bounds[2L], ridge))
+      panels <- lapply(seq_along(values), function(i) {
+        .expand_gl_panels(sort(c(common, ridge[i, ])), rule)
+      })
+      tau <- do.call(rbind, lapply(panels, "[[", "x"))
+      weights <- do.call(rbind, lapply(panels, "[[", "w"))
+    } else {
+      panel <- .expand_gl_panels(common, rule)
+      tau <- matrix(rep(panel$x, each = length(values)), nrow = length(values))
+      weights <- matrix(rep(panel$w, each = length(values)), nrow = length(values))
+    }
+    lp <- matrix(.log_prior_vec(as.vector(tau), prior), nrow = length(values))
+    response <- .samediff_response_logs(rep(values, ncol(tau)), as.vector(tau), dim)
+    for (i in which(counts > 0)) lp <- lp + counts[i] * response[[i]]
+    lp[weights == 0] <- -Inf
+    peak <- apply(lp, 1L, max)
+    mass <- exp(lp - ifelse(is.finite(peak), peak, 0)) * weights
+    total <- rowSums(mass)
+    norm <- ifelse(total > 0, total, 1)
+    log_density[indices] <- peak + log(total)
+    mean[indices] <- rowSums(mass * tau) / norm
+    second[indices] <- rowSums(mass * tau^2) / norm
+  }
+  list(log_density = log_density, mean = mean, second = second)
+}
+
 .solve_samediff_multidimensional <- function(counts, dim, dp, tp, db, tb) {
+  dim <- .validate_dim(dim, "samediff")
   edges <- .samediff_edges(counts, dim, dp, tp, db, tb)
   rule <- .historical_gl(32L)
-  d <- .expand_gl_panels(edges$d, rule)
-  tau <- .expand_gl_panels(edges$tau, rule)
-  grid <- c(db[1L], d$x, db[2L])
-  log_posterior <- outer(.log_prior_vec(grid, .quadrature_prior(dp, db)),
-                         .log_prior_vec(tau$x, .quadrature_prior(tp, tb)), "+")
-  response <- .samediff_response_logs(rep(grid, length(tau$x)),
-                                     rep(tau$x, each = length(grid)), dim)
-  for (i in which(counts > 0)) log_posterior <- log_posterior + counts[i] * response[[i]]
-  peak <- max(log_posterior)
-  if (!is.finite(peak)) stop("Posterior normalization failed (zero probability mass).", call. = FALSE)
-  joint <- sweep(exp(log_posterior - peak), 2L, tau$w, "*")
-  density <- rowSums(joint)
-  interior <- seq_along(d$x) + 1L
-  norm <- sum(density[interior] * d$w)
-  if (norm <= 0) stop("Posterior normalization failed (zero probability mass).", call. = FALSE)
-  pdf <- density / norm
-  d_mass <- pdf[interior] * d$w
-  t_mass <- as.vector(crossprod(d$w, joint[interior, , drop = FALSE])) / norm
-  dm <- sum(d_mass * d$x)
-  tm <- sum(t_mass * tau$x)
-  list(grid = grid, weights = c(0, d_mass, 0), pdf = pdf,
-       cdf = .spectral_cdf_from_panels(pdf[interior], edges$d, rule),
-       mean = dm, sd = sqrt(sum(d_mass * (d$x - dm)^2)),
-       tau_summary = list(mean = tm, sd = sqrt(sum(t_mass * (tau$x - tm)^2))),
-       log_kernel = peak + log(norm))
+  sharp <- sum(as.double(counts[3:4])) >= 1000
+  d_prior <- .quadrature_prior(dp, db)
+  t_prior <- .quadrature_prior(tp, tb)
+
+  integrate <- function(d_edges) {
+    d <- .expand_gl_panels(d_edges, rule)
+    grid <- c(db[1L], d$x, db[2L])
+    marginal <- .samediff_conditional(grid, edges$tau, counts, dim, t_prior, tb, rule, sharp)
+    log_density <- marginal$log_density + .log_prior_vec(grid, d_prior)
+    peak <- max(log_density)
+    if (!is.finite(peak)) stop("Posterior normalization failed (zero probability mass).", call. = FALSE)
+    density <- exp(log_density - peak)
+    interior <- seq_along(d$x) + 1L
+    norm <- sum(density[interior] * d$w)
+    if (norm <= 0) stop("Posterior normalization failed (zero probability mass).", call. = FALSE)
+    pdf <- density / norm
+    mass <- pdf[interior] * d$w
+    dm <- sum(mass * d$x)
+    tm <- sum(mass * marginal$mean[interior])
+    list(grid = grid, weights = c(0, mass, 0), pdf = pdf,
+         cdf = .spectral_cdf_from_panels(pdf[interior], d_edges, rule),
+         mean = dm, sd = sqrt(sum(mass * (d$x - dm)^2)),
+         tau_summary = list(mean = tm, sd = sqrt(max(0, sum(mass * marginal$second[interior]) - tm^2))),
+         log_kernel = peak + log(norm))
+  }
+  fit <- integrate(edges$d)
+  if (!sharp) return(fit)
+  diagnostics <- function(x) c(x$mean, x$sd, unlist(x$tau_summary), x$log_kernel)
+  for (step in seq_len(3L)) {
+    edges$d <- sort(c(edges$d, (utils::head(edges$d, -1L) + utils::tail(edges$d, -1L)) / 2))
+    refined <- integrate(edges$d)
+    changes <- abs(diagnostics(refined) - diagnostics(fit))
+    tolerance <- max(1e-7, 8 * .Machine$double.eps * abs(refined$log_kernel))
+    if (max(changes[1:4]) < 1e-7 && changes[5L] < tolerance) return(refined)
+    fit <- refined
+  }
+  stop("Same-different quadrature did not converge.", call. = FALSE)
 }

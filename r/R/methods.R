@@ -234,7 +234,8 @@ summary.sensbayes_fit <- function(object, prob = NULL, include_panelists = FALSE
       )
     }
     rownames(df) <- df$parameter
-    if (isTRUE(object$dim > 1L)) df$dim <- object$dim
+    metadata <- .dimension_metadata(object$dim, object$protocol)
+    if (length(metadata)) df[names(metadata)] <- metadata
     return(df)
   }
 
@@ -272,7 +273,8 @@ summary.sensbayes_fit <- function(object, prob = NULL, include_panelists = FALSE
   })
   df <- do.call(rbind, rows)
   rownames(df) <- df$parameter
-  if (isTRUE(object$dim > 1L)) df$dim <- object$dim
+  metadata <- .dimension_metadata(object$dim, object$protocol)
+  if (length(metadata)) df[names(metadata)] <- metadata
   df
 }
 

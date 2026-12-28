@@ -11,7 +11,9 @@ log1m_psi(d_prime, protocol, dim = 1L)
 
 \item{protocol}{Character string naming a 1D protocol.}
 
-\item{dim}{Perceptual dimension (1, 2 or 3).}
+\item{dim}{A whole numeric or integer scalar: \code{1}, \code{2}, \code{3}, \code{1L}, \code{2L},
+or \code{3L}. Matrices, arrays, and logical values are invalid. Dimensions
+2 and 3 support Tetrad, Triangle, and Duo-Trio.}
 }
 \value{
 Numeric vector of finite \verb{log(1 - Psi(d'))} values.
@@ -20,4 +22,11 @@ Numeric vector of finite \verb{log(1 - Psi(d'))} values.
 Computes \verb{log(1 - Psi(d'))} directly in log-space for closed-form protocols
 and via the analytic C1 tail \verb{log(1 - p_max) - tail_rate * (d' - 8)} above
 \verb{d' = 8} for Chebyshev protocols, avoiding \code{-Inf} or \code{NaN} in log-likelihoods.
+}
+\details{
+For Tetrad in dimensions 2 and 3, the model minimizes the sum of
+within-pair squared distances, equivalently maximizing the separation
+between pair centroids. Summed unsquared distances and closest-pair-first
+can select other pairings. Ennis et al. (1998) is the univariate unspecified
+Tetrad reference, where the two summed-distance rules coincide.
 }

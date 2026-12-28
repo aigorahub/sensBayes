@@ -1655,9 +1655,15 @@
 #' @param tau_bounds Optional numeric length-2 integration bounds for `tau`.
 #' @param hdi_prob Credible mass for default HDI (default `0.95`). Note that
 #'   `fit$hdi_95` always stores the 95% HDI regardless of `hdi_prob`.
-#' @param dim Number of sensory dimensions (1, 2 or 3). Dimensions 2 and 3
-#'   are supported for tetrad, triangle, duo-trio and same-different.
+#' @param dim A whole numeric or integer scalar: `1`, `2`, `3`, `1L`, `2L`,
+#'   or `3L`. Matrices, arrays, and logical values are invalid.
+#'   Dimensions 2 and 3 support Tetrad, Triangle, Duo-Trio, and Same-Different.
 #' @return An object of class `"sensbayes_fit"`.
+#' @details For Tetrad in dimensions 2 and 3, the model minimizes the sum of
+#'   within-pair squared distances, equivalently maximizing the separation
+#'   between pair centroids. Summed unsquared distances and closest-pair-first
+#'   can select other pairings. Ennis et al. (1998) is the univariate unspecified
+#'   Tetrad reference, where the two summed-distance rules coincide.
 #' @export
 discrim_bayes <- function(
     correct = NULL,

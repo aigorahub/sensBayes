@@ -21,7 +21,8 @@ prior_ess(
 
 \item{n_max}{Search limit, an integer from 1 through 2000.}
 
-\item{dim}{Number of sensory dimensions in the reference test.}
+\item{dim}{A whole numeric or integer scalar: \code{1}, \code{2}, \code{3}, \code{1L}, \code{2L},
+or \code{3L}. Matrices, arrays, and logical values are invalid.}
 }
 \value{
 Trial-equivalent size, with logical attribute \code{capped}.
@@ -30,4 +31,11 @@ Trial-equivalent size, with logical attribute \code{capped}.
 Compare prior variance on \verb{[0, 8]} to the predictive expected posterior
 variance under a reference prior. The first integer crossing is located
 by sequential search and interpolated between adjacent trial counts.
+}
+\details{
+For Tetrad in dimensions 2 and 3, the model minimizes the sum of
+within-pair squared distances, equivalently maximizing the separation
+between pair centroids. Summed unsquared distances and closest-pair-first
+can select other pairings. Ennis et al. (1998) is the univariate unspecified
+Tetrad reference, where the two summed-distance rules coincide.
 }

@@ -1,4 +1,7 @@
 import importlib.util
+import json
+import pickle
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
@@ -6,6 +9,7 @@ import pytest
 from scipy import stats
 
 from sensbayes import (
+    Prior,
     assurance,
     discrim_bayes,
     evaluate_conflict,
@@ -127,9 +131,17 @@ def test_historical_conflict_dimension(dim):
     )
     assert history.dim == dim
     assert prior_ess(history.prior, dim=dim, n_max=12) > 0
-    assert evaluate_conflict(history, 20, 30) == history.evaluate_conflict(
-        20, 30, dim=dim
-    )
+    conflict = evaluate_conflict(history, 20, 30)
+    assert conflict == history.evaluate_conflict(20, 30, dim=dim)
+    assert conflict.method == "tetrad" and conflict.dim == dim
+    for result in (
+        history,
+        conflict,
+        assurance(method="tetrad", sample_size=25, dim=dim),
+    ):
+        assert ("dim" in result.summary()) == (dim > 1)
+        assert ("squared distances" in repr(result)) == (dim > 1)
+        assert ("pair centroids" in result.interpret()) == (dim > 1)
     other_dim = 2 if dim == 1 else 1
     with pytest.raises(ValueError, match="history.dim"):
         evaluate_conflict(history, 20, 30, dim=other_dim)
@@ -139,7 +151,9 @@ def test_historical_conflict_dimension(dim):
         )
 
 
-@pytest.mark.parametrize("dim", [True, np.bool_(False), 0, 4, 2.0, "2"])
+@pytest.mark.parametrize(
+    "dim", [True, np.bool_(False), 0, 4, 2.0, "2", np.array(2), np.array([2])]
+)
 def test_dim_validation(dim):
     with pytest.raises(ValueError, match="integer"):
         psi(1, "tetrad", dim)
@@ -183,3 +197,128 @@ def test_dim_two_real_hierarchical_sampling(backend, sampler):
     assert np.isfinite(fit.mean) and fit.mean > 0
     assert fit.posterior_draws is not None
     assert fit.posterior_draws["dprime_pop"].shape == (2, 80)
+
+
+def test_same_different_sparse_sharp_ridge():
+    # Independent integral in the different-pair probability coordinate,
+    # centered on p=0.5 with the inverse noncentral chi-square Jacobian.
+    fit = discrim_bayes(method="samediff", dim=2, data=(0, 0, 500_000, 500_000))
+    expected = [
+        1.0515604410463,
+        0.7593401119115,
+        0.0,
+        2.4876211795197,
+        -14.2830622303674,
+    ]
+    actual = [fit.mean, fit.sd, *fit.hdi(), fit.log_marginal_likelihood]
+    np.testing.assert_allclose(actual, expected, atol=2e-8, rtol=0)
+    assert "distance < tau" in fit.interpret()
+
+
+def test_samediff_subnormal_and_overflowing_squares():
+    d = np.array([0.1, 1e200, 1e200, 0.1])
+    tau = np.array([54.6, 1e200, 0.1, 1e200])
+    ss, ds, sd, dd = _response_logs(d, tau, 2)
+    assert dd[0] == pytest.approx(-743.921559777351, abs=1e-10)
+    np.testing.assert_allclose(np.logaddexp(ss, ds), 0, atol=1e-12)
+    np.testing.assert_allclose(np.logaddexp(sd, dd), 0, atol=1e-12)
+    assert sd[1] == pytest.approx(-np.log(2), abs=1e-12)
+    assert dd[1] == pytest.approx(-np.log(2), abs=1e-12)
+    assert np.isneginf(sd[2]) and np.isneginf(dd[3])
+
+
+@pytest.mark.parametrize("dim", [True, 1.0, np.array(2), 4])
+def test_samediff_internal_dimension_validation(dim):
+    with pytest.raises(ValueError, match="integer"):
+        _response_logs(np.array([1.0]), np.array([1.0]), dim)
+
+
+def test_nested_historical_prior_dimension_survives_serialization():
+    studies = [(17, 30), (19, 30), (18, 30)]
+    history = prior_from_history(studies, "tetrad", dim=2, max_components=1, l1_tol=0.5)
+    other = prior_from_history(studies, "tetrad", dim=3, max_components=1, l1_tol=0.5)
+    wrapped = Prior.mixture([history.prior, Prior.half_normal()], [1, 1])
+    nested = Prior.mixture([wrapped, Prior.half_normal()], [1, 1])
+    assert nested.from_history and nested.history_dim == 2
+    assert json.loads(json.dumps(nested.to_dict()))["history_dim"] == 2
+    restored = pickle.loads(pickle.dumps(nested))
+    assert restored.from_history and restored.history_dim == 2
+    with pytest.raises(ValueError, match="conflicting history_dim"):
+        Prior.mixture([restored, other.prior], [1, 1])
+    for mismatched in (1, 3):
+        with pytest.raises(ValueError, match="historical prior"):
+            discrim_bayes(
+                20, 30, method="tetrad", dprime_prior=restored, dim=mismatched
+            )
+        for params in ({"analysis_prior": restored}, {"design_prior": restored}):
+            with pytest.raises(ValueError, match="historical prior"):
+                assurance(method="tetrad", sample_size=20, dim=mismatched, **params)
+        with pytest.raises(ValueError, match="historical prior"):
+            prior_ess(restored, dim=mismatched)
+    with pytest.raises(ValueError, match="historical prior"):
+        evaluate_conflict(replace(other, prior=restored), 20, 30)
+    with pytest.raises(ValueError, match="historical prior"):
+        evaluate_conflict(replace(other, robust_component=history.map_prior), 20, 30)
+    with pytest.raises(ValueError, match="historical prior"):
+        prior_ess(other.prior, reference_prior=history.map_prior, dim=3)
+    with pytest.raises(ValueError, match="historical prior"):
+        prior_from_history(studies, "tetrad", robust_prior=history.map_prior, dim=3)
+
+
+@pytest.mark.parametrize(
+    "backend",
+    [
+        pytest.param("numpyro", marks=pytest.mark.bayes_numpyro),
+        pytest.param("pymc", marks=pytest.mark.bayes_pymc),
+    ],
+)
+def test_direct_backend_links_validate_dimensions(backend):
+    pytest.importorskip(backend)
+    if backend == "numpyro":
+        from sensbayes.backends.numpyro_backend import jax_psi_and_log1m_psi as link
+    else:
+        from sensbayes.backends.pymc_backend import pt_psi_and_log1m_psi as link
+    with pytest.raises(ValueError, match="requires dim=1"):
+        link(1.0, "twoafc", 2)
+    for bad in (True, 1.0, np.array(1)):
+        with pytest.raises(ValueError, match="integer"):
+            link(1.0, "twoafc", bad)
+
+
+@pytest.mark.slow
+@pytest.mark.bayes_pymc
+def test_multidimensional_backend_parity():
+    jax = pytest.importorskip("jax")
+    pt = pytest.importorskip("pytensor.tensor")
+    pytensor = pytest.importorskip("pytensor")
+    pytest.importorskip("numpyro")
+    pytest.importorskip("pymc")
+    from sensbayes.backends.numpyro_backend import _jax_x64, jax_psi_and_log1m_psi
+    from sensbayes.backends.pymc_backend import pt_psi_and_log1m_psi
+
+    d = np.array([0.0, 0.001, 1.0, 3.0, 7.9, 8.0, 8.000001, 40.0, 100.0])
+    x = pt.vector(dtype="float64")
+    with _jax_x64():
+        for method in METHODS:
+            for dim in (2, 3):
+                p, q = pt_psi_and_log1m_psi(x, method, dim)
+                p_pt, q_pt, dq_pt = pytensor.function([x], [p, q, pt.grad(q.sum(), x)])(
+                    d
+                )
+
+                def log_failure(value):
+                    return jax_psi_and_log1m_psi(value, method, dim)[1].sum()
+
+                p_jax, q_jax = jax_psi_and_log1m_psi(d, method, dim)
+                dq_jax = jax.grad(log_failure)(d)
+                np.testing.assert_allclose(
+                    p_pt, psi(d, method, dim), atol=1e-13, rtol=0
+                )
+                np.testing.assert_allclose(
+                    q_pt, log1m_psi(d, method, dim), atol=1e-12, rtol=0
+                )
+                np.testing.assert_allclose(p_jax, p_pt, atol=1e-13, rtol=0)
+                np.testing.assert_allclose(q_jax, q_pt, atol=1e-12, rtol=0)
+                np.testing.assert_allclose(dq_jax, dq_pt, atol=1e-12, rtol=0)
+                slope = -get_surrogate_spec(method, dim).tail_rate
+                np.testing.assert_allclose(dq_pt[5:], slope, atol=1e-12, rtol=0)

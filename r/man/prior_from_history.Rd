@@ -33,7 +33,8 @@ normals with locations 0, scales 2 and 1, and bounds \verb{[-4, 8]} and \verb{[0
 
 \item{l1_tol}{Positive total-line L1 approximation tolerance.}
 
-\item{dim}{Number of sensory dimensions shared by every study.}
+\item{dim}{A whole numeric or integer scalar: \code{1}, \code{2}, \code{3}, \code{1L}, \code{2L},
+or \code{3L}. Matrices, arrays, and logical values are invalid.}
 }
 \value{
 A \code{sensbayes_historical_prior} list with \code{prior} ready for analysis,
@@ -45,4 +46,11 @@ A \code{sensbayes_historical_prior} list with \code{prior} ready for analysis,
 A bounded hierarchical truncated-normal model pools binomial sensory tests
 on the d-prime scale. A deterministic mixture approximates its predictive
 density and can include a vague safeguard for new data.
+}
+\details{
+For Tetrad in dimensions 2 and 3, the model minimizes the sum of
+within-pair squared distances, equivalently maximizing the separation
+between pair centroids. Summed unsquared distances and closest-pair-first
+can select other pairings. Ennis et al. (1998) is the univariate unspecified
+Tetrad reference, where the two summed-distance rules coincide.
 }

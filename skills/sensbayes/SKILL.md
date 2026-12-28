@@ -32,8 +32,11 @@ Use Tier 1 for unreplicated discrimination and for aggregate rankings of two or 
 
 For equal-covariance Tetrad, Triangle, Duo-Trio, and Same-Different, use
 `dim=2` or `dim=3` to check sensitivity to the assumed sensory dimension.
-Tetrad minimizes summed squared distances. A single product pair cannot
-identify dimension and d-prime. Use the same dimension for the analysis,
+Multidimensional Tetrad minimizes summed squared distances, equivalently
+maximizing pair-centroid separation. Summed unsquared Euclidean distances and
+closest-pair-first can select other pairings. Ennis et al. (1998) is the
+univariate unspecified Tetrad reference, where the two summed rules coincide.
+A single product pair cannot identify dimension and d-prime. Use the same dimension for the analysis,
 historical borrowing, conflict checks, and assurance where supported.
 
 ## Explain the result

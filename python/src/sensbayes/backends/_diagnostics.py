@@ -77,6 +77,7 @@ def build_hierarchical_result(
     compile_sec: float | None = None,
     sample_sec: float | None = None,
     timing_includes_jit: bool = False,
+    dim: int = 1,
 ) -> BayesDiscrimResult:
     """Extract standardized posterior arrays and ArviZ 1.x diagnostics."""
     post_ds = idata["posterior"].to_dataset()
@@ -189,6 +190,7 @@ def build_hierarchical_result(
 
     return BayesDiscrimResult(
         protocol=protocol,
+        dim=dim,
         engine=engine,
         sampler=sampler,
         mean=mean_val,

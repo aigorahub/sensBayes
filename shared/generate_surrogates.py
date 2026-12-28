@@ -857,16 +857,36 @@ def multidimensional_log_failure(
     """
     nodes, weights = special.roots_legendre(order)
     radius = 11.0 * (nodes + 1)
+    if dim == 1:
+        # Smaller panels avoid sensitivity to the endpoint weights of one
+        # large Gauss rule when the radial density is positive at zero.
+        edges = np.array([0.0, 4.0, 9.0, 14.0, 22.0])
+        half = np.diff(edges)[:, None] / 2
+        radius = (edges[:-1, None] + half * (nodes + 1)).ravel()
+        radius_weights = (half * weights).ravel()
+    else:
+        radius_weights = 22.0 * weights * radius
     square = radius**2
-    jacobian = 22.0 * weights * radius
+
+    def radial_density(noncentrality):
+        if dim == 1:
+            shift = np.sqrt(noncentrality)
+            return stats.norm.pdf(radius - shift) + stats.norm.pdf(radius + shift)
+        return stats.ncx2.pdf(square, dim, noncentrality)
+
     r = np.asarray(effects, dtype=float)[..., None] ** 2
     if protocol == "tetrad":
-        survival = stats.chi2.sf(square, dim)
-        integrand = stats.ncx2.pdf(square, dim, r) * survival * (2 - survival)
+        survival = 2 * special.ndtr(-radius) if dim == 1 else stats.chi2.sf(square, dim)
+        integrand = radial_density(r) * survival * (2 - survival)
     elif protocol == "duotrio":
         l0 = r * (2 - np.sqrt(3)) / 6
         l1 = r * (2 + np.sqrt(3)) / 6
-        integrand = stats.ncx2.pdf(square, dim, l1) * stats.ncx2.sf(square, dim, l0)
+        if dim == 1:
+            shift = np.sqrt(l0)
+            survival = special.ndtr(shift - radius) + special.ndtr(-shift - radius)
+        else:
+            survival = stats.ncx2.sf(square, dim, l0)
+        integrand = radial_density(l1) * survival
     elif protocol == "triangle":
         # Given R=||v||, project u onto v. The parallel component is N(0,1)
         # and the remaining squared length is central chi-square(dim - 1).
@@ -886,10 +906,10 @@ def multidimensional_log_failure(
                 * stats.chi2.sf(threshold, dim - 1),
                 axis=1,
             )
-        integrand = stats.ncx2.pdf(square, dim, 2 * r / 3) * cond
+        integrand = radial_density(2 * r / 3) * cond
     else:
         raise ValueError(f"No multidimensional reference for {protocol!r}")
-    return np.asarray(np.log(np.sum(jacobian * integrand, axis=-1)))
+    return np.asarray(np.log(np.sum(radius_weights * integrand, axis=-1)))
 
 
 def fit_multidimensional() -> dict:

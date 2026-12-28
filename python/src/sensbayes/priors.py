@@ -145,11 +145,14 @@ class Prior:
             )
         atomic: list[Prior] = []
         logs: list[float] = []
+        history_dims: set[int] = set()
         for component, weight in zip(components, weights, strict=True):
             if not isinstance(component, Prior):
                 raise ValueError("Every mixture component must be a Prior")
             if not isinstance(weight, Real) or not math.isfinite(weight) or weight <= 0:
                 raise ValueError("Mixture weights must be positive finite numbers")
+            if component.from_history:
+                history_dims.add(component.history_dim)
             log_weight = math.log(weight)
             if component.family == "mixture":
                 atomic.extend(component.components)
@@ -159,6 +162,10 @@ class Prior:
                 logs.append(log_weight)
         if len(atomic) > 16:
             raise ValueError("A mixture can have at most 16 atomic components")
+        if len(history_dims) > 1:
+            raise ValueError(
+                "Cannot mix historical priors with conflicting history_dim values"
+            )
         normalization = float(special.logsumexp(logs))
         return cls(
             "mixture",
@@ -166,6 +173,8 @@ class Prior:
             upper=max(c.support[1] for c in atomic),
             components=tuple(atomic),
             _log_weights=tuple(value - normalization for value in logs),
+            from_history=bool(history_dims),
+            history_dim=next(iter(history_dims), 1),
         )
 
     @property
@@ -396,6 +405,8 @@ class Prior:
             raise ValueError(f"Unknown prior family {self.family!r}")
         if self.from_history:
             spec["from_history"] = True
+            if self.history_dim > 1:
+                spec["history_dim"] = self.history_dim
         return spec
 
 

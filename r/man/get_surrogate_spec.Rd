@@ -9,7 +9,9 @@ get_surrogate_spec(protocol, dim = 1L)
 \arguments{
 \item{protocol}{Character string naming a discrimination protocol.}
 
-\item{dim}{Perceptual dimension, 1, 2 or 3.}
+\item{dim}{A whole numeric or integer scalar: \code{1}, \code{2}, \code{3}, \code{1L}, \code{2L},
+or \code{3L}. Matrices, arrays, and logical values are invalid. Dimensions
+2 and 3 support Tetrad, Triangle, and Duo-Trio.}
 }
 \value{
 A list containing the coefficients, domain and exponential tail.
@@ -17,4 +19,11 @@ For dimensions 2 and 3, coefficients approximate the log failure probability.
 }
 \description{
 Get a Psychometric Chebyshev Specification
+}
+\details{
+For Tetrad in dimensions 2 and 3, the model minimizes the sum of
+within-pair squared distances, equivalently maximizing the separation
+between pair centroids. Summed unsquared distances and closest-pair-first
+can select other pairings. Ennis et al. (1998) is the univariate unspecified
+Tetrad reference, where the two summed-distance rules coincide.
 }

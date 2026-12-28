@@ -86,13 +86,14 @@ jobs:
         run: |
           Rscript -e '
             stopifnot(as.character(cmdstanr::cmdstan_version()) == Sys.getenv("CMDSTAN_VERSION"))
-            result <- testthat::test_local("r", filter = "^stan(-ranking)?$", reporter = "summary")
+            result <- testthat::test_local("r", filter = "^(stan(-ranking)?|multidimensional)$", reporter = "summary")
             summary <- as.data.frame(result)
             files <- basename(summary$file)
-            ranking_summary <- summary[files == "test-stan-ranking.R", ]
-            stopifnot(all(c("test-stan.R", "test-stan-ranking.R") %in% files),
+            strict <- c("test-stan-ranking.R", "test-multidimensional.R")
+            strict_summary <- summary[files %in% strict, ]
+            stopifnot(all(c("test-stan.R", strict) %in% files),
                       sum(summary$failed) == 0L, sum(summary$error) == 0L,
-                      sum(ranking_summary$warning) == 0L, !any(summary$skipped))
+                      sum(strict_summary$warning) == 0L, !any(summary$skipped))
           '
 
   r-dashboard:

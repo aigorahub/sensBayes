@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import math
+from collections.abc import Collection
 from dataclasses import dataclass, field
 from functools import lru_cache
 from importlib import resources
@@ -125,8 +126,41 @@ def validate_dim(dim: int, protocol: str | None = None) -> int:
     return int(dim)
 
 
+_TETRAD_RULE = "Summed squared distances (maximum pair-centroid separation)."
+
+
+def _dimension_metadata(dim: int, protocols: Collection[str]) -> dict[str, int | str]:
+    if dim == 1:
+        return {}
+    metadata: dict[str, int | str] = {"dim": dim}
+    if "tetrad" in protocols:
+        metadata["decision_rule"] = _TETRAD_RULE
+    return metadata
+
+
+def _dimension_note(dim: int, protocols: Collection[str]) -> str:
+    if dim == 1:
+        return ""
+    text = f" This model uses {dim} sensory dimensions."
+    if "tetrad" in protocols:
+        text += (
+            " For Tetrad it minimizes summed squared distances, which maximizes "
+            "the separation between pair centroids."
+        )
+    elif "samediff" in protocols:
+        text += " It calls a pair the same when distance < tau."
+    return text
+
+
 def get_surrogate_spec(protocol: str, dim: int = 1) -> SurrogateSpec:
-    """Return the Chebyshev specification for the protocol and dimension."""
+    """Return the Chebyshev specification for the protocol and dimension.
+
+    In dimensions 2 and 3, Tetrad minimizes the sum of within-pair squared
+    distances, equivalently maximizing the separation between pair centroids.
+    Summed unsquared distances and closest-pair-first can select other pairings.
+    Ennis et al. (1998) is the univariate unspecified Tetrad reference, where
+    the two summed-distance rules coincide.
+    """
     canon = normalize_protocol(protocol)
     dim = validate_dim(dim, canon)
     if dim == 1 and canon not in CHEBYSHEV_PROTOCOLS:
@@ -218,6 +252,12 @@ def psi(d_prime: ArrayLike, protocol: str, dim: int = 1) -> NDArray[np.float64]:
     ``1 - (1 - p_max) * exp(-tail_rate * (d' - 8))``.
     For ``dim=2`` or ``dim=3``, Tetrad, Triangle and Duo-Trio use a
     degree-56 Chebyshev approximation to the log failure probability.
+
+    In dimensions 2 and 3, Tetrad minimizes the sum of within-pair squared
+    distances, equivalently maximizing the separation between pair centroids.
+    Summed unsquared distances and closest-pair-first can select other pairings.
+    Ennis et al. (1998) is the univariate unspecified Tetrad reference, where
+    the two summed-distance rules coincide.
     """
     canon = normalize_protocol(protocol)
     dim = validate_dim(dim, canon)
@@ -268,6 +308,12 @@ def log1m_psi(d_prime: ArrayLike, protocol: str, dim: int = 1) -> NDArray[np.flo
 
     Uses ``log_ndtr`` for closed-form tails and the direct analytic log-tail
     ``log(1 - p_max) - tail_rate * (d' - 8)`` for ``d' > 8`` on Chebyshev protocols.
+
+    In dimensions 2 and 3, Tetrad minimizes the sum of within-pair squared
+    distances, equivalently maximizing the separation between pair centroids.
+    Summed unsquared distances and closest-pair-first can select other pairings.
+    Ennis et al. (1998) is the univariate unspecified Tetrad reference, where
+    the two summed-distance rules coincide.
     """
     canon = normalize_protocol(protocol)
     dim = validate_dim(dim, canon)
