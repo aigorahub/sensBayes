@@ -40,27 +40,39 @@ def _display_table(frame: pd.DataFrame) -> pd.DataFrame:
     for name in display:
         values = display[name]
         if name.startswith("P(") or name in {"Assurance", "rhat"}:
-            display[name] = values.map(lambda x: "—" if pd.isna(x) else f"{x:.4f}")
+            display[name] = values.map(lambda x: "—" if pd.isna(x) else f"{x:z.4f}")
         elif name in {"ess_bulk", "ess_tail"}:
-            display[name] = values.map(lambda x: "—" if pd.isna(x) else f"{x:.0f}")
+            display[name] = values.map(lambda x: "—" if pd.isna(x) else f"{x:z.0f}")
         elif pd.api.types.is_float_dtype(values) and values.isna().any():
             display[name] = values.map(
-                lambda x: f"{x:.4f}" if not pd.isna(x) and math.isfinite(x) else "—"
+                lambda x: f"{x:z.4f}" if not pd.isna(x) and math.isfinite(x) else "—"
             )
         elif pd.api.types.is_float_dtype(values):
-            display[name] = values.round(4)
+            rounded = values.round(4)
+            display[name] = rounded.mask(rounded == 0, 0.0)
         elif values.isna().any():
             display[name] = values.map(lambda x: "—" if pd.isna(x) else str(x))
     return display
 
 
-def _table(frame: pd.DataFrame) -> None:
+def _table(frame: pd.DataFrame, *, literal_text: bool = False) -> None:
     def escape(value: Any) -> Any:
-        return (
-            "\\" + value if isinstance(value, str) and value.startswith(">") else value
-        )
+        if not isinstance(value, str):
+            return value
+        if literal_text:
+            return _markdown_literal(value)
+        return "\\" + value if value.startswith(">") else value
 
-    st.table(frame.map(escape))
+    display = frame.map(escape)
+    if literal_text:
+        # Indexed parameters can include user-supplied labels inside brackets.
+        display = display.rename(
+            index=lambda label: (
+                escape(label) if isinstance(label, str) and "[" in label else label
+            ),
+            columns=escape,
+        )
+    st.table(display)
 
 
 def _warning_text(message: Warning | str) -> str:
@@ -150,20 +162,16 @@ def _prior(
     )
     families = (*h.PRIOR_FAMILIES, *historical) if history_role else h.PRIOR_FAMILIES
 
-    def display(name: str) -> str:
-        if name == "Your past tests" and _history_text()[1]:
-            return "Your past tests (sample data)"
-        return name
-
     family = st.selectbox(
         label,
         families,
-        format_func=display,
         index=h.PRIOR_FAMILIES.index(default),
         key=key,
         on_change=on_change,
     )
     if history_role and family in historical:
+        if family == "Your past tests" and _history_text()[1]:
+            st.caption("Your past tests (sample data)")
         return _historical_prior(family, history_role)
     loc, scale, lower, upper = 0.0, default_scale, 0.0, 8.0
     if family in ("Normal", "TruncatedNormal"):
@@ -934,7 +942,7 @@ def _hierarchical() -> None:
                 language=None,
             )
             if frame is not None:
-                _table(frame.head(12))
+                _table(frame.head(12), literal_text=True)
             return
         if st.session_state.get("tier2-prev-dataset") != dataset:
             st.session_state["tier2-method"] = method_default
@@ -1012,7 +1020,7 @@ def _hierarchical() -> None:
         snapshot: FitSnapshot | None = st.session_state.get("tier2-fit")
         if snapshot is None:
             if frame is not None:
-                _table(frame.head(12))
+                _table(frame.head(12), literal_text=True)
             return
         if (dataset, text, groups, options) != (
             snapshot.dataset,
@@ -1060,7 +1068,7 @@ def _hierarchical() -> None:
                 f"σ prior {h.prior_code(snapshot.options['sigma_prior'])} · "
                 f"{snapshot.timestamp}"
             )
-            _table(_display_table(summary))
+            _table(_display_table(summary), literal_text=True)
             _download(summary, "hierarchical-summary.csv", index=True)
             st.code(
                 h.generate_hierarchical_code(
@@ -1080,7 +1088,7 @@ class RankingSnapshot:
     warnings: tuple[str, ...]
 
 
-def _ranking_plain(text: str) -> str:
+def _markdown_literal(text: str) -> str:
     return re.sub(r"([\\`*_{}\[\]()#+.!|~$<>&-])", r"\\\1", text)
 
 
@@ -1298,19 +1306,19 @@ def _ranking_mle_fit(
 def _ranking_lrt_caption(mle: FrequentistRankingResult) -> None:
     caption = h.ranking_mle_caption(mle)
     if caption:
-        st.caption(_ranking_plain(caption))
+        st.caption(_markdown_literal(caption))
 
 
 def _ranking_correlations(correlation: Any) -> None:
     if correlation is None:
         return
     adjacent = np.diag(correlation, k=1)
-    values = ", ".join(f"{value:.2f}" for value in adjacent)
+    values = ", ".join(h.format_dprime(value) for value in adjacent)
     st.text(f"Adjacent rank correlations: {values}")
     if len(adjacent) == 3:
         st.text(
-            f"Lowest pair V₁₂ = {adjacent[0]:.2f}. "
-            f"Highest pair V₃₄ = {adjacent[-1]:.2f}."
+            f"Lowest pair V₁₂ = {h.format_dprime(adjacent[0])}. "
+            f"Highest pair V₃₄ = {h.format_dprime(adjacent[-1])}."
         )
 
 
@@ -1332,9 +1340,9 @@ def _render_ranking_mle_only(
 ) -> None:
     mle = _ranking_mle_fit(data, opts)
     if not mle.converged:
-        st.warning(_ranking_plain(mle.status_message))
+        st.warning(_markdown_literal(mle.status_message))
         return
-    _takeaway(_ranking_plain(h.ranking_mle_takeaway(mle)), "ranking")
+    _takeaway(_markdown_literal(h.ranking_mle_takeaway(mle)), "ranking")
     st.markdown("#### Product locations")
     _chart(h.make_ranking_comparison_figure(None, mle, opts.level), "rank-locations")
     st.markdown("#### Product summary")
@@ -1367,10 +1375,10 @@ def _render_ranking(
         else None
     )
     for message in snapshot.warnings:
-        st.warning(_ranking_plain(_warning_text(message)))
-    _takeaway(_ranking_plain(h.ranking_takeaway(fit, snapshot.data)), "ranking")
+        st.warning(_markdown_literal(_warning_text(message)))
+    _takeaway(_markdown_literal(h.ranking_takeaway(fit, snapshot.data)), "ranking")
     if mle is not None and not mle.converged:
-        st.warning(_ranking_plain(mle.status_message))
+        st.warning(_markdown_literal(mle.status_message))
     if tier == 2:
         for col, (key, title) in zip(
             st.columns(4),
@@ -1525,7 +1533,7 @@ def _ranking() -> None:
     try:
         data = _ranking_editor() if preset == "Your data" else presets[preset]
     except ValueError as error:
-        st.error(_ranking_plain(str(error)))
+        st.error(_markdown_literal(str(error)))
         return
     if data is None:
         return
@@ -1575,7 +1583,7 @@ def _ranking() -> None:
         opts.mle_arguments(data)
         tier = h.ranking_tier(data, dependency, False)
     except ValueError as error:
-        result.error(_ranking_plain(str(error)))
+        result.error(_markdown_literal(str(error)))
         return
     if hierarchical:
         tier = 2
@@ -1591,7 +1599,7 @@ def _ranking() -> None:
                 with st.spinner("Computing ranking posterior…"):
                     fit, captured = h.cached_ranking_quadrature(data, opts)
             except ValueError as error:
-                st.error(_ranking_plain(str(error)))
+                st.error(_markdown_literal(str(error)))
                 return
             _render_ranking(
                 RankingSnapshot(
@@ -1612,7 +1620,7 @@ def _ranking() -> None:
             opts.arguments(data)
             h.ranking_tier(data, dependency, hierarchical)
         except ValueError as error:
-            st.error(_ranking_plain(str(error)))
+            st.error(_markdown_literal(str(error)))
             validation_ok = False
         if validation_ok:
             backends = h.available_mcmc_backends()
@@ -1632,7 +1640,7 @@ def _ranking() -> None:
                         data, dependency, hierarchical, draws=sampling["draws"]
                     )
                 except ValueError as error:
-                    st.error(_ranking_plain(str(error)))
+                    st.error(_markdown_literal(str(error)))
                     sampling = None
                 if sampling is not None:
                     request = (preset, data, opts, sampling)
@@ -1656,7 +1664,7 @@ def _ranking() -> None:
                                 )
                                 st.session_state["rank-fit"] = snapshot
                     if failure is not None:
-                        st.error(_ranking_plain(failure))
+                        st.error(_markdown_literal(failure))
 
         with outputs:
             render_opts = snapshot.options if snapshot is not None else opts

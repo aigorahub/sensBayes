@@ -1551,3 +1551,35 @@ def test_mle_rejects_unrepresentable_positive_soft_mass():
     ]
     with pytest.raises(ValueError, match="Positive soft PMF mass underflows"):
         ranking_mle(soft_pmfs=soft)
+
+
+@pytest.mark.parametrize(
+    "rows,counts,expected,extremes",
+    [
+        (
+            [(0, 1, 3, 2, 4), (4, 2, 3, 1, 0), (2, 4, 0, 3)],
+            [12, 11, 3],
+            -104.049721970282,
+            (0, 4),
+        ),
+        (
+            [(3, 4, 1, 2, 0), (0, 2, 1, 4, 3), (0, 3, 4, 2, 1)],
+            [40, 40, 39],
+            -501.303870745732,
+            (3, 0),
+        ),
+    ],
+)
+def test_equal_ranking_mle_restarts_escape_irregular_local_modes(
+    rows, counts, expected, extremes
+):
+    fit = ranking_mle(rows, counts=counts, products=list(range(5)), reference="mean")
+    assert fit.status == "ok" and fit.converged
+    assert fit.log_likelihood == pytest.approx(expected, abs=1e-8)
+    table = fit.product_summary.set_index("product")["estimate"]
+    assert (table.idxmax(), table.idxmin()) == extremes
+
+
+def test_equal_ranking_mle_still_refuses_an_unidentified_symmetric_fit():
+    fit = ranking_mle([tuple("ABC"), tuple("CBA")], counts=[5, 5])
+    assert fit.status != "ok" and not fit.converged

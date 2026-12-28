@@ -243,3 +243,27 @@ test_that("history components keep provenance and cannot fill other prior roles"
                  "historical prior")
   }
 })
+
+
+test_that("same-different historical mixtures retain quadrature weights in every dimension", {
+  for (dim in 1:3) {
+    history <- prior_from_history(data.frame(correct = c(17, 19, 18), total = 30),
+                                  "tetrad", dim = dim, max_components = 1, l1_tol = .5)
+    fit_with <- function(prior) {
+      discrim_bayes(method = "samediff", data = c(16, 4, 7, 13), dim = dim, dprime_prior = prior)
+    }
+    mixture <- fit_with(history$prior)
+    components <- lapply(history$prior$components, fit_with)
+    joint <- log(history$prior$weights) +
+      vapply(components, function(fit) fit$log_marginal_likelihood, numeric(1L))
+    evidence <- max(joint) + log(sum(exp(joint - max(joint))))
+    weights <- exp(joint - evidence)
+    mean <- sum(weights * vapply(components, function(fit) fit$mean, numeric(1L)))
+    expect_lt(abs(mixture$log_marginal_likelihood - evidence), 1e-10)
+    expect_lt(abs(mixture$mean - mean), 1e-10)
+    for (fit in c(list(mixture), components)) {
+      expect_lt(abs(sum(fit$d_weights) - diff(range(fit$d_grid))), 1e-12)
+      expect_lt(abs(sum(fit$d_weights * fit$d_pdf) - 1), 1e-12)
+    }
+  }
+})

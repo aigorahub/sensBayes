@@ -449,3 +449,31 @@ def test_history_components_keep_provenance_and_cannot_be_used_for_other_roles()
         assert reweighted.from_history and reweighted.history_dim == 2
         with pytest.raises(ValueError, match="historical prior"):
             discrim_bayes(20, 30, method="tetrad", dim=3, dprime_prior=reweighted)
+
+
+@pytest.mark.parametrize("dim", [1, 2, 3])
+def test_samediff_historical_mixture_and_quadrature_weights(dim):
+    history = prior_from_history(
+        [(17, 30), (19, 30), (18, 30)],
+        "tetrad",
+        dim=dim,
+        max_components=1,
+        l1_tol=0.5,
+    )
+    options = dict(method="samediff", data=(16, 4, 7, 13), dim=dim)
+    mixture = discrim_bayes(**options, dprime_prior=history.prior)
+    components = [
+        discrim_bayes(**options, dprime_prior=prior)
+        for prior in history.prior.components
+    ]
+    joint = np.log(history.prior.weights) + [
+        fit.log_marginal_likelihood for fit in components
+    ]
+    evidence = np.logaddexp.reduce(joint)
+    weights = np.exp(joint - evidence)
+    expected_mean = weights @ [fit.mean for fit in components]
+    assert mixture.log_marginal_likelihood == pytest.approx(evidence, abs=1e-10)
+    assert mixture.mean == pytest.approx(expected_mean, abs=1e-10)
+    for fit in [mixture, *components]:
+        assert fit.d_weights.sum() == pytest.approx(np.ptp(fit.d_grid), abs=1e-12)
+        assert fit.d_weights @ fit.d_pdf == pytest.approx(1.0, abs=1e-12)

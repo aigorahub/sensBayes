@@ -343,3 +343,11 @@ test_that("HDI widths agree with independent dense quantiles on random mixtures"
     }
   }
 })
+
+
+test_that("protocol_id is metadata and never a partially matched protocol column", {
+  rows <- data.frame(correct = c(17, 19, 18), total = 30, protocol_id = "triangle")
+  expect_error(prior_from_history(rows), "Supply a protocol")
+  fit <- prior_from_history(rows, "tetrad", max_components = 1L, l1_tol = .5)
+  expect_identical(fit$studies$protocol, rep("tetrad", 3L))
+})

@@ -2681,6 +2681,11 @@ def ranking_mle(
         return _mle_report(data, obj, None, status, message, conf_level, delta, None)
     equal = _MLEObjective(data, blocks, False)
     eq_fit = _fit_mle_objective(equal, [np.zeros(equal.size)])
+    if eq_fit.status == "ok":
+        # The equal-threshold likelihood can have several peaks.
+        starts = [eq_fit.point, -eq_fit.point]
+        starts.extend(sign * row for row in equal.q for sign in (1.0, -1.0))
+        eq_fit = _fit_mle_objective(equal, starts)
     fit = eq_fit
     dependency_test = None
     if obj.ne:

@@ -1186,3 +1186,98 @@ def test_hdi_preserves_the_explicit_sub_ulp_point_support() -> None:
     assert fit.hdi(0.5) == (lo, lo)
     with pytest.raises(ValueError, match="below float64 CDF resolution"):
         fit.hdi(1e-18)
+
+
+@pytest.mark.parametrize("hits,total,false_alarms", [(96, 100, 36), (193, 200, 75)])
+def test_anota_rebuilds_signed_mixture_with_custom_tau(hits, total, false_alarms):
+    priors = [Prior.normal(1, 0.4), Prior.normal(0, 2)]
+    prior = Prior.mixture(priors, [0.8, 0.2])
+    options = dict(
+        method="anota",
+        hits=hits,
+        n_a=total,
+        false_alarms=false_alarms,
+        n_not_a=total,
+        tau_prior=Prior.half_normal(1),
+    )
+    fit = discrim_bayes(**options, dprime_prior=prior)
+    atomic = [discrim_bayes(**options, dprime_prior=p) for p in priors]
+    joint = np.log(prior.weights) + [
+        result.log_marginal_likelihood for result in atomic
+    ]
+    evidence = np.logaddexp.reduce(joint)
+    weights = np.exp(joint - evidence)
+    assert fit.log_marginal_likelihood == pytest.approx(evidence, abs=1e-11)
+    assert fit.mean == pytest.approx(weights @ [res.mean for res in atomic], abs=1e-11)
+    assert fit.d_weights @ fit.d_pdf == pytest.approx(1.0, abs=1e-12)
+    assert np.all(np.diff(fit.d_grid) >= 0)
+
+
+def test_half_normal_ignores_location_in_density_and_evidence():
+    baseline = Prior.half_normal(1.5)
+    with_location = Prior("half_normal", loc=9.0, scale=1.5)
+    d = np.array([0.0, 0.1, 1.0, 2.0])
+    np.testing.assert_array_equal(baseline.logpdf(d), with_location.logpdf(d))
+    assert baseline._log_mass_inside(0, 2) == with_location._log_mass_inside(0, 2)
+    fits = [
+        discrim_bayes(
+            20, 30, method="triangle", dprime_prior=prior, dprime_bounds=(1e-6, 8)
+        )
+        for prior in (baseline, with_location)
+    ]
+    assert fits[0].log_marginal_likelihood == fits[1].log_marginal_likelihood
+    np.testing.assert_array_equal(fits[0].d_pdf, fits[1].d_pdf)
+
+
+def test_narrow_boundary_prior_does_not_hide_an_interior_posterior_mode():
+    scale = 0.0777743029192741
+    fit = discrim_bayes(
+        2548, 5000, method="triangle", dprime_prior=TruncatedNormal(-1, scale)
+    )
+
+    def density(d):
+        return math.exp(
+            2548 * (math.log(psi(d, "triangle")) - math.log(1 / 3))
+            + 2452 * (log1m_psi(d, "triangle") - math.log(2 / 3))
+            - d * (d + 2) / (2 * scale**2)
+        )
+
+    lower = integrate.quad(density, 0, 0.5, epsabs=1e-12)[0]
+    upper = integrate.quad(density, 0.5, 8, points=[0.9, 1.1], epsabs=1e-12)[0]
+    moment = integrate.quad(
+        lambda d: d * density(d), 0, 8, points=[0.01, 0.5, 0.9, 1.1]
+    )[0]
+    assert fit.mean == pytest.approx(moment / (lower + upper), abs=1e-8)
+    assert fit.prob_similar(0.5) == pytest.approx(lower / (lower + upper), abs=1e-8)
+
+
+def test_tetrad_boundary_scan_resolves_both_posterior_modes():
+    prior = TruncatedNormal(-0.9573, 0.08753, lower=0.0)
+    fit = discrim_bayes(706, 1040, method="tetrad", dprime_prior=prior)
+    # Independent adaptive integration of the likelihood times the prior.
+    assert abs(fit.mean - 0.5840096683356668) < 1e-8
+
+
+def test_plot_hdi_label_preserves_fractional_percentages():
+    fit = discrim_bayes(18, 30, method="triangle")
+    assert any(
+        trace.name.startswith("99.9% HDI") for trace in fit.plot(hdi_prob=0.999).data
+    )
+
+
+def test_protocol_guide_rounds_errors_from_shipped_coefficients():
+    root = Path(__file__).resolve().parents[2]
+    specs = json.loads((root / "shared" / "chebyshev_coeffs.json").read_text())[
+        "protocols"
+    ]
+    guide = (root / "docs" / "guide" / "protocols.md").read_text()
+    for method, name in [
+        ("threeafc", "3-AFC"),
+        ("triangle", "Triangle"),
+        ("tetrad", "Tetrad"),
+    ]:
+        coefficient = f"{specs[method]['max_abs_error'] * 1e15:.2f}"
+        line = next(
+            row for row in guide.splitlines() if row.startswith(f"| **{name}**")
+        )
+        assert coefficient + r" \times 10^{-15}" in line

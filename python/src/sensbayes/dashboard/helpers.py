@@ -778,6 +778,8 @@ def parse_hierarchical_csv(
         if isinstance(value, bytes)
         else value.removeprefix("\ufeff")
     )
+    if '"' in text:
+        _check_csv_quotes(text)
     reader = csv.reader(io.StringIO(text, newline=""), strict=True)
     try:
         headers = next(reader, [])
@@ -1008,7 +1010,8 @@ def compute_frequentist_1d(
 
 def _fixed(value: float, digits: int, *, scale: int = 1) -> str:
     decimal = Decimal(str(value)) * scale
-    return format(decimal.quantize(Decimal(10) ** -digits, ROUND_HALF_UP), "f")
+    rounded = decimal.quantize(Decimal(10) ** -digits, ROUND_HALF_UP)
+    return format(rounded.copy_abs() if rounded.is_zero() else rounded, "f")
 
 
 def format_percent(probability: float) -> str:
@@ -2151,21 +2154,21 @@ def ranking_presets() -> dict[str, RankingData]:
     return output
 
 
-_RANKING_CSV_TOKEN = re.compile(r'"[^"]*(?:""[^"]*)*"|[^",\r\n]+|\r\n|[,"\r\n]')
+_CSV_TOKEN = re.compile(r'"[^"]*(?:""[^"]*)*"|[^",\r\n]+|\r\n|[,"\r\n]')
 _RANKING_FIELD_LIMIT = 131_072
 
 
-def _check_ranking_csv_quotes(text: str) -> None:
+def _check_csv_quotes(text: str) -> None:
     # csv.reader(strict=True) still treats quotes within an unquoted field as text.
     at_boundary = True
-    for match in _RANKING_CSV_TOKEN.finditer(text):
+    for match in _CSV_TOKEN.finditer(text):
         token = match.group()
         if token in (",", "\r", "\n", "\r\n"):
             at_boundary = True
         elif at_boundary and token != '"':
             at_boundary = False
         else:
-            raise ValueError("Ranking CSV must be valid UTF-8 CSV.")
+            raise ValueError("CSV contains an unescaped or misplaced quote.")
 
 
 def parse_ranking_csv(source: str | bytes) -> RankingData:
@@ -2178,7 +2181,7 @@ def parse_ranking_csv(source: str | bytes) -> RankingData:
     try:
         text = raw.decode("utf-8-sig")
         if '"' in text:
-            _check_ranking_csv_quotes(text)
+            _check_csv_quotes(text)
         rows = csv.reader(io.StringIO(text, newline=""), strict=True)
         header = next(rows, [])
         if (

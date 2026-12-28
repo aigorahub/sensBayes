@@ -332,7 +332,7 @@
     mass <- pdf[interior] * d$w
     dm <- sum(mass * d$x)
     tm <- sum(mass * marginal$mean[interior])
-    list(grid = grid, weights = c(0, mass, 0), pdf = pdf,
+    list(grid = grid, weights = c(0, d$w, 0), pdf = pdf,
          cdf = .spectral_cdf_from_panels(pdf[interior], d_edges, rule),
          mean = dm, sd = sqrt(sum(mass * (d$x - dm)^2)),
          tau_summary = list(

@@ -141,7 +141,8 @@
 #'   Dimensions 2 and 3 support Tetrad, Triangle, and Duo-Trio.
 #' @param method Character string naming a 1D discrimination protocol (default
 #'   `"triangle"`).
-#' @param panelist_id Optional vector of panelist IDs (defaults to `seq_along(correct)`).
+#' @param panelist_id Optional vector of panelist IDs. By default, each row has
+#'   its own panelist and labels start at `"0"`.
 #' @param session_id Optional vector of session IDs for an extra random effect.
 #' @param batch_id Optional vector of batch IDs for an extra random effect.
 #' @param product_pair Optional vector of product-pair IDs for an extra random effect.

@@ -421,13 +421,19 @@ dashboard_messages <- function(result, extra = character()) {
 
 dashboard_display_table <- function(data) {
   format_number <- function(values, spec) {
-    ifelse(is.finite(values), sprintf(spec, values), "—")
+    formatted <- sprintf(spec, values)
+    ifelse(is.finite(values), sub("^-(0[.]?0*)$", "\\1", formatted), "—")
   }
   for (name in names(data)) {
     if (startsWith(name, "P(") || name %in% c("Assurance", "rhat")) {
       data[[name]] <- format_number(data[[name]], "%.4f")
     } else if (name %in% c("ess_bulk", "ess_tail")) {
       data[[name]] <- format_number(data[[name]], "%.0f")
+    } else if (is.double(data[[name]])) {
+      # renderTable uses two decimal places for the remaining numeric columns.
+      values <- data[[name]]
+      values[is.finite(values) & round(values, 2L) == 0] <- 0
+      data[[name]] <- values
     }
   }
   data
@@ -983,11 +989,8 @@ server <- function(input, output, session) {
   outputOptions(output, "tier2_has_groups", suspendWhenHidden = FALSE)
   observeEvent(tier2_data(), {
     available <- tier2_group_choices()
-    selected <- isolate(input$tier2_groups)
-    if (identical(isolate(input$tier2_dataset), "high_heterogeneity") &&
-        "session_id" %in% available) selected <- "session_id"
     updateSelectizeInput(session, "tier2_groups", choices = available,
-                         selected = intersect(available, selected))
+                         selected = intersect("session_id", available))
   })
   backend <- reactive(dashboard_cmdstan_status())
   output$tier2_available <- function(...) backend()$available
@@ -1085,7 +1088,6 @@ server <- function(input, output, session) {
     dashboard_hierarchical_code(params$csv_text, params$groups, params$options)
   })
   output$tier2_csv <- download("hierarchical-summary", function() req(tier2_fit())$summary)
-  `%||%` <- function(value, fallback) if (is.null(value)) fallback else value
   rank_preset <- reactive(req(input$rank_dataset))
   rank_paste_edited <- reactiveVal(FALSE)
   observeEvent(input$rank_paste, {
@@ -1435,9 +1437,10 @@ server <- function(input, output, session) {
     matrix <- fit$correlation_matrix %||% mle$correlation_matrix
     corr <- if (is.null(matrix)) numeric() else diag(matrix[-nrow(matrix), -1L, drop = FALSE])
     tagList(tags$h4("Rank thresholds (r)"), tags$div(class = "dashboard-table", tableOutput("rank_r_summary")),
-            if (length(corr)) tags$p(paste("Adjacent rank correlations:", paste(sprintf("%.2f", corr), collapse = ", "))),
+            if (length(corr)) tags$p(paste("Adjacent rank correlations:", paste(vapply(corr, dashboard_fmt_d, character(1L)), collapse = ", "))),
             if (length(corr) == 3L)
-              tags$p(sprintf("Lowest pair V₁₂ = %.2f. Highest pair V₃₄ = %.2f.", corr[1L], corr[3L])))
+              tags$p(sprintf("Lowest pair V₁₂ = %s. Highest pair V₃₄ = %s.",
+                             dashboard_fmt_d(corr[1L]), dashboard_fmt_d(corr[3L]))))
   })
   output$rank_r_summary <- renderTable({
     fit <- rank_result()$fit

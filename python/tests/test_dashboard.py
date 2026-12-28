@@ -1321,16 +1321,27 @@ def test_apptest_history_csv_conflict_and_cross_tab_selection(monkeypatch):
     assert app.number_input(key="hist_k").value == 16
     app.selectbox(key="hist_preset").set_value("Your data").run()
     assert any(item.label == "Edit past tests (6)" for item in app.expander)
-    assert (
-        "Your past tests (sample data)"
-        in app.selectbox(key="assurance-analysis-prior").options
-    )
+    prior_key = "assurance-analysis-prior"
+    assert "Your past tests" in app.selectbox(key=prior_key).options
+    app.selectbox(key=prior_key).set_value("Your past tests").run()
+    assert any(item.value == "Your past tests (sample data)" for item in app.caption)
+    app.number_input(key="assurance-max").set_value(15).run()
+    app.button(key="assurance-compute").click().run()
+    original = app.session_state["assurance-result"][0]["analysis_prior"]
+    assert original.from_history
     app.text_area(key="hist_paste").set_value("bad,csv").run()
     assert app.error and not any("Weight on history" in str(t.value) for t in app.table)
     csv = h.HISTORY_SAMPLE_CSV.replace("12,30,Triangle", "13,30,Triangle")
     app.text_area(key="hist_paste").set_value(csv).run()
     assert not app.error and not app.exception
-    assert "Your past tests" in app.selectbox(key="assurance-analysis-prior").options
+    assert app.selectbox(key=prior_key).value == "Your past tests"
+    app.button(key="assurance-compute").click().run()
+    assert app.selectbox(key=prior_key).value == "Your past tests"
+    updated = app.session_state["assurance-result"][0]["analysis_prior"]
+    assert updated.from_history and updated != original
+    assert not any(
+        item.value == "Your past tests (sample data)" for item in app.caption
+    )
     app.number_input(key="hist_k").set_value(17).run()
     app.selectbox(key="hist_preset").set_value("Consistent category").run()
     app.selectbox(key="hist_preset").set_value("Your data").run()
@@ -1815,9 +1826,9 @@ def test_ranking_tau_columns_and_long_plot_labels():
 
 def test_apptest_ranking_literal_tables_are_not_csv_export_widgets():
     app_test = pytest.importorskip("streamlit.testing.v1").AppTest
-    from sensbayes.dashboard.app import _ranking_plain
+    from sensbayes.dashboard.app import _markdown_literal
 
-    escaped = _ranking_plain("O'Neil <script> [label](https://example.com) & *bold*")
+    escaped = _markdown_literal("O'Neil <script> [label](https://example.com) & *bold*")
     assert "O'Neil" in escaped and "&#x27;" not in escaped
     assert r"\<script\>" in escaped and r"\*bold\*" in escaped
     app = app_test.from_file(str(APP), default_timeout=45).run()
@@ -2246,3 +2257,55 @@ def test_ranking_bayes_only_exports_use_saved_level():
     for pairwise in (False, True):
         frame = h.ranking_mle_export(fit, None, 0.8, pairwise=pairwise)
         assert (frame.hdi_level == 0.8).all()
+
+
+@pytest.mark.parametrize(
+    "csv",
+    [
+        'correct,total,panelist_id,note\n7,12,P1,5" cup\n1,12,P2,6" cup\n8,12,P3,ok',
+        'correct,total,panelist_id\n7,12,a"b"c\n1,12,abc\n8,12,P3',
+        'correct,total,panelist_id\n7,12,"A"x\n1,12,B',
+    ],
+)
+def test_panel_csv_rejects_stray_quotes(csv):
+    for text in (csv, csv.encode()):
+        with pytest.raises(ValueError, match="unescaped or misplaced quote"):
+            h.parse_hierarchical_csv(text)
+
+
+def test_panel_csv_preserves_escaped_quotes():
+    csv = 'correct,total,panelist_id,note\r\n7,12,"a""b""c","5"" cup"\r\n1,12,abc,ok'
+    frame = h.parse_hierarchical_csv(csv)
+    assert frame["panelist_id"].tolist() == ['a"b"c', "abc"]
+    assert frame["note"].tolist() == ['5" cup', "ok"]
+
+
+def test_dashboard_labels_suppress_rounded_negative_zero():
+    assert h.format_dprime(-0.0) == "0.00"
+    assert h.format_dprime(-0.004) == "0.00"
+    assert h.format_dprime(-0.005) == "-0.01"
+
+
+def test_apptest_panel_ids_are_literal_and_display_has_no_negative_zero(monkeypatch):
+    app_test = pytest.importorskip("streamlit.testing.v1").AppTest
+    from sensbayes.dashboard.app import _display_table
+
+    display = _display_table(
+        pd.DataFrame({"mean": [-0.0, -0.00001], "rhat": [-0.0, -0.00001]})
+    )
+    assert not np.signbit(display["mean"]).any()
+    assert display["rhat"].tolist() == ["0.0000", "0.0000"]
+
+    monkeypatch.setattr(h, "available_mcmc_backends", lambda: {})
+    app = app_test.from_file(str(APP), default_timeout=60).run()
+    app.selectbox(key="tier2-dataset").set_value("Upload or paste CSV").run()
+    csv = "correct,total,panelist_id\n3,10,*p_one*\n7,10,`p2`"
+    app.text_area(key="tier2-paste").set_value(csv).run()
+    assert not app.error and not app.exception
+    header = r"panelist\_id"
+    shown = next(t.value for t in app.table if header in t.value.columns)
+    assert shown[header].tolist() == [
+        r"\*p\_one\*",
+        r"\`p2\`",
+    ]
+    assert h.parse_hierarchical_csv(csv)["panelist_id"].tolist() == ["*p_one*", "`p2`"]

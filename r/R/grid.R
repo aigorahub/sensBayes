@@ -375,6 +375,7 @@
 }
 
 .quadrature_prior <- function(prior, bounds) {
+  if (prior$family == "half_normal") prior$loc <- 0
   if (prior$family %in% c("normal", "truncated_normal") ||
       (prior$family == "half_normal" && bounds[1L] > 0)) {
     endpoint <- min(max(prior$loc, bounds[1L]), bounds[2L])
@@ -398,8 +399,9 @@
 
 .narrow_prior_edges <- function(prior, bounds) {
   if (prior$family == "uniform") return(numeric())
-  center <- min(max(prior$loc, bounds[1L]), bounds[2L])
-  width <- prior$scale / max(1, abs(prior$loc - center) / prior$scale)
+  loc <- .prior_location(prior)
+  center <- min(max(loc, bounds[1L]), bounds[2L])
+  width <- prior$scale / max(1, abs(loc - center) / prior$scale)
   if (width >= 1e-3 * diff(bounds)) return(numeric())
   .prior_support_edges(prior, bounds)
 }
@@ -554,6 +556,13 @@
   edges <- .build_panels_asym(lo, hi, mode, sigma_l, sigma_r, mult_in = 3, mult_out = 10)
   if (width < 1e-3 * span) {
     edges <- sort(unique(c(edges, .prior_support_edges(d_prior, c(lo, hi)))))
+  }
+  if (width < 1e-2 * span && (center == lo || center == hi)) {
+    # Retain the scan cuts to resolve a secondary interior mode.
+    scan <- g1[-c(1L, length(g1))]
+    gap <- abs(outer(scan, edges, "-"))
+    keep <- rowSums(gap <= max(1e-12, 1e-10 * span)) == 0L
+    edges <- sort(c(edges, scan[keep]))
   }
   pan <- .expand_gl_panels(edges, gl)
 
@@ -1548,14 +1557,16 @@
   collapsed <- all(vapply(fits, function(fit) !is.null(fit$.likelihood_anchor) &&
     identical(fit$d_grid, base$d_grid), logical(1L)))
   if ((!collapsed && length(fits) > 1L) || !identical(base$integration_bounds$d_prime, db)) {
-    panel_order <- if (is.null(tp)) 24L else 14L
+    panel_order <- if (is.null(tp)) 24L else if (isTRUE(base$dim > 1L)) 32L else 14L
     edge <- function(fit) {
       x <- fit$d_grid
       w <- fit$d_weights[-c(1L, length(x))]
       inside <- if (length(w) >= panel_order) {
-        utils::head(cumsum(w)[seq(panel_order, length(w), by = panel_order)], -1L)
+        px <- matrix(x[-c(1L, length(x))], nrow = panel_order)
+        pw <- matrix(w, nrow = panel_order)
+        utils::head(0.5 * (px[1L, ] + px[panel_order, ]) + 0.5 * colSums(pw), -1L)
       } else numeric()
-      c(x[1L], x[1L] + inside, x[length(x)])
+      c(x[1L], inside, x[length(x)])
     }
     component_grids <- lapply(fits, "[[", "d_grid")
     if (any(vapply(component_grids, function(x) any(diff(x) <= 0), logical(1L)))) {

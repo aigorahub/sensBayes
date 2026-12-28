@@ -330,8 +330,10 @@ def _history(result: HistoricalPriorResult) -> str:
         if result.robust_weight > 0
         else "The safeguard starts at zero weight and stays there."
     )
+    count = len(result.studies)
+    noun = "study" if count == 1 else "studies"
     return (
-        f"The prior uses {len(result.studies)} past studies. Before applying "
+        f"The prior uses {count} past {noun}. Before applying "
         f"the safeguard, the predicted d-prime for a new comparable study "
         f"has a mean of {mean} and a standard deviation of {sd}. "
         f"{size_text} {safeguard} "

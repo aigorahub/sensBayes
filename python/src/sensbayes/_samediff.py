@@ -526,7 +526,7 @@ def solve(
             result = refined
         else:
             raise ValueError("Same-different quadrature did not converge.")
-    deval, _, pdf, d_mass, d_mean, d_sd, t_mean, t_sd, log_evidence = result
+    deval, dw, pdf, d_mass, d_mean, d_sd, t_mean, t_sd, log_evidence = result
     half = np.diff(de) * 0.5
     local = (pdf[1:-1].reshape(-1, len(roots)) @ spectral.T) * half[:, None]
     base = np.r_[0.0, np.cumsum(d_mass.reshape(-1, len(roots)).sum(axis=1))[:-1]]
@@ -535,7 +535,7 @@ def solve(
     )
     return (
         deval,
-        np.r_[0.0, d_mass, 0.0],
+        np.r_[0.0, dw, 0.0],
         pdf,
         cdf,
         d_mean,
