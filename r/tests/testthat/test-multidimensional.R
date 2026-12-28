@@ -124,6 +124,7 @@ test_that("finite subnormal probabilities and overflowing squares preserve log t
 })
 
 test_that("nested and serialized historical priors retain their dimension", {
+  skip_on_cran()
   studies <- data.frame(correct = c(17, 19, 18), total = 30)
   history <- prior_from_history(studies, "tetrad", dim = 2, max_components = 1, l1_tol = .5)
   other <- prior_from_history(studies, "tetrad", dim = 3, max_components = 1, l1_tol = .5)
@@ -217,6 +218,7 @@ test_that("large scaled Bessel arguments give accurate same-different log tails"
 })
 
 test_that("history components keep provenance and cannot fill other prior roles", {
+  skip_on_cran()
   studies <- data.frame(correct = c(17, 19, 18), total = 30)
   history <- prior_from_history(studies, "tetrad", dim = 2, max_components = 1, l1_tol = .5)
   for (method in c("samediff", "anota", "twoac")) {

@@ -391,8 +391,8 @@ test_that("plots resolve narrow prior and small-tau peaks inside display bounds"
 
   # Check the base graphics viewport includes both peaks, even for diffuse fits.
   h$requireNamespace <- function(...) FALSE
-  grDevices::pdf(NULL)
-  on.exit(grDevices::dev.off())
+  dev <- dashboard_open_device()
+  on.exit(dashboard_close_device(dev), add = TRUE)
   base <- h$dashboard_plot_posterior(discrim_bayes(18, 30), 0.5, 0.95, prior)
   expect_gt(base$ylim[2], max(overlay$density))
   expect_gte(graphics::par("usr")[4], base$ylim[2])
@@ -1050,8 +1050,8 @@ test_that("Ranking plots paint contrast-safe cells and snippets quote hostile la
   }
   old <- options(sensBayes.dashboard_disable_ggplot2 = TRUE)
   on.exit(options(old), add = TRUE)
-  grDevices::pdf(NULL)
-  on.exit(grDevices::dev.off(), add = TRUE)
+  dev <- dashboard_open_device()
+  on.exit(dashboard_close_device(dev), add = TRUE)
   expect_no_error(h$dashboard_plot_ranking_forest(fit))
   base <- h$dashboard_plot_ranking_heatmap(fit)
   expect_gte(min(base$contrast), 4.58)
@@ -1193,8 +1193,8 @@ test_that("ranking base-R plots accommodate twenty long product labels", {
   expect_identical(h$dashboard_ranking_summary_table(fit, .95)$Product, products)
   old_options <- options(sensBayes.dashboard_disable_ggplot2 = TRUE)
   on.exit(options(old_options), add = TRUE)
-  grDevices::pdf(NULL, width = 358/96, height = 620/96)
-  on.exit(grDevices::dev.off(), add = TRUE)
+  dev <- dashboard_open_device(width = 358/96, height = 620/96)
+  on.exit(dashboard_close_device(dev), add = TRUE)
   forest <- h$dashboard_plot_ranking_forest(fit)
   expect_identical(forest$product, products)
   expect_identical(forest$position, seq_len(20L))
@@ -1358,8 +1358,8 @@ test_that("Ranking MLE tables, portable code and forest plots share the interval
 
   old <- options(sensBayes.dashboard_disable_ggplot2 = TRUE)
   on.exit(options(old), add = TRUE)
-  grDevices::pdf(NULL, width = 358/96, height = 265/96)
-  on.exit(grDevices::dev.off(), add = TRUE)
+  dev <- dashboard_open_device(width = 358/96, height = 265/96)
+  on.exit(dashboard_close_device(dev), add = TRUE)
   expect_identical(nrow(h$dashboard_plot_ranking_comparison(fit, mle, .8)), 6L)
   expect_identical(nrow(h$dashboard_plot_ranking_comparison(NULL, mle, .8)), 3L)
   labels <- paste0(sprintf("Product %02d ", 1:20), strrep("long label ", 6))
@@ -1539,8 +1539,8 @@ test_that("Ranking comparison legends and collision suffixes fit a 20-product mo
   fit <- list(products = labels, product_summary =
     data.frame(product = labels, mean = rev(estimates), hdi_low = rev(estimates) - .2,
                hdi_high = rev(estimates) + .2))
-  grDevices::pdf(NULL, width = 358/96, height = 620/96)
-  on.exit(grDevices::dev.off(), add = TRUE)
+  dev <- dashboard_open_device(width = 358/96, height = 620/96)
+  on.exit(dashboard_close_device(dev), add = TRUE)
   old <- options(sensBayes.dashboard_disable_ggplot2 = TRUE)
   on.exit(options(old), add = TRUE)
   native_legend <- graphics::legend
@@ -1596,8 +1596,8 @@ test_that("dashboard density shading uses the one-sided density at jump knots", 
   right <- h$dashboard_density_band(c(0, 1, 1, 2), c(0, 0, 2, 2), 1)
   expect_identical(right$density[1L], 2)
 
-  grDevices::pdf(NULL)
-  on.exit(grDevices::dev.off(), add = TRUE)
+  dev <- dashboard_open_device()
+  on.exit(dashboard_close_device(dev), add = TRUE)
   args <- list(fit$d_grid, fit$d_pdf, c(min(fit$d_grid), -2), "Posterior", lo,
                interval = interval)
   if (requireNamespace("ggplot2", quietly = TRUE)) {

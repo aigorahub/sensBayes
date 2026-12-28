@@ -116,6 +116,16 @@ jobs:
             stopifnot(is.finite(nums[3L]), nums[3L] < 60)
           '
 
+      - name: Print check diagnostics on failure
+        if: failure()
+        run: |
+          for f in check-*/sensBayes.Rcheck/00check.log check-*/sensBayes.Rcheck/tests/testthat.Rout.fail; do
+            if [ -f "$f" ]; then
+              echo "=== $f ==="
+              cat "$f"
+            fi
+          done
+
   r-stan-tests:
     runs-on: ubuntu-latest
     timeout-minutes: 45
