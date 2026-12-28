@@ -58,6 +58,7 @@ Use the same `method` strings in Python and R. For forced choice, pass `correct`
 - Use historical borrowing only for internal R&D decisions. Check comparability, conflict, and prior effective sample size. Retain a new-data-only fit. Borrowed evidence cannot stand alone for regulatory claim substantiation.
 - Prefer Tier 1 for unreplicated discrimination and for two- or three-product aggregate ranking with equal dependency. Use Tier 2 if the design needs panelist effects or if the ranking model exceeds the Tier 1 limits. Check R-hat, effective sample size, and divergences.
 - Pair aggregate `ranking_bayes` with `ranking_mle`. With `soft_pmfs`, compare human-only results at weight zero with results at positive weights. Treat weighted fits as sensitivity analyses.
+- For equal-covariance multidimensional sensitivity (`dim` in `{1, 2, 3}`), use `tetrad`, `triangle`, `duotrio`, or Tier 1 `samediff`. Single-pair data do not identify `dim`; keep `dim` fixed across borrowing, conflict checks, and planning. Multidimensional `tetrad` uses the summed squared within-pair Mahalanobis distance rule.
 
 ## Start here
 

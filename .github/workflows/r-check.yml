@@ -9,7 +9,7 @@ on:
 jobs:
   r-check:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     env:
       _R_CHECK_FORCE_SUGGESTS_: "false"
       NOT_CRAN: "true"

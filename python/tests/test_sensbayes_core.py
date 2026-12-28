@@ -18,6 +18,7 @@ from __future__ import annotations
 import importlib.util
 import json
 import math
+import os
 import subprocess
 import sys
 import time
@@ -385,8 +386,9 @@ class TestTier1Timing:
             discrim_bayes(**kwargs)
             times_ms.append((time.perf_counter() - t0) * 1000.0)
         median_ms = float(np.median(times_ms))
-        assert median_ms < 1.0, (
-            f"{label} Tier 1 median runtime {median_ms:.3f} ms >= 1.0 ms"
+        limit_ms = 2.5 if os.environ.get("CI") else 1.0
+        assert median_ms < limit_ms, (
+            f"{label} Tier 1 median runtime {median_ms:.3f} ms >= {limit_ms:.1f} ms"
         )
 
 

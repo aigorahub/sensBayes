@@ -43,7 +43,7 @@ Use one row per completed study, with correct responses, total trials, and the p
     print(prior_ess(history$prior, "Tetrad"))
     ```
 
-Supply a common `method` when the input lacks a protocol column. With mixed histories, pass the new test's method explicitly when evaluating conflict. Counts must satisfy `0 <= correct <= total <= 2147483647` with positive totals. When fewer than three studies are available, the hyperprior has more influence on the heterogeneity estimate and the fit emits a warning.
+Supply a common `method` when the input lacks a protocol column. With mixed histories, pass the new test's method explicitly when evaluating conflict. Counts must satisfy `0 <= correct <= total <= 2147483647` with positive totals. When fewer than three studies are available, the hyperprior has more influence on the heterogeneity estimate and the fit emits a warning. For equal-covariance multidimensional sensitivity (`dim = 2, 3`), restrict histories to `tetrad`, `triangle`, and `duotrio` and keep `dim` identical across `prior_from_history()`, `discrim_bayes()`, `assurance()`, `prior_ess()`, and conflict checks; mismatched historical prior dimensions are rejected automatically ([Equal-covariance sensory dimensions](protocols.md#equal-covariance-sensory-dimensions)).
 
 ## How the model pools studies
 

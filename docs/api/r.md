@@ -57,7 +57,8 @@ discrim_bayes(
   tau_prior = NULL,
   dprime_bounds = NULL,
   tau_bounds = NULL,
-  hdi_prob = 0.95
+  hdi_prob = 0.95,
+  dim = 1L
 )
 ```
 
@@ -72,6 +73,7 @@ discrim_bayes(
 | `tau_prior` | `sensbayes_prior` for $\tau$ in 2D protocols (default `prior_normal(0, 2)` for `A-not-A`; `prior_half_normal(2)` for `samediff` and `twoAC`). |
 | `dprime_bounds`, `tau_bounds` | Optional length-2 numeric integration bounds intersected with prior support. |
 | `hdi_prob` | Default credible mass in `(0, 1)` used by `summary()`, `hdi()`, and `plot()` (default `0.95`). `fit$hdi_95` always stores the 95% HDI. |
+| `dim` | Whole numeric scalar sensory dimension in `{1, 2, 3}` (default `1L`). Values `2` and `3` are supported for equal-covariance `tetrad` (summed squared within-pair Mahalanobis distance rule), `triangle`, `duotrio`, and `samediff`; directional protocols and `hexad` require `dim = 1L`. See [Equal-covariance sensory dimensions](../guide/protocols.md#equal-covariance-sensory-dimensions). |
 
 **Returns:** An S3 object of class `"sensbayes_fit"` containing `protocol`, `engine = "grid"`, `is_hierarchical = FALSE`, `mean`, `median`, `sd`, `hdi_95`, `d_grid`, `d_weights`, `d_pdf`, `d_cdf`, `tau_summary` (for 2D fits), `data`, and `priors`.
 
@@ -99,7 +101,8 @@ hierarchical_discrim(
   parallel_chains = chains,
   adapt_delta = 0.95,
   seed = NULL,
-  refresh = 0L
+  refresh = 0L,
+  dim = 1L
 )
 ```
 
@@ -113,6 +116,7 @@ hierarchical_discrim(
 | `sigma_prior` | `prior_half_normal()` prior for panelist SD `sigma_dprime` (default `prior_half_normal(0.5)`). |
 | `re_prior` | `prior_half_normal()` prior for optional random-effect SDs (default `prior_half_normal(0.5)`). |
 | `chains`, `iter_warmup`, `iter_sampling`, `parallel_chains`, `adapt_delta`, `seed`, `refresh` | NUTS sampling controls forwarded to `cmdstanr`. |
+| `dim` | Whole numeric scalar sensory dimension in `{1, 2, 3}` (default `1L`). Values `2` and `3` are supported for `tetrad` (summed squared-distance rule), `triangle`, and `duotrio`. |
 
 **Returns:** An S3 object of class `"sensbayes_fit"` with `engine = "stan"`, `is_hierarchical = TRUE`, `draws` (`posterior::draws_df`), `cmdstan_fit`, and `diagnostics` (`summary_table`, `num_divergent`, `max_rhat`, `max_rhat_all`, `min_ess_bulk`, `min_ess_tail`, `compile_sec`, `sample_sec`).
 
@@ -145,9 +149,11 @@ and τ columns.
 ```r
 prior_from_history(studies, method = NULL, mu_prior = NULL,
                    sigma_prior = NULL, robust_weight = 0.2,
-                   robust_prior = NULL, max_components = 3L, l1_tol = 0.01)
-prior_ess(prior, method = "tetrad", reference_prior = NULL, n_max = 500L)
-prior_conflict(history, correct, total, method = NULL)
+                   robust_prior = NULL, max_components = 3L, l1_tol = 0.01,
+                   dim = 1L)
+prior_ess(prior, method = "tetrad", reference_prior = NULL, n_max = 500L,
+          dim = 1L)
+prior_conflict(history, correct, total, method = NULL, dim = NULL)
 ```
 
 `prior_from_history()` accepts a data frame with `correct`, `total`, and
@@ -197,14 +203,16 @@ Plots the posterior density with shaded HDI interval, dashed mean line, and opti
 ```r
 normalize_protocol(protocol)
 p_guess(protocol)
-psi(d_prime, protocol)
-log1m_psi(d_prime, protocol)
+get_surrogate_spec(protocol, dim = 1L)
+psi(d_prime, protocol, dim = 1L)
+log1m_psi(d_prime, protocol, dim = 1L)
 ```
 
 - **`normalize_protocol(protocol)`**: Maps any supported 1D or 2D protocol name or alias to its canonical lowercase key (`"twoafc"`, `"threeafc"`, `"duotrio"`, `"triangle"`, `"tetrad"`, `"hexad"`, `"anota"`, `"samediff"`, `"twoac"`).
 - **`p_guess(protocol)`**: Returns the chance guessing probability for a 1D protocol ($1/2$, $1/3$, or $1/10$).
-- **`psi(d_prime, protocol)`**: Evaluates $\Psi(d')$ via closed forms (`twoafc`, `duotrio`) or shared degree-32 Chebyshev surrogates with $C^1$ tail extrapolation above $d' = 8$ (`triangle`, `threeafc`, `tetrad`, `hexad`).
-- **`log1m_psi(d_prime, protocol)`**: Evaluates $\log(1 - \Psi(d'))$ stably in log-space without underflowing to `-Inf` at large $d'$.
+- **`get_surrogate_spec(protocol, dim = 1L)`**: Returns the packaged Chebyshev coefficient specification, domain, tail parameters, and error metadata for `protocol` and `dim` (`dim = 1` degree 32; `dim = 2, 3` degree 56 log-failure surrogates for `tetrad`, `triangle`, and `duotrio`).
+- **`psi(d_prime, protocol, dim = 1L)`**: Evaluates $\Psi(d')$ via closed forms (`twoafc`, 1D `duotrio`) or shared Chebyshev surrogates with $C^1$ tail extrapolation above $d' = 8$ (`triangle`, `threeafc`, `tetrad`, `hexad`, and `dim = 2, 3` `tetrad`/`triangle`/`duotrio`). For `tetrad` with `dim >= 2`, uses the summed squared within-pair Mahalanobis distance rule.
+- **`log1m_psi(d_prime, protocol, dim = 1L)`**: Evaluates $\log(1 - \Psi(d'))$ stably in log-space without underflowing to `-Inf` at large $d'$.
 
 
 ## Bayesian ranking

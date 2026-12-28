@@ -19,6 +19,8 @@ Rather than using a fixed uniform grid (which loses precision at large sample si
 
 Accuracy is verified to $< 10^{-4}$ against high-precision reference posteriors across boundary cases (`0` correct, at-chance, all-correct), bounded priors, skewed 2D ridges, and extreme sample sizes up to $n = 10{,}000$.
 
+For equal-covariance multidimensional sensitivity analysis (`dim = 1, 2, 3`), `discrim_bayes()` supports `tetrad` (summed squared within-pair Mahalanobis distance rule), `triangle`, `duotrio`, and `samediff`, and Python `assurance()` supports `dim = 1, 2, 3` for `tetrad`, `triangle`, and `duotrio`. See [Equal-covariance sensory dimensions](protocols.md#equal-covariance-sensory-dimensions).
+
 ## Working with Priors and Bounds
 
 Both Python and R expose matching prior constructors:

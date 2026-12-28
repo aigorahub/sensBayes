@@ -128,6 +128,10 @@ fit settings. Read the narrative alongside the detailed result.
 
 ::: sensbayes.surrogates.log1m_psi
 
+### `get_surrogate_spec`
+
+::: sensbayes.surrogates.get_surrogate_spec
+
 ### `p_guess`
 
 ::: sensbayes.surrogates.p_guess
