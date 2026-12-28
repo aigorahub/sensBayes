@@ -21,7 +21,8 @@ hierarchical_discrim(
   parallel_chains = chains,
   adapt_delta = 0.95,
   seed = NULL,
-  refresh = 0L
+  refresh = 0L,
+  dim = 1L
 )
 }
 \arguments{
@@ -62,6 +63,9 @@ hierarchical_discrim(
 \item{seed}{Optional integer random seed.}
 
 \item{refresh}{Progress refresh interval passed to \code{cmdstanr} (default \code{0L}).}
+
+\item{dim}{Number of sensory dimensions. Dimensions 2 and 3 are supported
+for tetrad, triangle and duo-trio.}
 }
 \value{
 An object of class \code{"sensbayes_fit"} wrapping \code{posterior::draws_df}

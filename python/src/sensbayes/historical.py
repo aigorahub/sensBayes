@@ -6,7 +6,7 @@ import math
 import warnings
 from collections import Counter
 from collections.abc import Iterator, Mapping, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from functools import lru_cache
 from numbers import Integral
 from typing import Literal, NamedTuple, overload
@@ -32,7 +32,13 @@ from sensbayes.priors import (
     _quadratic_difference,
 )
 from sensbayes.results import BayesDiscrimResult, _hdi_from_grid, _invert_cdf_hermite
-from sensbayes.surrogates import PROTOCOLS_1D, log1m_psi, normalize_protocol, psi
+from sensbayes.surrogates import (
+    PROTOCOLS_1D,
+    log1m_psi,
+    normalize_protocol,
+    psi,
+    validate_dim,
+)
 
 FloatArray = NDArray[np.float64]
 Study = tuple[int, int, str]
@@ -91,6 +97,7 @@ class HistoricalPriorResult:
     studies: tuple[Study, ...]
     d_weights: FloatArray
     max_mass_error: float
+    dim: int = field(default=1, repr=False)
 
     def interpret(self, delta: float | None = None, prob: float | None = None) -> str:
         """Describe the historical prior and its contribution to a new fit."""
@@ -99,10 +106,15 @@ class HistoricalPriorResult:
         return interpret(self, delta, prob)
 
     def evaluate_conflict(
-        self, correct: int, total: int, method: str | None = None
+        self,
+        correct: int,
+        total: int,
+        method: str | None = None,
+        *,
+        dim: int | None = None,
     ) -> PriorConflictResult:
         """Compare new counts with the historical and safeguard components."""
-        return evaluate_conflict(self, correct, total, method)
+        return evaluate_conflict(self, correct, total, method, dim=dim)
 
 
 def _protocol(name: str) -> str:
@@ -183,17 +195,23 @@ def _tn_log(
     )
 
 
-def _study_log_kernel(d: FloatArray, k: int, n: int, method: str) -> FloatArray:
-    return np.asarray(k * np.log(psi(d, method)) + (n - k) * log1m_psi(d, method))
+def _study_log_kernel(
+    d: FloatArray, k: int, n: int, method: str, dim: int = 1
+) -> FloatArray:
+    return np.asarray(
+        k * np.log(psi(d, method, dim)) + (n - k) * log1m_psi(d, method, dim)
+    )
 
 
-def _study_edges(studies: tuple[Study, ...]) -> tuple[FloatArray, list[float]]:
+def _study_edges(
+    studies: tuple[Study, ...], dim: int = 1
+) -> tuple[FloatArray, list[float]]:
     edges = list(_D_EDGES)
     modes = []
     distinct = dict.fromkeys(studies)
     stencils: list[tuple[float, float]] = []
     for k, n, method in distinct:
-        p0, p8 = psi([0.0, 8.0], method)
+        p0, p8 = psi([0.0, 8.0], method, dim)
         rate = k / n
         if rate <= p0:
             mode = 0.0
@@ -201,16 +219,16 @@ def _study_edges(studies: tuple[Study, ...]) -> tuple[FloatArray, list[float]]:
             mode = 8.0
         else:
             mode = optimize.brentq(
-                lambda d: float(psi(d, method)) - rate, 0.0, 8.0, xtol=1e-13
+                lambda d: float(psi(d, method, dim)) - rate, 0.0, 8.0, xtol=1e-13
             )
         modes.append(mode)
         derivative = np.diff(
-            psi([max(0.0, mode - 1e-4), min(8.0, mode + 1e-4)], method)
+            psi([max(0.0, mode - 1e-4), min(8.0, mode + 1e-4)], method, dim)
         )[0]
         se = math.sqrt(rate * (1 - rate) / n) * 2e-4 / max(float(derivative), 1e-20)
         if 0.0 < mode < 8.0 and se >= 0.08:
             continue
-        center = float(_study_log_kernel(np.array([mode]), k, n, method)[0])
+        center = float(_study_log_kernel(np.array([mode]), k, n, method, dim)[0])
         local = [mode]
         for endpoint in (0.0, 8.0):
             if endpoint == mode:
@@ -219,7 +237,7 @@ def _study_edges(studies: tuple[Study, ...]) -> tuple[FloatArray, list[float]]:
 
                 def objective(d: float) -> float:
                     return float(
-                        _study_log_kernel(np.array([d]), k, n, method)[0]
+                        _study_log_kernel(np.array([d]), k, n, method, dim)[0]
                         - center
                         + drop
                     )
@@ -276,7 +294,9 @@ def _historical_rule(order: int) -> tuple[FloatArray, FloatArray, FloatArray]:
     )
 
 
-def _pooled_hyper_edges(counts: Counter[Study]) -> tuple[list[float], list[float]]:
+def _pooled_hyper_edges(
+    counts: Counter[Study], dim: int = 1
+) -> tuple[list[float], list[float]]:
     number = sum(counts.values())
     totals: dict[str, tuple[int, int]] = {}
     for (k, n, method), count in counts.items():
@@ -286,7 +306,7 @@ def _pooled_hyper_edges(counts: Counter[Study]) -> tuple[list[float], list[float
     def pooled(d: float) -> float:
         x = np.array([d])
         return sum(
-            float(_study_log_kernel(x, k, n, m)[0]) for m, (k, n) in totals.items()
+            float(_study_log_kernel(x, k, n, m, dim)[0]) for m, (k, n) in totals.items()
         )
 
     optimum = optimize.minimize_scalar(
@@ -361,11 +381,12 @@ def _fit_hyperposterior(
     *,
     order: int = 10,
     d_order: int = 32,
+    dim: int = 1,
 ) -> _HyperFit:
     counts = Counter(studies)
     unique = list(counts)
-    edges, _ = _study_edges(tuple(unique))
-    mu_extra, sig_extra = _pooled_hyper_edges(counts)
+    edges, _ = _study_edges(tuple(unique), dim)
+    mu_extra, sig_extra = _pooled_hyper_edges(counts, dim)
     mu = _hyper_axis(mu_prior, _MU_EDGES, mu_extra, order)
     sig = _hyper_axis(sig_prior, _SIG_EDGES, sig_extra, order)
     joint_mu = np.repeat(mu.x, len(sig.x))
@@ -373,7 +394,7 @@ def _fit_hyperposterior(
     d, dw = _composite_nodes(edges, *_historical_rule(d_order)[:2])
     log_dw = np.log(dw)
     basis = {
-        method: (np.log(psi(d, method)), log1m_psi(d, method))
+        method: (np.log(psi(d, method, dim)), log1m_psi(d, method, dim))
         for method in {row[2] for row in unique}
     }
 
@@ -616,8 +637,12 @@ def prior_from_history(
     robust_prior: Prior | None = None,
     max_components: int = 3,
     l1_tol: float = 0.01,
+    dim: int = 1,
 ) -> HistoricalPriorResult:
-    """Fit a sensory MAP prior from historical counts and optional study protocols."""
+    """Fit a sensory MAP prior from historical counts and optional study protocols.
+
+    All studies and subsequent analyses with this prior must use the same ``dim``.
+    """
     result = _fit_historical_prior(
         studies,
         method,
@@ -627,6 +652,7 @@ def prior_from_history(
         robust_prior=robust_prior,
         max_components=max_components,
         l1_tol=l1_tol,
+        dim=dim,
     )
     for message in _historical_fit_messages(result, l1_tol):
         warnings.warn(message, UserWarning, stacklevel=2)
@@ -660,8 +686,12 @@ def _fit_historical_prior(
     robust_prior: Prior | None = None,
     max_components: int = 3,
     l1_tol: float = 0.01,
+    dim: int = 1,
 ) -> HistoricalPriorResult:
     rows = _studies(studies, method)
+    dim = validate_dim(dim)
+    for kind in {row[2] for row in rows}:
+        validate_dim(dim, kind)
     if not math.isfinite(robust_weight) or not 0 <= robust_weight < 1:
         raise ValueError("robust_weight must be at least zero and less than one")
     if (
@@ -685,18 +715,20 @@ def _fit_historical_prior(
         rows,
         _BASE_MU if mu_prior is None else mu_prior,
         _BASE_SIG if sigma_prior is None else sigma_prior,
+        dim=dim,
     )
     d, w, pdf, mu, sig, hyper, mu_axis, sigma_axis, error = fit
     fitted, fit_error = _fit_predictive_mixture(
         d, w * pdf, mu, sig, hyper, max_components, l1_tol
     )
     joint_mass = hyper.reshape(len(mu_axis.x), len(sigma_axis.x))
-    fitted = replace(fitted, from_history=True)
+    fitted = replace(fitted, from_history=True, history_dim=dim)
     prior = fitted
     if robust_weight:
         prior = replace(
             Prior.mixture([fitted, vague], [1.0 - robust_weight, robust_weight]),
             from_history=True,
+            history_dim=dim,
         )
     return HistoricalPriorResult(
         prior,
@@ -714,6 +746,7 @@ def _fit_historical_prior(
         rows,
         w,
         error,
+        dim,
     )
 
 
@@ -739,6 +772,7 @@ def prior_ess(
     reference_prior: Prior | None = ...,
     n_max: int = ...,
     *,
+    dim: int = ...,
     return_details: Literal[True],
 ) -> PriorESSResult: ...
 @overload
@@ -748,6 +782,7 @@ def prior_ess(
     reference_prior: Prior | None = ...,
     n_max: int = ...,
     *,
+    dim: int = ...,
     return_details: bool,
 ) -> float | PriorESSResult: ...
 @overload
@@ -756,6 +791,8 @@ def prior_ess(
     method: str = ...,
     reference_prior: Prior | None = ...,
     n_max: int = ...,
+    *,
+    dim: int = ...,
 ) -> float: ...
 
 
@@ -765,10 +802,13 @@ def prior_ess(
     reference_prior: Prior | None = None,
     n_max: int = 500,
     *,
+    dim: int = 1,
     return_details: bool = False,
 ) -> float | PriorESSResult:
     """Match the prior variance to the first crossing in the reference design."""
     kind = _protocol(method)
+    dim = validate_dim(dim, kind)
+    prior._check_history_dim(dim)
     if (
         not isinstance(n_max, Integral)
         or isinstance(n_max, bool)
@@ -787,7 +827,7 @@ def prior_ess(
     value, capped = 0.0, False
     if target < previous:
         value, capped = float(n_max), True
-        yes, no = np.log(psi(x, kind)), log1m_psi(x, kind)
+        yes, no = np.log(psi(x, kind, dim)), log1m_psi(x, kind, dim)
         for n in range(1, n_max + 1):
             k = np.arange(n + 1)
             ll = k[:, None] * yes + (n - k)[:, None] * no
@@ -810,10 +850,10 @@ def prior_ess(
 
 
 def _conflict_quadrature(
-    fit: BayesDiscrimResult, prior: Prior, k: int, n: int, method: str
+    fit: BayesDiscrimResult, prior: Prior, k: int, n: int, method: str, dim: int = 1
 ) -> tuple[FloatArray, FloatArray]:
     assert fit.d_grid is not None
-    likelihood_edges, _ = _study_edges(((k, n, method),))
+    likelihood_edges, _ = _study_edges(((k, n, method),), dim)
     edges = _merge_edges(
         [
             *likelihood_edges,
@@ -833,13 +873,14 @@ def _conditional_evidence(
     k: int,
     n: int,
     method: str,
+    dim: int = 1,
 ) -> tuple[float, float]:
-    d, q = _conflict_quadrature(fit, prior, k, n, method)
+    d, q = _conflict_quadrature(fit, prior, k, n, method, dim)
     log_z = float(
-        special.logsumexp(q + _study_log_kernel(d, k, n, method))
+        special.logsumexp(q + _study_log_kernel(d, k, n, method, dim))
     ) + _log_choose(n, k)
     mass = np.exp(q)
-    probability = psi(d, method)
+    probability = psi(d, method, dim)
     tail = min(
         float(mass @ stats.binom.cdf(k, n, probability)),
         float(mass @ stats.binom.sf(k - 1, n, probability)),
@@ -849,16 +890,16 @@ def _conditional_evidence(
 
 @lru_cache(maxsize=128)
 def _conflict_diagnostics(
-    map_prior: Prior, robust_prior: Prior, k: int, n: int, kind: str
+    map_prior: Prior, robust_prior: Prior, k: int, n: int, kind: str, dim: int = 1
 ) -> tuple[float, float, float]:
     with warnings.catch_warnings():
         warnings.filterwarnings(
             "ignore", message=".*prior has .* mass outside integration bounds"
         )
-        historical = discrim_bayes(k, n, method=kind, dprime_prior=map_prior)
-        vague = discrim_bayes(k, n, method=kind, dprime_prior=robust_prior)
-    hm, pred = _conditional_evidence(historical, map_prior, k, n, kind)
-    vm, _ = _conditional_evidence(vague, robust_prior, k, n, kind)
+        historical = discrim_bayes(k, n, method=kind, dprime_prior=map_prior, dim=dim)
+        vague = discrim_bayes(k, n, method=kind, dprime_prior=robust_prior, dim=dim)
+    hm, pred = _conditional_evidence(historical, map_prior, k, n, kind, dim)
+    vm, _ = _conditional_evidence(vague, robust_prior, k, n, kind, dim)
     log_bf = vm - hm
     assert vague._evidence_parts is not None and historical._evidence_parts is not None
     zdv, _, rv = vague._evidence_parts
@@ -872,8 +913,13 @@ def evaluate_conflict(
     correct: int,
     total: int,
     method: str | None = None,
+    *,
+    dim: int | None = None,
 ) -> PriorConflictResult:
-    """Compare the new test with the prior predictive distribution on [0, 8]."""
+    """Compare the new test with the prior predictive distribution on [0, 8].
+
+    Omit ``dim`` to inherit the fitted historical dimension.
+    """
     k, n = _counts(correct, total)
     if method is None:
         kinds = {row[2] for row in history.studies}
@@ -881,8 +927,11 @@ def evaluate_conflict(
             raise ValueError("Set method explicitly for a mixed-protocol history")
         method = next(iter(kinds))
     kind = _protocol(method)
+    dim = validate_dim(history.dim if dim is None else dim, kind)
+    if dim != history.dim:
+        raise ValueError(f"dim={dim} does not match history.dim={history.dim}")
     log_bf, pred, ratio = _conflict_diagnostics(
-        history.map_prior, history.robust_component, k, n, kind
+        history.map_prior, history.robust_component, k, n, kind, dim
     )
     bf = math.exp(log_bf) if log_bf <= math.log(np.finfo(float).max) else math.inf
     w = history.robust_weight

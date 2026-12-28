@@ -27,6 +27,7 @@ This script is the single mathematical source of truth for:
 
 from __future__ import annotations
 
+import argparse
 import json
 import math
 import shutil
@@ -36,7 +37,7 @@ from typing import Callable
 
 import numpy as np
 from numpy.polynomial.chebyshev import Chebyshev
-from scipy import integrate, optimize, special
+from scipy import fft, integrate, optimize, special, stats
 
 DOMAIN: tuple[float, float] = (0.0, 8.0)
 DEGREE: int = 32
@@ -846,58 +847,197 @@ def generate_test_cases(surrogates: dict) -> dict:
     }
 
 
-def main() -> None:
+def multidimensional_log_failure(
+    effects: np.ndarray, dim: int, protocol: str, order: int = 128
+) -> np.ndarray:
+    """Integrate the failure probability directly, including near saturation.
+
+    Gaussian radii are integrated in radius coordinates. The omitted radius
+    tail on [0, 8] is smaller than 1e-45 for all three protocols.
+    """
+    nodes, weights = special.roots_legendre(order)
+    radius = 11.0 * (nodes + 1)
+    square = radius**2
+    jacobian = 22.0 * weights * radius
+    r = np.asarray(effects, dtype=float)[..., None] ** 2
+    if protocol == "tetrad":
+        survival = stats.chi2.sf(square, dim)
+        integrand = stats.ncx2.pdf(square, dim, r) * survival * (2 - survival)
+    elif protocol == "duotrio":
+        l0 = r * (2 - np.sqrt(3)) / 6
+        l1 = r * (2 + np.sqrt(3)) / 6
+        integrand = stats.ncx2.pdf(square, dim, l1) * stats.ncx2.sf(square, dim, l0)
+    elif protocol == "triangle":
+        # Given R=||v||, project u onto v. The parallel component is N(0,1)
+        # and the remaining squared length is central chi-square(dim - 1).
+        # u=(X1-X2)/sqrt(2); v=(2Y-X1-X2)/sqrt(6).
+        cond = 2 * special.ndtr(-radius / np.sqrt(3))
+        if dim > 1:
+            # t = R*(1-z^2)/sqrt(3) removes the square-root endpoint at dim=2.
+            z = 0.5 * (nodes + 1)
+            t = radius[:, None] * (1 - z**2) / np.sqrt(3)
+            threshold = square[:, None] * z**2 * (4 - z**2) / 3
+            cond += np.sum(
+                (2 / np.sqrt(6 * np.pi))
+                * radius[:, None]
+                * weights
+                * z
+                * np.exp(-0.5 * t**2)
+                * stats.chi2.sf(threshold, dim - 1),
+                axis=1,
+            )
+        integrand = stats.ncx2.pdf(square, dim, 2 * r / 3) * cond
+    else:
+        raise ValueError(f"No multidimensional reference for {protocol!r}")
+    return np.asarray(np.log(np.sum(jacobian * integrand, axis=-1)))
+
+
+def fit_multidimensional() -> dict:
+    """Fit log-failure Chebyshev polynomials and validate both scales."""
+    degree = 56
+    count = degree + 1
+    nodes = 4 + 4 * np.cos(np.pi * (np.arange(count) + 0.5) / count)
+    grid = np.linspace(0.0, 8.0, 2001)
+    p0 = {"triangle": 1 / 3, "tetrad": 1 / 3, "duotrio": 0.5}
+    output: dict = {protocol: {} for protocol in p0}
+    scalar_oracle = {
+        "tetrad": exact_tetrad,
+        "triangle": exact_triangle,
+        "duotrio": exact_duotrio,
+    }
+    for protocol, start in p0.items():
+        scalar_d = np.linspace(0.0, 8.0, 65)
+        radial = -np.expm1(multidimensional_log_failure(scalar_d, 1, protocol))
+        scalar_error = float(
+            np.max(np.abs(radial - [scalar_oracle[protocol](d) for d in scalar_d]))
+        )
+        if scalar_error >= 1e-13:
+            raise RuntimeError(
+                f"{protocol} disagrees with its scalar oracle: {scalar_error:.3g}"
+            )
+        print(f"{protocol} dim=1: independent scalar oracle error {scalar_error:.3g}")
+        for dim in (2, 3):
+            lnq = multidimensional_log_failure(nodes, dim, protocol)
+            coeffs = fft.dct(lnq, type=2) / count
+            coeffs[0] *= 0.5
+            polynomial = Chebyshev(coeffs, domain=DOMAIN)
+            oracle = multidimensional_log_failure(grid, dim, protocol, 192)
+            inclusive = polynomial(grid)
+            log_error = float(np.max(np.abs(inclusive - oracle)))
+            p_error = float(np.max(np.abs(np.expm1(inclusive) - np.expm1(oracle))))
+            lo = grid[2:-2]
+            h = 2e-4
+            derivative = (
+                -multidimensional_log_failure(lo + 2 * h, dim, protocol, 192)
+                + 8 * multidimensional_log_failure(lo + h, dim, protocol, 192)
+                - 8 * multidimensional_log_failure(lo - h, dim, protocol, 192)
+                + multidimensional_log_failure(lo - 2 * h, dim, protocol, 192)
+            ) / (12 * h)
+            slope_error = float(np.max(np.abs(polynomial.deriv()(lo) - derivative)))
+            if max(log_error, p_error) >= 1e-12 or slope_error >= 1e-8:
+                raise RuntimeError(
+                    f"{protocol} dim={dim}: logq {log_error:.3g}, p {p_error:.3g}, "
+                    f"logq slope {slope_error:.3g}"
+                )
+            if protocol == "tetrad" and dim == 2:
+                closed_logq = -(grid**2) / 4 + np.log1p(-np.exp(-(grid**2) / 12) / 3)
+                assert np.max(np.abs(np.expm1(oracle) - np.expm1(closed_logq))) < 1e-13
+            log_q_max = float(polynomial(8))
+            tail_rate = -float(polynomial.deriv()(8))
+            assert tail_rate > 0
+            output[protocol][str(dim)] = dict(
+                p_guess=start,
+                domain=list(DOMAIN),
+                degree=degree,
+                log_survival=True,
+                coeffs=coeffs.tolist(),
+                max_abs_error=p_error,
+                max_abs_log_error=log_error,
+                max_abs_log_slope_error=slope_error,
+                log_q_max=log_q_max,
+                p_max=-math.expm1(log_q_max),
+                deriv_max=math.exp(log_q_max) * tail_rate,
+                tail_rate=tail_rate,
+            )
+            print(
+                f"{protocol} dim={dim}: error p={p_error:.3g}, "
+                f"logq={log_error:.3g}, logq slope={slope_error:.3g}"
+            )
+    return output
+
+
+def main(multidimensional_only: bool = False) -> None:
     t0 = time.perf_counter()
     repo_root = Path(__file__).resolve().parent.parent
     shared_dir = repo_root / "shared"
-    py_data_path = repo_root / "python" / "src" / "sensbayes" / "data" / "chebyshev_coeffs.json"
+    py_data_path = (
+        repo_root / "python" / "src" / "sensbayes" / "data" / "chebyshev_coeffs.json"
+    )
     r_data_path = repo_root / "r" / "inst" / "extdata" / "chebyshev_coeffs.json"
-    r_fixture_path = repo_root / "r" / "tests" / "testthat" / "fixtures" / "test_cases.json"
+    r_fixture_path = (
+        repo_root / "r" / "tests" / "testthat" / "fixtures" / "test_cases.json"
+    )
 
-    closed_forms = verify_closed_forms()
+    if multidimensional_only:
+        payload = json.loads(
+            (shared_dir / "chebyshev_coeffs.json").read_text(encoding="utf-8")
+        )
+    else:
+        closed_forms = verify_closed_forms()
 
-    protocols = {
-        "triangle": fit_protocol_chebyshev(
-            "triangle", exact_triangle, 1.0 / 3.0, ["triangle", "tri"]
-        ),
-        "tetrad": fit_protocol_chebyshev(
-            "tetrad", exact_tetrad, 1.0 / 3.0, ["tetrad"]
-        ),
-        "hexad": fit_protocol_chebyshev(
-            "hexad", exact_hexad, 0.1, ["hexad"]
-        ),
-        "threeafc": fit_protocol_chebyshev(
-            "threeafc", exact_threeafc, 1.0 / 3.0, ["3-AFC", "3afc", "threeafc", "threeAFC"]
-        ),
-    }
+        protocols = {
+            "triangle": fit_protocol_chebyshev(
+                "triangle", exact_triangle, 1.0 / 3.0, ["triangle", "tri"]
+            ),
+            "tetrad": fit_protocol_chebyshev(
+                "tetrad", exact_tetrad, 1.0 / 3.0, ["tetrad"]
+            ),
+            "hexad": fit_protocol_chebyshev("hexad", exact_hexad, 0.1, ["hexad"]),
+            "threeafc": fit_protocol_chebyshev(
+                "threeafc",
+                exact_threeafc,
+                1.0 / 3.0,
+                ["3-AFC", "3afc", "threeafc", "threeAFC"],
+            ),
+        }
 
-    payload = {
-        "metadata": {
-            "domain": list(DOMAIN),
-            "degree": DEGREE,
-            "convention": "standard_chebyshev_series",
-            "formula": "Psi(d') = sum_{k=0}^{N} c_k * T_k(t), t = (2*d' - (a + b)) / (b - a)",
-            "tail_formula": "For d' > b: 1 - (1 - p_max) * exp(-tail_rate * (d' - b))",
-            "closed_form_protocols": closed_forms,
-        },
-        "protocols": protocols,
-    }
+        payload = {
+            "metadata": {
+                "domain": list(DOMAIN),
+                "degree": DEGREE,
+                "convention": "standard_chebyshev_series",
+                "formula": "Psi(d') = sum_{k=0}^{N} c_k * T_k(t), t = (2*d' - (a + b)) / (b - a)",
+                "tail_formula": "For d' > b: 1 - (1 - p_max) * exp(-tail_rate * (d' - b))",
+                "closed_form_protocols": closed_forms,
+            },
+            "protocols": protocols,
+        }
 
+    payload["multidimensional"] = fit_multidimensional()
     shared_coeffs_path = shared_dir / "chebyshev_coeffs.json"
-    shared_coeffs_path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+    shared_coeffs_path.write_text(
+        json.dumps(payload, indent=2) + "\n", encoding="utf-8"
+    )
 
     for target in (py_data_path, r_data_path):
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(shared_coeffs_path, target)
 
+    if multidimensional_only:
+        return
+
     test_cases = generate_test_cases(payload)
     test_cases_path = shared_dir / "test_cases.json"
-    test_cases_path.write_text(json.dumps(test_cases, indent=2) + "\n", encoding="utf-8")
+    test_cases_path.write_text(
+        json.dumps(test_cases, indent=2) + "\n", encoding="utf-8"
+    )
     r_fixture_path.parent.mkdir(parents=True, exist_ok=True)
     shutil.copyfile(test_cases_path, r_fixture_path)
 
     elapsed = time.perf_counter() - t0
-    print(f"Generated Chebyshev surrogates (degree={DEGREE}, domain={DOMAIN}) in {elapsed:.2f}s:")
+    print(
+        f"Generated Chebyshev surrogates (degree={DEGREE}, domain={DOMAIN}) in {elapsed:.2f}s:"
+    )
     for name, info in protocols.items():
         print(
             f"  {name:10s}: max_err={info['max_abs_error']:.3e}, "
@@ -908,4 +1048,6 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--multidimensional-only", action="store_true")
+    main(parser.parse_args().multidimensional_only)

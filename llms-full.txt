@@ -130,19 +130,19 @@ discrim_bayes(correct=None, total=None, *, method="triangle", hits=None,
               n_a=None, false_alarms=None, n_not_a=None, nsamesame=None,
               ndiffsame=None, nsamediff=None, ndiffdiff=None, data=None,
               dprime_prior=None, tau_prior=None, dprime_bounds=None,
-              tau_bounds=None, hdi_prob=0.95)
+              tau_bounds=None, hdi_prob=0.95, dim=1)
 hierarchical_discrim(correct, total, *, method="triangle", panelist_id=None,
                      session_id=None, batch_id=None, product_pair=None,
                      backend="pymc", sampler=None, mu_prior=None, sigma_prior=None,
                      re_prior=None, chains=4, tune=1000, draws=2000,
-                     target_accept=0.95, random_seed=None, cores=None)
+                     target_accept=0.95, random_seed=None, cores=None, dim=1)
 prior_from_history(studies, method=None, *, mu_prior=None, sigma_prior=None,
-                   robust_weight=0.2, robust_prior=None, max_components=3, l1_tol=0.01)
-evaluate_conflict(history, correct, total, method=None)
-prior_ess(prior, method="tetrad", reference_prior=None, n_max=500, *, return_details=False)
+                   robust_weight=0.2, robust_prior=None, max_components=3, l1_tol=0.01, dim=1)
+evaluate_conflict(history, correct, total, method=None, *, dim=None)
+prior_ess(prior, method="tetrad", reference_prior=None, n_max=500, *, dim=1, return_details=False)
 assurance(*, method="triangle", design_prior=1.5, analysis_prior=None, sample_size=None,
           target_assurance=None, criterion="difference", delta=0.5, prob_threshold=0.95,
-          max_hdi_width=0.5, hdi_prob=0.95, n_min=10, n_max=500)
+          max_hdi_width=0.5, hdi_prob=0.95, n_min=10, n_max=500, dim=1)
 ranking_bayes(rankings=None, *, counts=None, weights=None, soft_pmfs=None,
               products=None, reference=None, dependency="equal", order="low_to_high",
               dprime_prior=None, r_concentration=2.0, delta=None, hdi_prob=0.95,
@@ -163,8 +163,20 @@ Normal(loc=0.0, scale=2.0)
 TruncatedNormal(loc=0.0, scale=1.5, lower=0.0, upper=inf)
 Uniform(lower=0.0, upper=8.0)
 Prior.mixture(components, weights)
-psi(d_prime, protocol)
+psi(d_prime, protocol, dim=1)
+log1m_psi(d_prime, protocol, dim=1)
+get_surrogate_spec(protocol, dim=1)
 ```
+
+Use dim=2 or dim=3 with equal-covariance Tetrad, Triangle, or Duo-Trio in Tier
+1, assurance, historical borrowing, and Tier 2. Tier 1 Same-Different also
+supports dim=2 or dim=3, with exact chi-square response probabilities. It
+does not have a single psi(). Directional protocols and Hexad require dim=1.
+Tetrad uses minimum summed squared distances. Unsquared distances can produce
+different pairings. A single product pair cannot identify dim and d-prime.
+Run a dimensionality sensitivity check when the dimension is uncertain.
+Match dim in the historical studies, ESS, analysis and planning. Conflict
+checks inherit the dimension from history and reject an explicit mismatch.
 
 Assurance takes either a fixed `sample_size` or a `target_assurance`.
 A numeric design prior specifies one assumed true d-prime. A Prior object
@@ -182,16 +194,16 @@ below also works in an R script.
 discrim_bayes(correct=NULL, total=NULL, method="triangle", x1=NULL, n1=NULL,
               x2=NULL, n2=NULL, hits=NULL, n_a=NULL, false_alarms=NULL,
               n_not_a=NULL, data=NULL, dprime_prior=NULL, tau_prior=NULL,
-              dprime_bounds=NULL, tau_bounds=NULL, hdi_prob=0.95)
+              dprime_bounds=NULL, tau_bounds=NULL, hdi_prob=0.95, dim=1L)
 hierarchical_discrim(correct, total, method="triangle", panelist_id=NULL,
                      session_id=NULL, batch_id=NULL, product_pair=NULL,
                      mu_prior=NULL, sigma_prior=NULL, re_prior=NULL, chains=4L,
                      iter_warmup=1000L, iter_sampling=2000L, parallel_chains=chains,
-                     adapt_delta=0.95, seed=NULL, refresh=0L)
+                     adapt_delta=0.95, seed=NULL, refresh=0L, dim=1L)
 prior_from_history(studies, method=NULL, mu_prior=NULL, sigma_prior=NULL,
-                   robust_weight=0.2, robust_prior=NULL, max_components=3L, l1_tol=0.01)
-prior_conflict(history, correct, total, method=NULL)
-prior_ess(prior, method="tetrad", reference_prior=NULL, n_max=500L)
+                   robust_weight=0.2, robust_prior=NULL, max_components=3L, l1_tol=0.01, dim=1L)
+prior_conflict(history, correct, total, method=NULL, dim=1L)
+prior_ess(prior, method="tetrad", reference_prior=NULL, n_max=500L, dim=1L)
 ranking_bayes(rankings=NULL, counts=NULL, weights=NULL, soft_pmfs=NULL, products=NULL,
               reference=NULL, dependency="equal", order="low_to_high", dprime_prior=NULL,
               r_concentration=2, delta=NULL, hdi_prob=.95, backend="auto", iter_warmup=1000L,
@@ -212,7 +224,9 @@ prior_normal(loc=0, scale=2.0)
 prior_truncated_normal(loc=0, scale=1.5, lower=0, upper=Inf)
 prior_uniform(lower=0, upper=8)
 prior_mixture(components, weights)
-psi(d_prime, protocol)
+psi(d_prime, protocol, dim=1L)
+log1m_psi(d_prime, protocol, dim=1L)
+get_surrogate_spec(protocol, dim=1L)
 run_app(port=getOption("shiny.port"), host="127.0.0.1", launch.browser=interactive(), ...)
 ```
 

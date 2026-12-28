@@ -12,7 +12,7 @@ from sensbayes.assurance import AssuranceResult
 from sensbayes.historical import HistoricalPriorResult, PriorConflictResult, prior_ess
 from sensbayes.ranking import BayesRankingResult, FrequentistRankingResult
 from sensbayes.results import BayesDiscrimResult
-from sensbayes.surrogates import psi
+from sensbayes.surrogates import log1m_psi, psi
 
 _Result = (
     BayesDiscrimResult
@@ -315,7 +315,9 @@ def _history(result: HistoricalPriorResult) -> str:
     sd = _dprime(cast(float, result.map_summary["sd"]))
     methods = {method for _, _, method in result.studies}
     if len(methods) == 1:
-        size = prior_ess(result.prior, next(iter(methods)), return_details=True)
+        size = prior_ess(
+            result.prior, next(iter(methods)), return_details=True, dim=result.dim
+        )
         qualifier = "at least " if size.capped else "about "
         size_text = f"Its prior effective size is {qualifier}{size.ess:.3g} trials."
     else:
@@ -476,12 +478,22 @@ def _assurance(result: AssuranceResult) -> str:
         error = 0.0
         if result.critical_k_range is not None:
             low, high = result.critical_k_range
-            p_at_boundary = psi(result.delta, result.protocol).item()
-            error = (
-                binom.sf(low - 1, n, p_at_boundary)
-                if result.criterion == "difference"
-                else binom.cdf(high, n, p_at_boundary)
-            )
+            if result.dim > 1:
+                q = math.exp(
+                    log1m_psi(result.delta, result.protocol, result.dim).item()
+                )
+                error = (
+                    binom.cdf(n - low, n, q)
+                    if result.criterion == "difference"
+                    else binom.sf(n - high - 1, n, q)
+                )
+            else:
+                p_at_boundary = psi(result.delta, result.protocol).item()
+                error = (
+                    binom.sf(low - 1, n, p_at_boundary)
+                    if result.criterion == "difference"
+                    else binom.cdf(high, n, p_at_boundary)
+                )
         text += (
             f" At the action standard, the chance of a false call is {_percent(error)} "
             "(boundary Type I error)."
@@ -504,7 +516,16 @@ def interpret(
         if not 0 < prob < 1:
             raise ValueError("prob must be strictly between zero and one")
     if isinstance(result, BayesDiscrimResult):
-        return _discrimination(result, delta, prob)
+        text = _discrimination(result, delta, prob)
+        if result.dim > 1:
+            rule = {
+                "tetrad": "pairs the samples to minimize the sum of squared distances",
+                "triangle": "selects the closest pair by squared distance",
+                "duotrio": "chooses the smaller squared distance to the reference",
+                "samediff": "compares squared distance with a decision threshold",
+            }[result.protocol]
+            text += f" This model uses {result.dim} sensory dimensions and {rule}."
+        return text
     if isinstance(result, HistoricalPriorResult):
         return _history(result)
     if isinstance(result, PriorConflictResult):

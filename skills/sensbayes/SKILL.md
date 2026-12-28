@@ -30,6 +30,12 @@ In 2-AC, keep the order A, no preference, B. Positive d-prime favors B. The defa
 
 Use Tier 1 for unreplicated discrimination and for aggregate rankings of two or three products with equal dependency. Repeated discrimination by the same assessor calls for a panelist model if dependence matters, which is supported for forced choice. Use subject-level ranking for repeated ranking blocks when subject variation matters. Use the public [single-fetch reference](https://aigorahub.github.io/sensBayes/llms-full.txt) for exact call signatures and Tier 2 settings.
 
+For equal-covariance Tetrad, Triangle, Duo-Trio, and Same-Different, use
+`dim=2` or `dim=3` to check sensitivity to the assumed sensory dimension.
+Tetrad minimizes summed squared distances. A single product pair cannot
+identify dimension and d-prime. Use the same dimension for the analysis,
+historical borrowing, conflict checks, and assurance where supported.
+
 ## Explain the result
 
 Ask how small a difference matters before fitting. State the agreed `delta` and report both posterior chances at that threshold. For signed priors, use the two-sided interpretation above. Explain d-prime as a standardized sensory difference. Explain a 95% highest-density interval as a range containing 95% of the fitted posterior, concentrated where the posterior is highest. For a hierarchical discrimination fit, the default summary is for population-median d-prime across assessors.

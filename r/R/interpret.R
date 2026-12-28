@@ -231,7 +231,15 @@ interpret.sensbayes_fit <- function(x, delta = NULL, prob = NULL, ...) {
   .interpret_dprime(interval[2L]), threshold, target,
   .interpret_percent(different, exact_endpoints = forced),
   .interpret_percent(similar, exact_endpoints = forced))
-  sentences <- c(message, takeaway, note, direction)
+  dimension <- ""
+  if (isTRUE(x$dim > 1L)) {
+    rule <- c(tetrad = "pairs the samples to minimize the sum of squared distances",
+              triangle = "selects the closest pair by squared distance",
+              duotrio = "chooses the smaller squared distance to the reference",
+              samediff = "compares squared distance with a decision threshold")
+    dimension <- sprintf("This model uses %d sensory dimensions and %s.", x$dim, rule[[x$protocol]])
+  }
+  sentences <- c(message, takeaway, note, direction, dimension)
   message <- paste(sentences[nzchar(sentences)], collapse = " ")
   if (hierarchical) {
     chain_ids <- x$draws[[".chain"]]
@@ -253,7 +261,7 @@ interpret.sensbayes_historical_prior <- function(x, delta = NULL, prob = NULL, .
   .interpret_prob(prob)
   methods <- unique(x$studies$protocol)
   if (length(methods) == 1L) {
-    size <- prior_ess(x$prior, methods)
+    size <- prior_ess(x$prior, methods, dim = if (is.null(x$dim)) 1L else x$dim)
     qualifier <- if (isTRUE(attr(size, "capped"))) "at least" else "about"
     size_text <- sprintf("Its prior effective size is %s %.3g trials.", qualifier, size)
   } else {

@@ -12,7 +12,8 @@ prior_from_history(
   robust_weight = 0.2,
   robust_prior = NULL,
   max_components = 3L,
-  l1_tol = 0.01
+  l1_tol = 0.01,
+  dim = 1L
 )
 }
 \arguments{
@@ -31,6 +32,8 @@ normals with locations 0, scales 2 and 1, and bounds \verb{[-4, 8]} and \verb{[0
 \item{max_components}{Maximum number of fitted components, from 1 to 4.}
 
 \item{l1_tol}{Positive total-line L1 approximation tolerance.}
+
+\item{dim}{Number of sensory dimensions shared by every study.}
 }
 \value{
 A \code{sensbayes_historical_prior} list with \code{prior} ready for analysis,

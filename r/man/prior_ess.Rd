@@ -4,7 +4,13 @@
 \alias{prior_ess}
 \title{Estimate a sensory prior's trial-equivalent size}
 \usage{
-prior_ess(prior, method = "tetrad", reference_prior = NULL, n_max = 500L)
+prior_ess(
+  prior,
+  method = "tetrad",
+  reference_prior = NULL,
+  n_max = 500L,
+  dim = 1L
+)
 }
 \arguments{
 \item{prior}{Analysis prior.}
@@ -14,6 +20,8 @@ prior_ess(prior, method = "tetrad", reference_prior = NULL, n_max = 500L)
 \item{reference_prior}{Reference prior, default half-normal(1.5).}
 
 \item{n_max}{Search limit, an integer from 1 through 2000.}
+
+\item{dim}{Number of sensory dimensions in the reference test.}
 }
 \value{
 Trial-equivalent size, with logical attribute \code{capped}.

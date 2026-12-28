@@ -43,6 +43,7 @@ from sensbayes.ranking import (
     ranking_probs,
 )
 from sensbayes.results import BayesDiscrimResult
+from sensbayes.surrogates import get_surrogate_spec, log1m_psi, psi
 
 __version__ = "0.2.0"
 
@@ -57,6 +58,9 @@ __all__ = [
     "BayesDiscrimResult",
     "AssuranceResult",
     "discrim_bayes",
+    "psi",
+    "log1m_psi",
+    "get_surrogate_spec",
     "hierarchical_discrim",
     "assurance",
     "interpret",

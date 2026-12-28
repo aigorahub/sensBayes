@@ -21,7 +21,8 @@ discrim_bayes(
   tau_prior = NULL,
   dprime_bounds = NULL,
   tau_bounds = NULL,
-  hdi_prob = 0.95
+  hdi_prob = 0.95,
+  dim = 1L
 )
 }
 \arguments{
@@ -53,6 +54,9 @@ Not-A samples.}
 
 \item{hdi_prob}{Credible mass for default HDI (default \code{0.95}). Note that
 \code{fit$hdi_95} always stores the 95\% HDI regardless of \code{hdi_prob}.}
+
+\item{dim}{Number of sensory dimensions (1, 2 or 3). Dimensions 2 and 3
+are supported for tetrad, triangle, duo-trio and same-different.}
 }
 \value{
 An object of class \code{"sensbayes_fit"}.

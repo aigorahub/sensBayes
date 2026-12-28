@@ -4,7 +4,7 @@
 \alias{psi}
 \title{Evaluate Psychometric Probability Psi(d')}
 \usage{
-psi(d_prime, protocol)
+psi(d_prime, protocol, dim = 1L)
 }
 \arguments{
 \item{d_prime}{Numeric vector of sensitivity values \verb{d'}.}
@@ -12,6 +12,9 @@ psi(d_prime, protocol)
 \item{protocol}{Character string naming a 1D protocol (accepts \code{sensR}
 camelCase names such as \code{"twoAFC"} / \code{"threeAFC"} and aliases such as
 \code{"2-AFC"} / \code{"3-AFC"}).}
+
+\item{dim}{Perceptual dimension (1, 2 or 3). Dimensions 2 and 3 use
+equal-covariance distance comparisons for triangle, tetrad and duo-trio.}
 }
 \value{
 Numeric vector of probabilities \verb{Psi(d')}.

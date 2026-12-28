@@ -4,7 +4,7 @@
 \alias{prior_conflict}
 \title{Assess conflict between past tests and new sensory counts}
 \usage{
-prior_conflict(history, correct, total, method = NULL)
+prior_conflict(history, correct, total, method = NULL, dim = 1L)
 }
 \arguments{
 \item{history}{Result of \code{prior_from_history()}.}
@@ -12,6 +12,8 @@ prior_conflict(history, correct, total, method = NULL)
 \item{correct, total}{Correct responses and total trials in the new test.}
 
 \item{method}{New test protocol. Required when past protocols differ.}
+
+\item{dim}{Number of sensory dimensions. If omitted, uses the historical fit's dimension.}
 }
 \value{
 A \code{sensbayes_prior_conflict} list with Bayes factors, predictive

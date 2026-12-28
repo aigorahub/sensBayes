@@ -13,7 +13,7 @@ from numpy.typing import ArrayLike, NDArray
 from sensbayes.backends import load_backend
 from sensbayes.priors import Prior, default_mu_prior, default_sigma_prior
 from sensbayes.results import BayesDiscrimResult
-from sensbayes.surrogates import PROTOCOLS_1D, normalize_protocol
+from sensbayes.surrogates import PROTOCOLS_1D, normalize_protocol, validate_dim
 
 
 def _count_vector(values: ArrayLike, name: str) -> NDArray[np.int64]:
@@ -89,6 +89,7 @@ def hierarchical_discrim(
     target_accept: float = 0.95,
     random_seed: int | None = None,
     cores: int | None = None,
+    dim: int = 1,
 ) -> BayesDiscrimResult:
     """Fit the non-centered hierarchical Thurstonian discrimination model.
 
@@ -114,6 +115,7 @@ def hierarchical_discrim(
     JAX chains.
     """
     canon = normalize_protocol(method)
+    dim = validate_dim(dim, canon)
     if canon not in PROTOCOLS_1D:
         raise ValueError(
             f"hierarchical_discrim() supports 1D protocols {PROTOCOLS_1D}, "
@@ -182,6 +184,7 @@ def hierarchical_discrim(
         k=k_int,
         n=n_int,
         protocol=canon,
+        dim=dim,
         panelist_idx=pan_idx,
         panelist_labels=pan_labels,
         extra_effects=extra_effects,
@@ -196,4 +199,5 @@ def hierarchical_discrim(
         random_seed=random_seed,
         cores=cores,
     )
+    result.dim = dim
     return result

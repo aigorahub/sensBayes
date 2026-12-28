@@ -136,6 +136,8 @@
 #'
 #' @param correct Integer vector of correct counts per observation.
 #' @param total Integer vector of trial counts per observation.
+#' @param dim Number of sensory dimensions. Dimensions 2 and 3 are supported
+#'   for tetrad, triangle and duo-trio.
 #' @param method Character string naming a 1D discrimination protocol (default
 #'   `"triangle"`).
 #' @param panelist_id Optional vector of panelist IDs (defaults to `seq_along(correct)`).
@@ -175,8 +177,9 @@ hierarchical_discrim <- function(
     parallel_chains = chains,
     adapt_delta = 0.95,
     seed = NULL,
-    refresh = 0L) {
+    refresh = 0L, dim = 1L) {
   canon <- normalize_protocol(method)
+  dim <- .validate_dim(dim, canon)
   if (!canon %in% .PROTOCOLS_1D) {
     stop(sprintf("`hierarchical_discrim()` supports 1D protocols only, got '%s'.", method), call. = FALSE)
   }
@@ -230,6 +233,7 @@ hierarchical_discrim <- function(
     )
   }
 
+  log_q_max <- 0
   if (canon == "twoafc") {
     proto_id <- 1L
     coeffs <- 0
@@ -238,7 +242,7 @@ hierarchical_discrim <- function(
     pg <- 0.5
     p_max <- 1.0 - 1e-12
     tail_rate <- 1.0
-  } else if (canon == "duotrio") {
+  } else if (canon == "duotrio" && dim == 1L) {
     proto_id <- 2L
     coeffs <- 0
     dom_lo <- 0
@@ -247,8 +251,9 @@ hierarchical_discrim <- function(
     p_max <- 1.0 - 1e-12
     tail_rate <- 1.0
   } else {
-    proto_id <- 3L
-    spec <- .get_surrogate_spec(canon)
+    proto_id <- if (dim > 1L) 4L else 3L
+    spec <- .get_surrogate_spec(canon, dim)
+    if (dim > 1L) log_q_max <- spec$log_q_max
     coeffs <- spec$coeffs
     dom_lo <- spec$domain_low
     dom_hi <- spec$domain_high
@@ -270,6 +275,7 @@ hierarchical_discrim <- function(
     dom_hi = dom_hi,
     p_guess = pg,
     p_max = p_max,
+    log_q_max = log_q_max,
     tail_rate = tail_rate,
     mu_is_nonneg = if (identical(mu_p$family, "half_normal")) 1L else 0L,
     mu_prior_loc = mu_p$loc,
@@ -371,6 +377,7 @@ hierarchical_discrim <- function(
   structure(
     list(
       protocol = canon,
+      dim = dim,
       engine = "stan",
       is_hierarchical = TRUE,
       mean = mean(dpop),

@@ -4,12 +4,14 @@
 \alias{log1m_psi}
 \title{Evaluate log(1 - Psi(d')) Stably at Large d'}
 \usage{
-log1m_psi(d_prime, protocol)
+log1m_psi(d_prime, protocol, dim = 1L)
 }
 \arguments{
 \item{d_prime}{Numeric vector of sensitivity values \verb{d'}.}
 
 \item{protocol}{Character string naming a 1D protocol.}
+
+\item{dim}{Perceptual dimension (1, 2 or 3).}
 }
 \value{
 Numeric vector of finite \verb{log(1 - Psi(d'))} values.

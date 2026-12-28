@@ -45,12 +45,14 @@ from sensbayes.results import (
 from sensbayes.surrogates import (
     CHEBYSHEV_PROTOCOLS,
     PROTO_DUOTRIO,
+    PROTO_LOG_SURVIVAL,
     PROTO_TWOAFC,
     PROTOCOL_1D_CODES,
     PROTOCOLS_1D,
     PROTOCOLS_2D,
     get_surrogate_spec,
     normalize_protocol,
+    validate_dim,
 )
 
 _INV_SQRT2 = 1.0 / math.sqrt(2.0)
@@ -370,6 +372,9 @@ def _psi_1d_scalar(
             b_next2 = b_next
             b_next = b_cur
         p = coeffs[0] + t * b_next - b_next2
+        if proto_code == PROTO_LOG_SURVIVAL:
+            log1m = min(math.log1p(-p_guess), p)
+            return -math.expm1(log1m), log1m
         if p < p_guess:
             p = p_guess
         if p > 1.0:
@@ -379,6 +384,10 @@ def _psi_1d_scalar(
         return p, log1m
 
     d_excess = d - dom_hi
+    if proto_code == PROTO_LOG_SURVIVAL:
+        # For a log-survival surrogate, the boundary parameter is log(q_max).
+        log1m = p_max - tail_rate * d_excess
+        return -math.expm1(log1m), log1m
     log1m = math.log(1.0 - p_max) - tail_rate * d_excess
     p = 1.0 - math.exp(log1m)
     if p < p_guess:
@@ -2320,6 +2329,7 @@ def discrim_bayes(
     dprime_bounds: tuple[float, float] | None = None,
     tau_bounds: tuple[float, float] | None = None,
     hdi_prob: float = 0.95,
+    dim: int = 1,
 ) -> BayesDiscrimResult:
     """Exact deterministic Bayesian inference (Tier 1) for unreplicated tests.
 
@@ -2334,11 +2344,17 @@ def discrim_bayes(
     For A-not-A and 2-AC, a signed d-prime prior widens the default domain to
     (-8, 8). The result records the integration bounds after intersecting
     with prior support. Custom priors or bounds warn above 0.1% excluded mass.
+
+    Set ``dim=2`` or ``dim=3`` for equal-covariance Tetrad, Triangle, Duo-Trio,
+    or Same-Different. ``dim`` counts sensory dimensions, separately from the
+    number of parameters being estimated.
     """
     if not (0.0 < float(hdi_prob) < 1.0):
         raise ValueError(f"hdi_prob must be strictly in (0, 1), got {hdi_prob!r}")
     canon = normalize_protocol(method)
+    dim = validate_dim(dim, canon)
     dp_prior = default_dprime_prior() if dprime_prior is None else dprime_prior
+    dp_prior._check_history_dim(dim)
     if canon in PROTOCOLS_1D:
         k = _validate_nonneg_int("correct", correct)
         n = _validate_nonneg_int("total", total)
@@ -2361,16 +2377,19 @@ def discrim_bayes(
                     method=canon,
                     dprime_prior=d,
                     dprime_bounds=db,
+                    dim=dim,
                 ),
             )
         pfam, pp1, pp2, pp3, pp4 = _quadrature_prior_spec(dp_prior, lo, hi)
 
         proto_code = PROTOCOL_1D_CODES[canon]
-        if canon in CHEBYSHEV_PROTOCOLS:
-            spec = get_surrogate_spec(canon)
+        if canon in CHEBYSHEV_PROTOCOLS or dim > 1:
+            spec = get_surrogate_spec(canon, dim)
             coeffs = spec.coeffs
             dom_lo, dom_hi = spec.domain_low, spec.domain_high
             pg, p_max, tail_rate = spec.p_guess, spec.p_max, spec.tail_rate
+            if spec.log_q_max is not None:
+                proto_code, p_max = PROTO_LOG_SURVIVAL, spec.log_q_max
         else:
             coeffs = _DUMMY_COEFFS
             dom_lo, dom_hi, pg, p_max, tail_rate = 0.0, 8.0, 0.5, 1.0, 1.0
@@ -2406,6 +2425,7 @@ def discrim_bayes(
         remainder = log_d + log_kernel + _log_choose(n, k)
         return BayesDiscrimResult(
             protocol=canon,
+            dim=dim,
             engine="grid",
             mean=float(mean),
             median=median,
@@ -2431,7 +2451,7 @@ def discrim_bayes(
         hits=hits, n_a=n_a, false_alarms=false_alarms, n_not_a=n_not_a,
         nsamesame=nsamesame, ndiffsame=ndiffsame, nsamediff=nsamediff,
         ndiffdiff=ndiffdiff, dprime_prior=dprime_prior, tau_prior=tau_prior,
-        dprime_bounds=dprime_bounds, tau_bounds=tau_bounds, hdi_prob=hdi_prob,
+        dprime_bounds=dprime_bounds, tau_bounds=tau_bounds, hdi_prob=hdi_prob, dim=dim,
     )
 
 
@@ -2457,6 +2477,7 @@ def _discrim_bayes_2d(
     dprime_bounds: Bounds | None,
     tau_bounds: Bounds | None,
     hdi_prob: float,
+    dim: int,
 ) -> BayesDiscrimResult:
     assert canon in PROTOCOLS_2D
     t_prior = default_tau_prior(canon) if tau_prior is None else tau_prior
@@ -2563,6 +2584,7 @@ def _discrim_bayes_2d(
             return discrim_bayes(
                 method=canon,
                 data=counts,
+                dim=dim,
                 dprime_prior=d,
                 tau_prior=t,
                 dprime_bounds=db,
@@ -2570,44 +2592,86 @@ def _discrim_bayes_2d(
             )
 
         return _mixture_fit(
-            dp_prior, t_prior, (d_lo, d_hi), (tau_lo, tau_hi), hdi_prob, solve,
+            dp_prior,
+            t_prior,
+            (d_lo, d_hi),
+            (tau_lo, tau_hi),
+            hdi_prob,
+            solve,
             warn_d=dprime_prior is not None or dprime_bounds is not None,
             warn_tau=tau_prior is not None or tau_bounds is not None,
             warn_stacklevel=4,
         )
 
-    pfam, pp1, pp2, pp3, pp4 = _quadrature_prior_spec(dp_prior, d_lo, d_hi)
-    tfam, tp1, tp2, tp3, tp4 = _quadrature_prior_spec(t_prior, tau_lo, tau_hi)
-    (
-        grid, weights, pdf, cdf, d_mean, d_sd, t_mean, t_sd, log_kernel, median, hdi_95
-    ) = _solve_2d_njit(
-        proto2d,
-        c0,
-        c1,
-        c2,
-        c3,
-        float(d_lo),
-        float(d_hi),
-        float(tau_lo),
-        float(tau_hi),
-        pfam,
-        pp1,
-        pp2,
-        pp3,
-        pp4,
-        tfam,
-        tp1,
-        tp2,
-        tp3,
-        tp4,
-        _GL16_X,
-        _GL16_W,
-        _Q16,
-        _GL8_X,
-        _GL8_W,
-        _GL12_X,
-        _GL12_W,
-    )
+    if dim > 1:
+        from sensbayes._samediff import solve as solve_samediff
+
+        (
+            grid,
+            weights,
+            pdf,
+            cdf,
+            d_mean,
+            d_sd,
+            t_mean,
+            t_sd,
+            log_kernel,
+        ) = solve_samediff(
+            (c0, c1, c2, c3),
+            dim,
+            dp_prior,
+            t_prior,
+            (d_lo, d_hi),
+            (tau_lo, tau_hi),
+            _GL32_X,
+            _GL32_W,
+            _Q32,
+        )
+        median = float(_invert_cdf_hermite(0.5, grid, pdf, cdf))
+        hdi_95 = _hdi_from_grid(grid, pdf, cdf, prob=0.95)
+    else:
+        pfam, pp1, pp2, pp3, pp4 = _quadrature_prior_spec(dp_prior, d_lo, d_hi)
+        tfam, tp1, tp2, tp3, tp4 = _quadrature_prior_spec(t_prior, tau_lo, tau_hi)
+        (
+            grid,
+            weights,
+            pdf,
+            cdf,
+            d_mean,
+            d_sd,
+            t_mean,
+            t_sd,
+            log_kernel,
+            median,
+            hdi_95,
+        ) = _solve_2d_njit(
+            proto2d,
+            c0,
+            c1,
+            c2,
+            c3,
+            float(d_lo),
+            float(d_hi),
+            float(tau_lo),
+            float(tau_hi),
+            pfam,
+            pp1,
+            pp2,
+            pp3,
+            pp4,
+            tfam,
+            tp1,
+            tp2,
+            tp3,
+            tp4,
+            _GL16_X,
+            _GL16_W,
+            _Q16,
+            _GL8_X,
+            _GL8_W,
+            _GL12_X,
+            _GL12_W,
+        )
     if not (math.isfinite(d_mean) and math.isfinite(d_sd)):
         raise ValueError("Posterior normalization failed (zero probability mass).")
     if dprime_prior is not None or dprime_bounds is not None:
@@ -2623,6 +2687,7 @@ def _discrim_bayes_2d(
     remainder = log_d + log_t + log_kernel + combinatorial
     return BayesDiscrimResult(
         protocol=canon,
+        dim=dim,
         engine="grid",
         mean=float(d_mean),
         median=median,

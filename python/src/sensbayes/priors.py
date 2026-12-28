@@ -50,6 +50,15 @@ class Prior:
     _log_weights: tuple[float, ...] = ()
     from_history: bool = field(default=False, compare=False, repr=False)
 
+    history_dim: int = field(default=1, compare=False, repr=False)
+
+    def _check_history_dim(self, dim: int) -> None:
+        if self.from_history and self.history_dim != dim:
+            raise ValueError(
+                f"dim={dim} does not match the historical prior's "
+                f"dim={self.history_dim}"
+            )
+
     def __post_init__(self) -> None:
         fam = self.family.lower()
         object.__setattr__(self, "family", fam)

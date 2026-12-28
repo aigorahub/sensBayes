@@ -47,3 +47,16 @@ references:
     end: 147
     year: 2013
     doi: "10.1007/s00357-013-9125-8"
+  - type: unpublished
+    title: "Fast likelihood evaluation for multivariate sensory discrimination models"
+    authors:
+      - family-names: Greengard
+        given-names: Philip
+      - family-names: Hong
+        given-names: Fangfang
+      - family-names: Brainard
+        given-names: David H.
+      - family-names: Williams
+        given-names: Alex
+    year: 2026
+    url: "https://arxiv.org/abs/2611.28865v1"

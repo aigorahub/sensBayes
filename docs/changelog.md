@@ -5,6 +5,10 @@ All notable changes to `sensBayes` will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+- Python and R accept `dim=2` or `dim=3` for equal-covariance Tetrad, Triangle, Duo-Trio, and Same-Different. The forced-choice links share log-failure Chebyshev coefficients, and Same-Different uses chi-square probabilities. Inspired by Greengard et al. (2026), building on Ennis and Mullen (1985, 1986), Kapenga et al. (1987), Ennis and Johnson (1994), and Ennis et al. (1998). [Protocol rules and sources](guide/protocols.md#equal-covariance-sensory-dimensions)
+
 ## [0.2.0] - 2026-12-26
 
 ### Added

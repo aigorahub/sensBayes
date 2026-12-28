@@ -66,14 +66,38 @@ normalize_protocol <- function(protocol) {
   parsed
 }
 
-#' @noRd
-.get_surrogate_spec <- function(protocol) {
+.validate_dim <- function(dim, protocol = NULL) {
+  if (!is.numeric(dim) || length(dim) != 1L || is.na(dim) || !dim %in% 1:3) {
+    stop("`dim` must be an integer in {1, 2, 3}.", call. = FALSE)
+  }
+  if (dim != 1 && !is.null(protocol)) {
+    if (protocol == "hexad") stop("Multidimensional hexad is not yet supported.", call. = FALSE)
+    if (!protocol %in% c("triangle", "duotrio", "tetrad", "samediff")) {
+      stop(sprintf("Protocol '%s' is single-axis and requires dim=1.", protocol), call. = FALSE)
+    }
+  }
+  as.integer(dim)
+}
+
+#' Get a Psychometric Chebyshev Specification
+#'
+#' @param protocol Character string naming a discrimination protocol.
+#' @param dim Perceptual dimension, 1, 2 or 3.
+#' @return A list containing the coefficients, domain and exponential tail.
+#'   For dimensions 2 and 3, coefficients approximate the log failure probability.
+#' @export
+get_surrogate_spec <- function(protocol, dim = 1L) {
   canon <- normalize_protocol(protocol)
-  if (!canon %in% .CHEBYSHEV_PROTOCOLS) {
+  dim <- .validate_dim(dim, canon)
+  if (dim == 1L && !canon %in% .CHEBYSHEV_PROTOCOLS) {
     stop(sprintf("Protocol '%s' is not a Chebyshev protocol.", protocol), call. = FALSE)
   }
-  raw <- .load_chebyshev_data()$protocols[[canon]]
-  list(
+  data <- .load_chebyshev_data()
+  raw <- if (dim == 1L) data$protocols[[canon]] else data$multidimensional[[canon]][[as.character(dim)]]
+  if (is.null(raw)) {
+    stop(sprintf("Protocol '%s' has no Chebyshev surrogate for dim=%d.", canon, dim), call. = FALSE)
+  }
+  spec <- list(
     name = canon,
     p_guess = as.numeric(raw$p_guess),
     domain_low = as.numeric(raw$domain[1L]),
@@ -83,7 +107,11 @@ normalize_protocol <- function(protocol) {
     tail_rate = as.numeric(raw$tail_rate),
     coeffs = as.numeric(raw$coeffs)
   )
+  if (dim > 1L) spec$log_q_max <- raw$log_q_max
+  spec
 }
+
+.get_surrogate_spec <- get_surrogate_spec
 
 #' Return chance guessing probability for a 1D protocol
 #'
@@ -113,6 +141,15 @@ p_guess <- function(protocol) {
   coeffs[1L] + t * b_next - b_next2
 }
 
+.multidim_log_failure <- function(d, protocol, dim) {
+  spec <- get_surrogate_spec(protocol, dim)
+  inside <- .clenshaw_vec(pmin(pmax(d, 0), spec$domain_high), spec$coeffs,
+                          spec$domain_low, spec$domain_high)
+  tail <- spec$log_q_max - spec$tail_rate * pmax(d - spec$domain_high, 0)
+  chance <- log1p(-spec$p_guess)
+  ifelse(d <= 0, chance, pmin(ifelse(d <= spec$domain_high, inside, tail), chance))
+}
+
 #' Evaluate Psychometric Probability Psi(d')
 #'
 #' Evaluates the Thurstonian psychometric function `Psi(d')` for any supported
@@ -124,12 +161,18 @@ p_guess <- function(protocol) {
 #' @param protocol Character string naming a 1D protocol (accepts `sensR`
 #'   camelCase names such as `"twoAFC"` / `"threeAFC"` and aliases such as
 #'   `"2-AFC"` / `"3-AFC"`).
+#' @param dim Perceptual dimension (1, 2 or 3). Dimensions 2 and 3 use
+#'   equal-covariance distance comparisons for triangle, tetrad and duo-trio.
 #' @return Numeric vector of probabilities `Psi(d')`.
 #' @importFrom stats pnorm
 #' @export
-psi <- function(d_prime, protocol) {
+psi <- function(d_prime, protocol, dim = 1L) {
   canon <- normalize_protocol(protocol)
+  dim <- .validate_dim(dim, canon)
   d <- as.numeric(d_prime)
+  if (dim != 1L && canon %in% .PROTOCOLS_1D) {
+    return(ifelse(d <= 0, p_guess(canon), -expm1(.multidim_log_failure(d, canon, dim))))
+  }
   d_pos <- pmax(d, 0)
 
   if (canon == "twoafc") {
@@ -147,7 +190,7 @@ psi <- function(d_prime, protocol) {
     stop(sprintf("`psi()` only supports 1D protocols, got '%s'.", protocol), call. = FALSE)
   }
 
-  spec <- .get_surrogate_spec(canon)
+  spec <- get_surrogate_spec(canon)
   d_clamped <- pmin(pmax(d_pos, spec$domain_low), spec$domain_high)
   p_cheb <- .clenshaw_vec(d_clamped, spec$coeffs, spec$domain_low, spec$domain_high)
   d_excess <- pmax(d_pos - spec$domain_high, 0)
@@ -165,12 +208,15 @@ psi <- function(d_prime, protocol) {
 #'
 #' @param d_prime Numeric vector of sensitivity values `d'`.
 #' @param protocol Character string naming a 1D protocol.
+#' @param dim Perceptual dimension (1, 2 or 3).
 #' @return Numeric vector of finite `log(1 - Psi(d'))` values.
 #' @importFrom stats pnorm
 #' @export
-log1m_psi <- function(d_prime, protocol) {
+log1m_psi <- function(d_prime, protocol, dim = 1L) {
   canon <- normalize_protocol(protocol)
+  dim <- .validate_dim(dim, canon)
   d <- as.numeric(d_prime)
+  if (dim != 1L && canon %in% .PROTOCOLS_1D) return(.multidim_log_failure(d, canon, dim))
   d_pos <- pmax(d, 0)
 
   if (canon == "twoafc") {
@@ -191,7 +237,7 @@ log1m_psi <- function(d_prime, protocol) {
     stop(sprintf("`log1m_psi()` only supports 1D protocols, got '%s'.", protocol), call. = FALSE)
   }
 
-  spec <- .get_surrogate_spec(canon)
+  spec <- get_surrogate_spec(canon)
   d_clamped <- pmin(pmax(d_pos, spec$domain_low), spec$domain_high)
   p_cheb <- .clenshaw_vec(d_clamped, spec$coeffs, spec$domain_low, spec$domain_high)
   log1m_int <- log(pmax(1 - p_cheb, 1e-300))

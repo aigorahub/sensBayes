@@ -415,6 +415,8 @@ class BayesDiscrimResult:
         default=(), repr=False, compare=False
     )
 
+    dim: int = field(default=1, repr=False)
+
     @property
     def is_hierarchical(self) -> bool:
         """Return True if this result came from a Tier 2 hierarchical MCMC fit."""
@@ -572,7 +574,8 @@ class BayesDiscrimResult:
                     "hdi_low": self.tau_summary.get("hdi_low", math.nan),
                     "hdi_high": self.tau_summary.get("hdi_high", math.nan),
                 }
-            return pd.DataFrame.from_dict(rows, orient="index")
+            frame = pd.DataFrame.from_dict(rows, orient="index")
+            return frame.assign(dim=self.dim) if self.dim > 1 else frame
 
         assert self.posterior_draws is not None
         rows = {}
@@ -640,7 +643,7 @@ class BayesDiscrimResult:
                 {f"dprime_panelist[{label}]": label for label in labels},
                 dtype="string",
             )
-        return frame
+        return frame.assign(dim=self.dim) if self.dim > 1 else frame
 
     def to_arviz(self, n_draws: int = 4000, random_seed: int = 42) -> Any:
         """Return an ArviZ 1.x DataTree (lazy-imports ArviZ only on demand)."""
@@ -702,6 +705,8 @@ class BayesDiscrimResult:
                 "sd": self.sd,
                 "hdi_95": list(self.hdi_95),
             }
+        if self.dim > 1:
+            payload["dim"] = self.dim
         clean: dict[str, Any] = _to_jsonable(payload)
         return clean
 
@@ -728,6 +733,8 @@ class BayesDiscrimResult:
         header = (
             f"BayesDiscrimResult(protocol={self.protocol!r}, engine={self.engine!r})"
         )
+        if self.dim > 1:
+            header += f" [dim={self.dim}]"
         if self.is_hierarchical:
             divergences = self.diagnostics.get("divergences")
             max_rhat = self.diagnostics.get("max_rhat", math.nan)
