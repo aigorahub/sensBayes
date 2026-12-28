@@ -48,6 +48,10 @@ that would matter to your decision.
 
 `sensBayes` provides fast, exact, and cross-language Bayesian inference for Thurstonian sensory discrimination, conflict-aware historical borrowing, and ranking studies in both **Python** (`sensbayes`) and **R** (`sensBayes`), backed by a single shared mathematical source of truth (`shared/chebyshev_coeffs.json`, degree-32 Chebyshev surrogates for 1D protocols and degree-56 log-failure surrogates for equal-covariance multidimensional `dim = 2, 3` Tetrad, Triangle, and Duo-Trio, each with maximum error $< 10^{-12}$ on $d' \in [0, 8]$ and $C^1$-smooth exponential tails for $d' > 8$, plus exact central/noncentral $\chi^2_d$ Same-Different).
 
+## Ordered-category ratings
+
+Place products rated on standard ordered scales or Just-About-Right (JAR) / Relative-to-Reference scales onto the Thurstonian $d'$ scale with exact analytical MLE (`ratings_mle()`), aggregate Bayesian inference (`ratings_bayes()`), and hierarchical subject scale-usage modeling (`hierarchical_ratings_bayes()`), with full `soft_pmfs` support. [Ordered-category ratings guide](guide/ratings.md)
+
 ## Bayesian ranking
 
 Fit complete rankings and incomplete-block designs, combine hard observations with weighted ranking PMFs, and estimate subject-level variation. Python and R share an exact log-space normalizer and offer deterministic fits for two or three products under equal dependency. [Bayesian ranking guide](guide/ranking.md)
@@ -157,6 +161,7 @@ Fit complete rankings and incomplete-block designs, combine hard observations wi
 - [Tier 1 Exact Inference & Assurance](guide/tier1.md) — Adaptive quadrature, priors, ROPE decisions, plotting, and assurance planning
 - [Tier 2 Hierarchical Models](guide/hierarchical.md) — Non-centered panelist & crossed random-effects modeling in PyMC, NumPyro, and Stan
 - [Historical Priors](guide/historical-priors.md) — Conflict-aware robust MAP priors, sensory ESS, and mixture priors
+- [Ordered-Category Ratings](guide/ratings.md) — Standard and JAR/Relative Thurstonian ratings (MLE, Bayesian, hierarchical subject intercepts, and soft PMFs)
 - [Bayesian Ranking](guide/ranking.md) — Thurstonian ranking with rank-induced dependencies, incomplete blocks, soft PMFs, and frequentist MLE comparison
 - [Interactive Dashboards](guide/dashboards.md) — Local Streamlit and R Shiny side-by-side Bayesian vs. frequentist comparison workflows
 - [Modeling Conventions](guide/conventions.md) — `A-not-A` semantics, `2-AC` ordering, and hierarchical `softplus` scale notes

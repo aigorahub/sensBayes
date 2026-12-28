@@ -215,6 +215,16 @@ log1m_psi(d_prime, protocol, dim = 1L)
 - **`log1m_psi(d_prime, protocol, dim = 1L)`**: Evaluates $\log(1 - \Psi(d'))$ stably in log-space without underflowing to `-Inf` at large $d'$.
 
 
+## Ordered-category ratings
+
+| Function | Return value |
+| --- | --- |
+| `ratings_mle()` | Aggregate `sensbayes_ratings_mle` with product $d'$ estimates, category boundaries, pairwise contrasts, omnibus LRT/Wald tests, ideal proportions (for JAR/relative), and explicit convergence status |
+| `ratings_bayes()` | Aggregate `sensbayes_ratings_fit` via Stan (`cmdstanr`) with posterior product locations, boundaries, pairwise probabilities, ideal proportions, and MCMC diagnostics |
+| `hierarchical_ratings_bayes()` | Hierarchical `sensbayes_ratings_fit` adding non-centered subject scale-usage intercepts (`tau_subject_summary`, `subject_summary`) |
+
+`summary()`, `print()`, `plot()`, and `interpret()` dispatch on both `sensbayes_ratings_mle` and `sensbayes_ratings_fit`. Use `?ratings_mle` and `?ratings_bayes` for input formats, `scale_type` (`"standard"`, `"jar"`, `"relative"`), `soft_pmfs`, and sampler controls. See the [ordered-category ratings guide](../guide/ratings.md).
+
 ## Bayesian ranking
 
 | Function | Return value |

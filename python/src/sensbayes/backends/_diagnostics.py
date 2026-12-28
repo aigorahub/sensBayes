@@ -12,6 +12,7 @@ from numpy.typing import NDArray
 
 from sensbayes.priors import Prior
 from sensbayes.ranking import BayesRankingResult, _RankingData, _report
+from sensbayes.ratings import BayesRatingsResult, _RatingsData, _report_ratings_bayes
 from sensbayes.results import BayesDiscrimResult, _hdi_from_samples
 
 
@@ -356,4 +357,149 @@ def build_ranking_result(
         steps=steps,
         tau=tau,
         subject_values=subject_values,
+    )
+
+
+def build_ratings_result(
+    idata: Any,
+    data: _RatingsData,
+    engine: str,
+    sampler: str,
+    delta: float | None,
+    prob: float,
+    *,
+    compile_sec: float | None = None,
+    sample_sec: float | None = None,
+) -> BayesRatingsResult:
+    """Extract ArviZ diagnostics and construct BayesRatingsResult."""
+    post = idata["posterior"].to_dataset()
+    n_prod = len(data.products)
+    names: list[str] = []
+
+    if not data.is_relative:
+        z = np.asarray(post["z"].values, dtype=np.float64)
+        deltas = z @ data.q.T  # (chain, draw, P)
+        boundaries = np.asarray(
+            post["tau"].values, dtype=np.float64
+        )  # (chain, draw, K-1)
+        if boundaries.ndim == 2:
+            boundaries = boundaries[..., None]
+        names.extend(["z", "tau"])
+        monitored = list(range(n_prod))
+        rep_deltas = deltas
+        if data.ref is not None:
+            rep_deltas = deltas - deltas[..., [data.ref]]
+            monitored.remove(data.ref)
+        post = post.assign(
+            delta_rep=(("chain", "draw", "rating_product"), rep_deltas[..., monitored])
+        )
+        names.append("delta_rep")
+    else:
+        deltas = np.asarray(post["delta"].values, dtype=np.float64)
+        if deltas.ndim == 2:
+            deltas = deltas[..., None]
+        tau_pos = np.asarray(post["tau_pos"].values, dtype=np.float64)
+        if tau_pos.ndim == 2:
+            tau_pos = tau_pos[..., None]
+        boundaries = np.concatenate((-tau_pos[..., ::-1], tau_pos), axis=-1)
+        names.extend(["delta", "tau_pos"])
+
+    tau_subject_flat: NDArray[np.float64] | None = None
+    subject_shifts_flat: NDArray[np.float64] | None = None
+    if data.hierarchical:
+        tau_s = np.asarray(post["tau_subject"].values, dtype=np.float64)
+        z_s = np.asarray(post["z_subject"].values, dtype=np.float64)
+        u_s = tau_s[..., None] * z_s
+        post = post.assign(u_subject=(("chain", "draw", "rating_subject"), u_s))
+        names.extend(["tau_subject", "z_subject", "u_subject"])
+        tau_subject_flat = tau_s.ravel()
+        subject_shifts_flat = u_s.reshape(-1, len(data.subjects))
+
+    diagnostics_post = post[names]
+    chain_count, draws = deltas.shape[:2]
+    rhat: dict[str, Any] = {}
+    bulk: dict[str, Any] = {}
+    tail: dict[str, Any] = {}
+    mcse: dict[str, Any] = {}
+    mcse_sd: dict[str, Any] = {}
+    if draws >= 4:
+        with np.errstate(divide="ignore", invalid="ignore"):
+            if chain_count >= 2:
+                rhat = _extract_stat_map(
+                    az.rhat(diagnostics_post, var_names=names), names
+                )
+            bulk = _extract_stat_map(
+                az.ess(diagnostics_post, var_names=names, method="bulk"), names
+            )
+            tail = _extract_stat_map(
+                az.ess(diagnostics_post, var_names=names, method="tail"), names
+            )
+            mcse = _extract_stat_map(
+                az.mcse(diagnostics_post, var_names=names, method="mean"), names
+            )
+            mcse_sd = _extract_stat_map(
+                az.mcse(diagnostics_post, var_names=names, method="sd"), names
+            )
+
+    divergences: int | None = None
+    if "sample_stats" in idata.children:
+        ss = idata["sample_stats"].to_dataset()
+        if "diverging" in ss:
+            divergences = int(ss["diverging"].sum())
+
+    rhat_values = _flatten_stat_values(rhat, names)
+    bulk_values = _flatten_stat_values(bulk, names)
+    tail_values = _flatten_stat_values(tail, names)
+    max_rhat = _safe_max(rhat_values)
+    diagnostics: dict[str, Any] = {
+        "n_chains": chain_count,
+        "rhat": rhat,
+        "max_rhat": max_rhat,
+        "max_rhat_all": max_rhat,
+        "ess_bulk": bulk,
+        "min_ess_bulk": _safe_min(bulk_values),
+        "ess_tail": tail,
+        "min_ess_tail": _safe_min(tail_values),
+        "mcse_mean": mcse,
+        "mcse_sd": mcse_sd,
+        "divergences": divergences,
+    }
+    if compile_sec is not None:
+        diagnostics["compile_sec"] = compile_sec
+        diagnostics["timing_includes_jit"] = engine == "pymc" and sampler == "numpyro"
+    if sample_sec is not None:
+        diagnostics["sample_sec"] = sample_sec
+
+    failures = []
+    if divergences:
+        failures.append(f"{divergences} divergences")
+    if not math.isfinite(max_rhat):
+        failures.append("headline R-hat is undefined or non-finite")
+    finite_rhat = [v for v in rhat_values if math.isfinite(v)]
+    if finite_rhat and max(finite_rhat) > 1.01:
+        failures.append(f"max_rhat={max(finite_rhat):.3f} exceeds 1.01")
+    ess_values = bulk_values + tail_values
+    if any(not math.isfinite(v) for v in ess_values):
+        failures.append("headline ESS is undefined or non-finite")
+    ess_floor = 100 * chain_count
+    if any(math.isfinite(v) and v < ess_floor for v in ess_values):
+        failures.append(f"minimum bulk or tail ESS is below {ess_floor}")
+    if failures:
+        warnings.warn(
+            "MCMC diagnostics: " + ", ".join(failures), UserWarning, stacklevel=4
+        )
+
+    deltas_flat = deltas.reshape(-1, n_prod)
+    bounds_flat = boundaries.reshape(-1, len(data.categories) - 1)
+    return _report_ratings_bayes(
+        data,
+        deltas_flat,
+        bounds_flat,
+        delta,
+        prob,
+        engine=engine,
+        sampler=sampler,
+        diagnostics=diagnostics,
+        tau_subject=tau_subject_flat,
+        subject_shifts=subject_shifts_flat,
     )

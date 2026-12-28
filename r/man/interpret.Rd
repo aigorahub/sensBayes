@@ -7,6 +7,8 @@
 \alias{interpret.sensbayes_prior_conflict}
 \alias{interpret.sensbayes_ranking_fit}
 \alias{interpret.sensbayes_ranking_mle}
+\alias{interpret.sensbayes_ratings_fit}
+\alias{interpret.sensbayes_ratings_mle}
 \title{Explain a sensBayes result in plain English}
 \usage{
 interpret(x, ...)
@@ -20,6 +22,10 @@ interpret(x, ...)
 \method{interpret}{sensbayes_ranking_fit}(x, delta = NULL, prob = NULL, ...)
 
 \method{interpret}{sensbayes_ranking_mle}(x, delta = NULL, prob = NULL, ...)
+
+\method{interpret}{sensbayes_ratings_fit}(x, delta = NULL, prob = NULL, ...)
+
+\method{interpret}{sensbayes_ratings_mle}(x, delta = NULL, prob = NULL, ...)
 }
 \arguments{
 \item{x}{A fitted discrimination or ranking result, historical prior, or

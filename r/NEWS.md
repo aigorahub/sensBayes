@@ -15,6 +15,11 @@
   conflict-aware robust meta-analytic-predictive (MAP) historical borrowing
   (`prior_from_history()`, `prior_conflict()`, `prior_ess()`), and plain-English
   posterior interpretation (`interpret()`).
+* Thurstonian ordered-category ratings analysis (`ratings_mle()`,
+  `ratings_bayes()`, `hierarchical_ratings_bayes()`) for standard ordered scales
+  and Just-About-Right / Relative scales, with exact analytical gradients and
+  observed Fisher information, separation/boundary diagnostics, weighted
+  `soft_pmfs`, and non-centered subject scale-usage intercepts in 'Stan'.
 * Exact dynamic-programming Thurstonian ranking with rank-induced
   dependencies (`ranking_log_z()`, `ranking_probs()`, `ranking_bayes()`,
   `hierarchical_ranking_bayes()`, `ranking_mle()`) plus published benchmark
