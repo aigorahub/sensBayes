@@ -4,7 +4,7 @@
 \alias{prior_conflict}
 \title{Assess conflict between past tests and new sensory counts}
 \usage{
-prior_conflict(history, correct, total, method = NULL)
+prior_conflict(history, correct, total, method = NULL, dim = NULL)
 }
 \arguments{
 \item{history}{Result of \code{prior_from_history()}.}
@@ -12,6 +12,10 @@ prior_conflict(history, correct, total, method = NULL)
 \item{correct, total}{Correct responses and total trials in the new test.}
 
 \item{method}{New test protocol. Required when past protocols differ.}
+
+\item{dim}{A whole numeric or integer scalar: \code{1}, \code{2}, \code{3}, \code{1L}, \code{2L},
+or \code{3L}. Matrices, arrays, and logical values are invalid.
+A NULL value uses the historical fit's dimension (1 for older fits).}
 }
 \value{
 A \code{sensbayes_prior_conflict} list with Bayes factors, predictive
@@ -21,4 +25,11 @@ tail probability, safeguard weights and shift, and conflict level.
 The Bayes factor and the inclusive predictive tails condition both priors
 on \verb{[0, 8]}. The posterior safeguard uses the corresponding raw bounded
 marginal likelihoods, consistent with the analysis mixture.
+}
+\details{
+For Tetrad in dimensions 2 and 3, the model minimizes the sum of
+within-pair squared distances, equivalently maximizing the separation
+between pair centroids. Summed unsquared distances and closest-pair-first
+can select other pairings. Ennis et al. (1998) is the univariate unspecified
+Tetrad reference, where the two summed-distance rules coincide.
 }

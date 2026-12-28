@@ -9,9 +9,11 @@ from __future__ import annotations
 
 import json
 import math
-from dataclasses import dataclass
+from collections.abc import Collection
+from dataclasses import dataclass, field
 from functools import lru_cache
 from importlib import resources
+from numbers import Integral
 from typing import Any
 
 import numpy as np
@@ -40,6 +42,7 @@ PROTO_TRIANGLE = 2
 PROTO_THREEAFC = 3
 PROTO_TETRAD = 4
 PROTO_HEXAD = 5
+PROTO_LOG_SURVIVAL = 6
 
 PROTOCOL_1D_CODES: dict[str, int] = {
     "twoafc": PROTO_TWOAFC,
@@ -81,6 +84,7 @@ class SurrogateSpec:
     deriv_max: float
     tail_rate: float
     coeffs: NDArray[np.float64]
+    log_q_max: float | None = field(default=None, repr=False)
 
 
 def normalize_protocol(protocol: str) -> str:
@@ -104,16 +108,78 @@ def load_chebyshev_data() -> dict[str, Any]:
     return data
 
 
-@lru_cache(maxsize=8)
-def get_surrogate_spec(protocol: str) -> SurrogateSpec:
-    """Return the parsed :class:`SurrogateSpec` for a Chebyshev protocol."""
+def validate_dim(dim: int, protocol: str | None = None) -> int:
+    """Validate the perceptual dimension and its protocol scope."""
+    if (
+        isinstance(dim, (bool, np.bool_))
+        or not isinstance(dim, Integral)
+        or dim not in (1, 2, 3)
+    ):
+        raise ValueError("dim must be an integer in {1, 2, 3}")
+    if dim != 1 and protocol is not None:
+        if protocol == "hexad":
+            raise ValueError("Multidimensional hexad is not yet supported.")
+        if protocol not in ("triangle", "duotrio", "tetrad", "samediff"):
+            raise ValueError(
+                f"Protocol {protocol!r} is single-axis and requires dim=1."
+            )
+    return int(dim)
+
+
+_TETRAD_RULE = "Summed squared distances (maximum pair-centroid separation)."
+
+
+def _dimension_metadata(dim: int, protocols: Collection[str]) -> dict[str, int | str]:
+    if dim == 1:
+        return {}
+    metadata: dict[str, int | str] = {"dim": dim}
+    if "tetrad" in protocols:
+        metadata["decision_rule"] = _TETRAD_RULE
+    return metadata
+
+
+def _dimension_note(dim: int, protocols: Collection[str]) -> str:
+    if dim == 1:
+        return ""
+    text = f" This model uses {dim} sensory dimensions."
+    if "tetrad" in protocols:
+        text += (
+            " For Tetrad it minimizes summed squared distances, which maximizes "
+            "the separation between pair centroids."
+        )
+    elif "samediff" in protocols:
+        text += " It calls a pair the same when distance < tau."
+    return text
+
+
+def get_surrogate_spec(protocol: str, dim: int = 1) -> SurrogateSpec:
+    """Return the Chebyshev specification for the protocol and dimension.
+
+    In dimensions 2 and 3, Tetrad minimizes the sum of within-pair squared
+    distances, equivalently maximizing the separation between pair centroids.
+    Summed unsquared distances and closest-pair-first can select other pairings.
+    Ennis et al. (1998) is the univariate unspecified Tetrad reference, where
+    the two summed-distance rules coincide.
+    """
     canon = normalize_protocol(protocol)
-    if canon not in CHEBYSHEV_PROTOCOLS:
+    dim = validate_dim(dim, canon)
+    if dim == 1 and canon not in CHEBYSHEV_PROTOCOLS:
         raise ValueError(
             f"Protocol {protocol!r} ({canon}) is not a Chebyshev protocol; "
             f"Chebyshev protocols are {CHEBYSHEV_PROTOCOLS}"
         )
-    raw = load_chebyshev_data()["protocols"][canon]
+    return _surrogate_spec(canon, dim)
+
+
+@lru_cache(maxsize=16)
+def _surrogate_spec(canon: str, dim: int) -> SurrogateSpec:
+    specs = load_chebyshev_data()
+    entries = specs["protocols"] if dim == 1 else specs["multidimensional"]
+    if canon not in entries:
+        raise ValueError(
+            f"Protocol {canon!r} has no Chebyshev surrogate for dim={dim}."
+        )
+    raw = entries[canon] if dim == 1 else entries[canon][str(dim)]
     return SurrogateSpec(
         name=canon,
         p_guess=float(raw["p_guess"]),
@@ -123,6 +189,7 @@ def get_surrogate_spec(protocol: str) -> SurrogateSpec:
         deriv_max=float(raw["deriv_max"]),
         tail_rate=float(raw["tail_rate"]),
         coeffs=np.asarray(raw["coeffs"], dtype=np.float64),
+        log_q_max=None if dim == 1 else float(raw["log_q_max"]),
     )
 
 
@@ -157,7 +224,25 @@ def clenshaw_numpy(
     return np.asarray(coeffs[0] + t * b_next - b_next2, dtype=np.float64)
 
 
-def psi(d_prime: ArrayLike, protocol: str) -> NDArray[np.float64]:
+def _multidim_log_failure(
+    d: NDArray[np.float64], protocol: str, dim: int
+) -> NDArray[np.float64]:
+    spec = _surrogate_spec(protocol, dim)
+    assert spec.log_q_max is not None
+    clamped = np.clip(d, spec.domain_low, spec.domain_high)
+    body = clenshaw_numpy(clamped, spec.coeffs, spec.domain_low, spec.domain_high)
+    tail = spec.log_q_max - spec.tail_rate * np.maximum(d - spec.domain_high, 0.0)
+    chance = math.log1p(-spec.p_guess)
+    return np.asarray(
+        np.where(
+            d <= 0.0,
+            chance,
+            np.minimum(np.where(d <= spec.domain_high, body, tail), chance),
+        )
+    )
+
+
+def psi(d_prime: ArrayLike, protocol: str, dim: int = 1) -> NDArray[np.float64]:
     """Evaluate psychometric probability ``Psi(d')`` for any supported 1D protocol.
 
     For ``d' <= 0`` returns ``p_guess``. On ``[0, 8]`` uses exact closed forms
@@ -165,9 +250,26 @@ def psi(d_prime: ArrayLike, protocol: str) -> NDArray[np.float64]:
     (``triangle``, ``threeafc``, ``tetrad``, ``hexad``). Above ``d' = 8``,
     Chebyshev protocols transition with C1 continuity to
     ``1 - (1 - p_max) * exp(-tail_rate * (d' - 8))``.
+    For ``dim=2`` or ``dim=3``, Tetrad, Triangle and Duo-Trio use a
+    degree-56 Chebyshev approximation to the log failure probability.
+
+    In dimensions 2 and 3, Tetrad minimizes the sum of within-pair squared
+    distances, equivalently maximizing the separation between pair centroids.
+    Summed unsquared distances and closest-pair-first can select other pairings.
+    Ennis et al. (1998) is the univariate unspecified Tetrad reference, where
+    the two summed-distance rules coincide.
     """
     canon = normalize_protocol(protocol)
+    dim = validate_dim(dim, canon)
     d = np.asarray(d_prime, dtype=np.float64)
+    if dim != 1 and canon in PROTOCOLS_1D:
+        return np.asarray(
+            np.where(
+                d <= 0.0,
+                p_guess(canon),
+                -np.expm1(_multidim_log_failure(d, canon, dim)),
+            )
+        )
     scalar = d.ndim == 0
     d_1d = np.atleast_1d(d)
     d_pos = np.maximum(d_1d, 0.0)
@@ -201,14 +303,23 @@ def psi(d_prime: ArrayLike, protocol: str) -> NDArray[np.float64]:
     return np.asarray(out[0], dtype=np.float64) if scalar else out
 
 
-def log1m_psi(d_prime: ArrayLike, protocol: str) -> NDArray[np.float64]:
+def log1m_psi(d_prime: ArrayLike, protocol: str, dim: int = 1) -> NDArray[np.float64]:
     """Compute ``log(1 - Psi(d'))`` stably without hitting ``-inf`` at large ``d'``.
 
     Uses ``log_ndtr`` for closed-form tails and the direct analytic log-tail
     ``log(1 - p_max) - tail_rate * (d' - 8)`` for ``d' > 8`` on Chebyshev protocols.
+
+    In dimensions 2 and 3, Tetrad minimizes the sum of within-pair squared
+    distances, equivalently maximizing the separation between pair centroids.
+    Summed unsquared distances and closest-pair-first can select other pairings.
+    Ennis et al. (1998) is the univariate unspecified Tetrad reference, where
+    the two summed-distance rules coincide.
     """
     canon = normalize_protocol(protocol)
+    dim = validate_dim(dim, canon)
     d = np.asarray(d_prime, dtype=np.float64)
+    if dim != 1 and canon in PROTOCOLS_1D:
+        return _multidim_log_failure(d, canon, dim)
     scalar = d.ndim == 0
     d_1d = np.atleast_1d(d)
     d_pos = np.maximum(d_1d, 0.0)

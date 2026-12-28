@@ -12,7 +12,7 @@ from sensbayes.assurance import AssuranceResult
 from sensbayes.historical import HistoricalPriorResult, PriorConflictResult, prior_ess
 from sensbayes.ranking import BayesRankingResult, FrequentistRankingResult
 from sensbayes.results import BayesDiscrimResult
-from sensbayes.surrogates import psi
+from sensbayes.surrogates import _dimension_note, log1m_psi, psi
 
 _Result = (
     BayesDiscrimResult
@@ -315,7 +315,9 @@ def _history(result: HistoricalPriorResult) -> str:
     sd = _dprime(cast(float, result.map_summary["sd"]))
     methods = {method for _, _, method in result.studies}
     if len(methods) == 1:
-        size = prior_ess(result.prior, next(iter(methods)), return_details=True)
+        size = prior_ess(
+            result.prior, next(iter(methods)), return_details=True, dim=result.dim
+        )
         qualifier = "at least " if size.capped else "about "
         size_text = f"Its prior effective size is {qualifier}{size.ess:.3g} trials."
     else:
@@ -334,7 +336,7 @@ def _history(result: HistoricalPriorResult) -> str:
         f"has a mean of {mean} and a standard deviation of {sd}. "
         f"{size_text} {safeguard} "
         f"{_INTERNAL}"
-    )
+    ) + _dimension_note(result.dim, methods)
 
 
 def _conflict(result: PriorConflictResult) -> str:
@@ -347,13 +349,18 @@ def _conflict(result: PriorConflictResult) -> str:
         1 - result.posterior_robust_weight,
         exact_endpoints=result.prior_robust_weight == 0,
     )
-    return (
+    text = (
         f"Historical weight moves from {_percent(1 - result.prior_robust_weight)} "
         f"before the new study to {posterior} after it. {verdict} "
         f"The prior predictive p-value is {_percent(result.p_predictive)}. "
         f"The Bayes factor for the broad component against the historical one is "
         f"{result.bf_conflict:.3g}. {_INTERNAL}"
     )
+    if result.dim > 1:
+        text += (
+            f" The new test uses {_PROTOCOL_NAMES.get(result.method, result.method)}."
+        )
+    return text + _dimension_note(result.dim, (result.method,))
 
 
 def _connected_ranking(result: BayesRankingResult) -> str:
@@ -476,17 +483,27 @@ def _assurance(result: AssuranceResult) -> str:
         error = 0.0
         if result.critical_k_range is not None:
             low, high = result.critical_k_range
-            p_at_boundary = psi(result.delta, result.protocol).item()
-            error = (
-                binom.sf(low - 1, n, p_at_boundary)
-                if result.criterion == "difference"
-                else binom.cdf(high, n, p_at_boundary)
-            )
+            if result.dim > 1:
+                q = math.exp(
+                    log1m_psi(result.delta, result.protocol, result.dim).item()
+                )
+                error = (
+                    binom.cdf(n - low, n, q)
+                    if result.criterion == "difference"
+                    else binom.sf(n - high - 1, n, q)
+                )
+            else:
+                p_at_boundary = psi(result.delta, result.protocol).item()
+                error = (
+                    binom.sf(low - 1, n, p_at_boundary)
+                    if result.criterion == "difference"
+                    else binom.cdf(high, n, p_at_boundary)
+                )
         text += (
             f" At the action standard, the chance of a false call is {_percent(error)} "
             "(boundary Type I error)."
         )
-    return text
+    return text + _dimension_note(result.dim, (result.protocol,))
 
 
 def interpret(
@@ -504,7 +521,9 @@ def interpret(
         if not 0 < prob < 1:
             raise ValueError("prob must be strictly between zero and one")
     if isinstance(result, BayesDiscrimResult):
-        return _discrimination(result, delta, prob)
+        return _discrimination(result, delta, prob) + _dimension_note(
+            result.dim, (result.protocol,)
+        )
     if isinstance(result, HistoricalPriorResult):
         return _history(result)
     if isinstance(result, PriorConflictResult):

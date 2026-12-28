@@ -415,12 +415,12 @@
   }
 }
 
-.solve_1d_grid <- function(k, n, canon, d_prior, lo, hi) {
+.solve_1d_grid <- function(k, n, canon, d_prior, lo, hi, dim = 1L) {
   d_prior <- .quadrature_prior(d_prior, c(lo, hi))
   log_post_vec <- function(d) {
     lp <- .log_prior_vec(d, d_prior)
-    p <- psi(d, canon)
-    l1m <- log1m_psi(d, canon)
+    p <- psi(d, canon, dim)
+    l1m <- log1m_psi(d, canon, dim)
     ll <- numeric(length(d))
     if (k > 0L) ll <- ll + k * log(pmax(p, 1e-300))
     if (n - k > 0L) ll <- ll + (n - k) * l1m
@@ -1655,7 +1655,15 @@
 #' @param tau_bounds Optional numeric length-2 integration bounds for `tau`.
 #' @param hdi_prob Credible mass for default HDI (default `0.95`). Note that
 #'   `fit$hdi_95` always stores the 95% HDI regardless of `hdi_prob`.
+#' @param dim A whole numeric or integer scalar: `1`, `2`, `3`, `1L`, `2L`,
+#'   or `3L`. Matrices, arrays, and logical values are invalid.
+#'   Dimensions 2 and 3 support Tetrad, Triangle, Duo-Trio, and Same-Different.
 #' @return An object of class `"sensbayes_fit"`.
+#' @details For Tetrad in dimensions 2 and 3, the model minimizes the sum of
+#'   within-pair squared distances, equivalently maximizing the separation
+#'   between pair centroids. Summed unsquared distances and closest-pair-first
+#'   can select other pairings. Ennis et al. (1998) is the univariate unspecified
+#'   Tetrad reference, where the two summed-distance rules coincide.
 #' @export
 discrim_bayes <- function(
     correct = NULL,
@@ -1674,17 +1682,19 @@ discrim_bayes <- function(
     tau_prior = NULL,
     dprime_bounds = NULL,
     tau_bounds = NULL,
-    hdi_prob = 0.95) {
+    hdi_prob = 0.95, dim = 1L) {
   if (!is.numeric(hdi_prob) || length(hdi_prob) != 1L ||
       !is.finite(hdi_prob) || hdi_prob <= 0 || hdi_prob >= 1) {
     stop("`hdi_prob` must be a single finite number strictly between 0 and 1.", call. = FALSE)
   }
   canon <- normalize_protocol(method)
+  dim <- .validate_dim(dim, canon)
   dp_prior <- if (is.null(dprime_prior)) .default_dprime_prior() else dprime_prior
   if (!inherits(dp_prior, "sensbayes_prior")) {
     stop("`dprime_prior` must be a `sensbayes_prior` created with prior_*().", call. = FALSE)
   }
 
+  .check_history_dim(dp_prior, dim)
   if (canon %in% .PROTOCOLS_1D) {
     k <- .check_nonneg_int(correct, "correct")
     n <- .check_nonneg_int(total, "total")
@@ -1696,9 +1706,9 @@ discrim_bayes <- function(
     if (dp_prior$family == "mixture") {
       return(.mixture_fit(dp_prior, NULL, bounds, NULL, hdi_prob,
         function(d, t, db, tb) discrim_bayes(k, n, method = canon,
-                                             dprime_prior = d, dprime_bounds = db)))
+                                             dprime_prior = d, dprime_bounds = db, dim = dim)))
     }
-    sol <- .solve_1d_grid(k, n, canon, dp_prior, bounds[1L], bounds[2L])
+    sol <- .solve_1d_grid(k, n, canon, dp_prior, bounds[1L], bounds[2L], dim)
     anchored <- .prior_density_anchor(dp_prior, bounds)
     remainder <- sol$log_kernel + anchored[2L] + lchoose(n, k)
     if (!is.null(dprime_prior) || !is.null(dprime_bounds)) {
@@ -1710,6 +1720,7 @@ discrim_bayes <- function(
     return(structure(
       list(
         protocol = canon,
+        dim = dim,
         engine = "grid",
         is_hierarchical = FALSE,
         mean = sol$mean,
@@ -1736,6 +1747,7 @@ discrim_bayes <- function(
   }
 
   t_prior <- if (is.null(tau_prior)) .default_tau_prior(canon) else tau_prior
+  .check_prior_role(t_prior, "tau_prior")
   if (!inherits(t_prior, "sensbayes_prior")) {
     stop("`tau_prior` must be a `sensbayes_prior` created with prior_*().", call. = FALSE)
   }
@@ -1812,7 +1824,7 @@ discrim_bayes <- function(
                       dprime_prior = d, tau_prior = t, dprime_bounds = db, tau_bounds = tb)
       } else {
         counts <- if (canon == "samediff") c(c0, c1, c2, c3) else c(c0, c1, c2)
-        discrim_bayes(method = canon, data = counts, dprime_prior = d, tau_prior = t,
+        discrim_bayes(method = canon, data = counts, dprime_prior = d, tau_prior = t, dim = dim,
                       dprime_bounds = db, tau_bounds = tb)
       }
     }
@@ -1820,7 +1832,9 @@ discrim_bayes <- function(
                         warn_d = !is.null(dprime_prior) || !is.null(dprime_bounds),
                         warn_t = !is.null(tau_prior) || !is.null(tau_bounds)))
   }
-  sol <- .solve_2d_grid(canon, c0, c1, c2, c3, dp_prior, t_prior, d_b, t_b)
+  sol <- if (dim > 1L) {
+    .solve_samediff_multidimensional(c(c0, c1, c2, c3), dim, dp_prior, t_prior, d_b, t_b)
+  } else .solve_2d_grid(canon, c0, c1, c2, c3, dp_prior, t_prior, d_b, t_b)
   da <- .prior_density_anchor(dp_prior, d_b)
   ta <- .prior_density_anchor(t_prior, t_b)
   combinatorial <- if (canon == "twoac") {
@@ -1839,6 +1853,7 @@ discrim_bayes <- function(
   structure(
     list(
       protocol = canon,
+      dim = dim,
       engine = "grid",
       is_hierarchical = FALSE,
       mean = sol$mean,

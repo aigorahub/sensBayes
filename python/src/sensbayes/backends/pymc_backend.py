@@ -26,7 +26,7 @@ from sensbayes.ranking import (
     _Sampling,
 )
 from sensbayes.results import BayesDiscrimResult
-from sensbayes.surrogates import CHEBYSHEV_PROTOCOLS, get_surrogate_spec
+from sensbayes.surrogates import CHEBYSHEV_PROTOCOLS, get_surrogate_spec, validate_dim
 
 _INV_SQRT2 = 1.0 / math.sqrt(2.0)
 _INV_SQRT6 = 1.0 / math.sqrt(6.0)
@@ -52,12 +52,13 @@ def _pt_log_ndtr(z: Any) -> Any:
     return pt.where(z > -30.0, log_exact, log_tail)
 
 
-def pt_psi_and_log1m_psi(d_prime: Any, protocol: str) -> tuple[Any, Any]:
+def pt_psi_and_log1m_psi(d_prime: Any, protocol: str, dim: int = 1) -> tuple[Any, Any]:
     """Evaluate (Psi(d'), log(1 - Psi(d'))) in float64 PyTensor with C1 tail at d'=8.
 
     Both branches remain finite with well-defined autodiff gradients across all d' >= 0,
     preventing 0 * (-inf) = NaN in binomial log-likelihoods at large d'.
     """
+    dim = validate_dim(dim, protocol)
     d_pos = pt.maximum(pt.as_tensor_variable(d_prime, dtype="float64"), 0.0)
 
     if protocol == "twoafc":
@@ -66,7 +67,7 @@ def pt_psi_and_log1m_psi(d_prime: Any, protocol: str) -> tuple[Any, Any]:
         log1m = _pt_log_ndtr(-z)
         return p, log1m
 
-    if protocol == "duotrio":
+    if protocol == "duotrio" and dim == 1:
         z2 = d_pos * _INV_SQRT2
         z6 = d_pos * _INV_SQRT6
         p2 = _pt_ndtr(z2)
@@ -77,10 +78,10 @@ def pt_psi_and_log1m_psi(d_prime: Any, protocol: str) -> tuple[Any, Any]:
         log1m = pt.logaddexp(log_t1, log_t2)
         return p, log1m
 
-    if protocol not in CHEBYSHEV_PROTOCOLS:
+    if protocol not in CHEBYSHEV_PROTOCOLS and dim == 1:
         raise ValueError(f"Unsupported hierarchical protocol: {protocol!r}")
 
-    spec = get_surrogate_spec(protocol)
+    spec = get_surrogate_spec(protocol, dim)
     dom_lo = float(spec.domain_low)
     dom_hi = float(spec.domain_high)
     p_guess = float(spec.p_guess)
@@ -121,6 +122,16 @@ def pt_psi_and_log1m_psi(d_prime: Any, protocol: str) -> tuple[Any, Any]:
     p_cheb = c0 + t * b1 - b2
 
     d_excess = pt.where(d_pos > dom_hi, d_pos - dom_hi, 0.0)
+    if spec.log_q_max is not None:
+        log_chance_failure = math.log1p(-p_guess)
+        log1m = pt.where(
+            d_pos <= dom_hi,
+            pt.minimum(log_chance_failure, p_cheb),
+            spec.log_q_max - tail_rate * d_excess,
+        )
+        log1m = pt.where(d_pos > 0.0, log1m, log_chance_failure)
+        return -pt.expm1(log1m), log1m
+
     log1m_tail = math.log(1.0 - p_max) - tail_rate * d_excess
     p_tail = 1.0 - pt.exp(log1m_tail)
 
@@ -137,6 +148,7 @@ def build_pymc_model(
     k: NDArray[np.int64],
     n: NDArray[np.int64],
     protocol: str,
+    dim: int = 1,
     panelist_idx: NDArray[np.int64],
     panelist_labels: list[str],
     extra_effects: dict[str, tuple[NDArray[np.int64], list[str]]],
@@ -193,7 +205,7 @@ def build_pymc_model(
             eta = eta + sig_g * z_g[eff_idx]
 
         d_obs = pt.softplus(eta)
-        p_obs, log1m_obs = pt_psi_and_log1m_psi(d_obs, protocol)
+        p_obs, log1m_obs = pt_psi_and_log1m_psi(d_obs, protocol, dim)
         log_p_obs = pt.log(pt.maximum(p_obs, 1e-300))
 
         ll_terms = pt.where(has_k, k_f * log_p_obs, 0.0) + pt.where(
@@ -209,6 +221,7 @@ def fit_hierarchical(
     k: NDArray[np.int64],
     n: NDArray[np.int64],
     protocol: str,
+    dim: int = 1,
     panelist_idx: NDArray[np.int64],
     panelist_labels: list[str],
     extra_effects: dict[str, tuple[NDArray[np.int64], list[str]]],
@@ -224,6 +237,7 @@ def fit_hierarchical(
     cores: int | None = None,
 ) -> BayesDiscrimResult:
     """Fit hierarchical model in PyMC 6 using ``nutpie`` (default) or ``numpyro``."""
+    dim = validate_dim(dim, protocol)
     eff_sampler = "nutpie" if sampler is None else sampler.strip().lower()
     if eff_sampler not in ("nutpie", "numpyro"):
         raise ValueError(
@@ -240,6 +254,7 @@ def fit_hierarchical(
         k=k,
         n=n,
         protocol=protocol,
+        dim=dim,
         panelist_idx=panelist_idx,
         panelist_labels=panelist_labels,
         extra_effects=extra_effects,
@@ -335,6 +350,7 @@ def fit_hierarchical(
             timing_includes_jit = True
 
     return build_hierarchical_result(
+        dim=dim,
         idata=idata,
         protocol=protocol,
         engine="pymc",

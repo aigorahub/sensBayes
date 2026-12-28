@@ -13,7 +13,7 @@ from numpy.typing import ArrayLike, NDArray
 from sensbayes.backends import load_backend
 from sensbayes.priors import Prior, default_mu_prior, default_sigma_prior
 from sensbayes.results import BayesDiscrimResult
-from sensbayes.surrogates import PROTOCOLS_1D, normalize_protocol
+from sensbayes.surrogates import PROTOCOLS_1D, normalize_protocol, validate_dim
 
 
 def _count_vector(values: ArrayLike, name: str) -> NDArray[np.int64]:
@@ -89,6 +89,7 @@ def hierarchical_discrim(
     target_accept: float = 0.95,
     random_seed: int | None = None,
     cores: int | None = None,
+    dim: int = 1,
 ) -> BayesDiscrimResult:
     """Fit the non-centered hierarchical Thurstonian discrimination model.
 
@@ -112,8 +113,15 @@ def hierarchical_discrim(
     JAX samplers use float64 for the duration of the fit. JAX fixes the number
     of host devices at backend initialization. Use ``cores=1`` for sequential
     JAX chains.
+
+    In dimensions 2 and 3, Tetrad minimizes the sum of within-pair squared
+    distances, equivalently maximizing the separation between pair centroids.
+    Summed unsquared distances and closest-pair-first can select other pairings.
+    Ennis et al. (1998) is the univariate unspecified Tetrad reference, where
+    the two summed-distance rules coincide.
     """
     canon = normalize_protocol(method)
+    dim = validate_dim(dim, canon)
     if canon not in PROTOCOLS_1D:
         raise ValueError(
             f"hierarchical_discrim() supports 1D protocols {PROTOCOLS_1D}, "
@@ -145,6 +153,13 @@ def hierarchical_discrim(
         if eff_vals is not None:
             extra_effects[eff_name] = _encode_group_ids(eff_vals, n_obs, arg)
 
+    for role, prior in (
+        ("mu_prior", mu_prior),
+        ("sigma_prior", sigma_prior),
+        ("re_prior", re_prior),
+    ):
+        if isinstance(prior, Prior):
+            prior._check_prior_role(role)
     if any(
         isinstance(prior, Prior) and prior.family == "mixture"
         for prior in (mu_prior, sigma_prior, re_prior)
@@ -182,6 +197,7 @@ def hierarchical_discrim(
         k=k_int,
         n=n_int,
         protocol=canon,
+        dim=dim,
         panelist_idx=pan_idx,
         panelist_labels=pan_labels,
         extra_effects=extra_effects,

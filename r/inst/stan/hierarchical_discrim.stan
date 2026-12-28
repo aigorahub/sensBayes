@@ -63,19 +63,31 @@ functions {
     return log1m(p_max) - tail_rate * (d - dom_hi);
   }
 
+  real log1m_psi_multidimensional(
+      real d, vector coeffs, real dom_lo, real dom_hi,
+      real p_guess, real log_q_max, real tail_rate) {
+    if (d <= 0.0) return log1m(p_guess);
+    if (d <= dom_hi) return fmin(log1m(p_guess), clenshaw_eval(d, coeffs, dom_lo, dom_hi));
+    return log_q_max - tail_rate * (d - dom_hi);
+  }
+
   real psi_protocol(
       real d, int proto_id, vector coeffs, real dom_lo, real dom_hi,
-      real p_guess, real p_max, real tail_rate) {
+      real p_guess, real p_max, real tail_rate, real log_q_max) {
     if (proto_id == 1) return psi_2afc(d);
     if (proto_id == 2) return psi_duotrio(d);
+    if (proto_id == 4)
+      return -expm1(log1m_psi_multidimensional(d, coeffs, dom_lo, dom_hi, p_guess, log_q_max, tail_rate));
     return psi_chebyshev(d, coeffs, dom_lo, dom_hi, p_guess, p_max, tail_rate);
   }
 
   real log1m_psi_protocol(
       real d, int proto_id, vector coeffs, real dom_lo, real dom_hi,
-      real p_guess, real p_max, real tail_rate) {
+      real p_guess, real p_max, real tail_rate, real log_q_max) {
     if (proto_id == 1) return log1m_psi_2afc(d);
     if (proto_id == 2) return log1m_psi_duotrio(d);
+    if (proto_id == 4)
+      return log1m_psi_multidimensional(d, coeffs, dom_lo, dom_hi, p_guess, log_q_max, tail_rate);
     return log1m_psi_chebyshev(d, coeffs, dom_lo, dom_hi, p_guess, p_max, tail_rate);
   }
 }
@@ -88,13 +100,14 @@ data {
   array[N] int<lower=1, upper=P> panelist;
 
   // Protocol specification: 1 = twoafc, 2 = duotrio, 3 = Chebyshev surrogate
-  int<lower=1, upper=3> proto_id;
+  int<lower=1, upper=4> proto_id;
   int<lower=1> N_coeffs;
   vector[N_coeffs] coeffs;
   real dom_lo;
   real dom_hi;
   real<lower=0, upper=1> p_guess;
   real<lower=0, upper=1> p_max;
+  real<upper=0> log_q_max;
   real<lower=0> tail_rate;
 
   // Default: unconstrained Normal(0, 1.5), with parameters supplied in data.
@@ -164,8 +177,8 @@ model {
 
   for (j in 1:N) {
     real d_j = log1p_exp(eta[j]);
-    real p = psi_protocol(d_j, proto_id, coeffs, dom_lo, dom_hi, p_guess, p_max, tail_rate);
-    real log1m_p = log1m_psi_protocol(d_j, proto_id, coeffs, dom_lo, dom_hi, p_guess, p_max, tail_rate);
+    real p = psi_protocol(d_j, proto_id, coeffs, dom_lo, dom_hi, p_guess, p_max, tail_rate, log_q_max);
+    real log1m_p = log1m_psi_protocol(d_j, proto_id, coeffs, dom_lo, dom_hi, p_guess, p_max, tail_rate, log_q_max);
     target += lchoose(n[j], k[j]);
     if (k[j] > 0) {
       target += k[j] * log(fmax(p, 1e-300));

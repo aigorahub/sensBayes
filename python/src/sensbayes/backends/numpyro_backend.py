@@ -32,7 +32,7 @@ from sensbayes.ranking import (
     _Sampling,
 )
 from sensbayes.results import BayesDiscrimResult
-from sensbayes.surrogates import CHEBYSHEV_PROTOCOLS, get_surrogate_spec
+from sensbayes.surrogates import CHEBYSHEV_PROTOCOLS, get_surrogate_spec, validate_dim
 
 _INV_SQRT2 = 1.0 / math.sqrt(2.0)
 _INV_SQRT6 = 1.0 / math.sqrt(6.0)
@@ -69,8 +69,9 @@ def configure_jax_host_devices(n_devices: int = 4) -> int:
     return int(jax.local_device_count())
 
 
-def jax_psi_and_log1m_psi(d_prime: Any, protocol: str) -> tuple[Any, Any]:
+def jax_psi_and_log1m_psi(d_prime: Any, protocol: str, dim: int = 1) -> tuple[Any, Any]:
     """Evaluate (Psi(d'), log(1 - Psi(d'))) in JAX float64 with C1 tail at d'=8."""
+    dim = validate_dim(dim, protocol)
     d_pos = jnp.maximum(jnp.asarray(d_prime, dtype=jnp.float64), 0.0)
 
     if protocol == "twoafc":
@@ -79,7 +80,7 @@ def jax_psi_and_log1m_psi(d_prime: Any, protocol: str) -> tuple[Any, Any]:
         log1m = jax_log_ndtr(-z)
         return p, log1m
 
-    if protocol == "duotrio":
+    if protocol == "duotrio" and dim == 1:
         z2 = d_pos * _INV_SQRT2
         z6 = d_pos * _INV_SQRT6
         p2 = jax_ndtr(z2)
@@ -90,10 +91,10 @@ def jax_psi_and_log1m_psi(d_prime: Any, protocol: str) -> tuple[Any, Any]:
         log1m = jnp.logaddexp(log_t1, log_t2)
         return p, log1m
 
-    if protocol not in CHEBYSHEV_PROTOCOLS:
+    if protocol not in CHEBYSHEV_PROTOCOLS and dim == 1:
         raise ValueError(f"Unsupported hierarchical protocol: {protocol!r}")
 
-    spec = get_surrogate_spec(protocol)
+    spec = get_surrogate_spec(protocol, dim)
     dom_lo = float(spec.domain_low)
     dom_hi = float(spec.domain_high)
     p_guess = float(spec.p_guess)
@@ -117,6 +118,16 @@ def jax_psi_and_log1m_psi(d_prime: Any, protocol: str) -> tuple[Any, Any]:
     p_cheb = coeffs[0] + t * b_next - b_next2
 
     d_excess = jnp.where(d_pos > dom_hi, d_pos - dom_hi, 0.0)
+    if spec.log_q_max is not None:
+        log_chance_failure = math.log1p(-p_guess)
+        log1m = jnp.where(
+            d_pos <= dom_hi,
+            jnp.minimum(log_chance_failure, p_cheb),
+            spec.log_q_max - tail_rate * d_excess,
+        )
+        log1m = jnp.where(d_pos > 0.0, log1m, log_chance_failure)
+        return -jnp.expm1(log1m), log1m
+
     log1m_tail = math.log(1.0 - p_max) - tail_rate * d_excess
     p_tail = 1.0 - jnp.exp(log1m_tail)
 
@@ -136,6 +147,7 @@ def _make_numpyro_model(
     has_nk: Any,
     lchoose_const: float,
     protocol: str,
+    dim: int = 1,
     n_panelists: int,
     panelist_idx_jnp: Any,
     extra_idx_map: dict[str, tuple[Any, int]],
@@ -180,7 +192,7 @@ def _make_numpyro_model(
             eta = eta + sig_g * z_g[eff_idx_jnp]
 
         d_obs = jax.nn.softplus(eta)
-        p_obs, log1m_obs = jax_psi_and_log1m_psi(d_obs, protocol)
+        p_obs, log1m_obs = jax_psi_and_log1m_psi(d_obs, protocol, dim)
         log_p_obs = jnp.log(jnp.maximum(p_obs, 1e-300))
 
         ll_terms = jnp.where(has_k, k_jnp * log_p_obs, 0.0) + jnp.where(
@@ -197,6 +209,7 @@ def fit_hierarchical(
     k: NDArray[np.int64],
     n: NDArray[np.int64],
     protocol: str,
+    dim: int = 1,
     panelist_idx: NDArray[np.int64],
     panelist_labels: list[str],
     extra_effects: dict[str, tuple[NDArray[np.int64], list[str]]],
@@ -212,6 +225,7 @@ def fit_hierarchical(
     cores: int | None = None,
 ) -> BayesDiscrimResult:
     """Fit hierarchical model natively in NumPyro (JAX float64)."""
+    dim = validate_dim(dim, protocol)
     import arviz as az
 
     eff_sampler = "nuts" if sampler is None else sampler.strip().lower()
@@ -271,6 +285,7 @@ def fit_hierarchical(
         has_nk=has_nk,
         lchoose_const=lchoose_const,
         protocol=protocol,
+        dim=dim,
         n_panelists=len(panelist_labels),
         panelist_idx_jnp=pan_idx_jnp,
         extra_idx_map=extra_idx_map,
@@ -317,6 +332,7 @@ def fit_hierarchical(
     idata = az.from_numpyro(mcmc, coords=coords, dims=dims)
 
     return build_hierarchical_result(
+        dim=dim,
         idata=idata,
         protocol=protocol,
         engine="numpyro",

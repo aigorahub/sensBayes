@@ -55,7 +55,7 @@ cat(interpret(fit, delta = 1), "\n")
 
 `sensBayes` provides Bayesian sensory discrimination, conflict-aware historical borrowing, and Thurstonian ranking analysis in Python and R, with side-by-side Bayesian and frequentist interactive dashboards. Both packages share the same psychometric functions and exact ranking normalizer.
 
-- **`shared/`** — Generator (`generate_surrogates.py`) producing degree-32 Chebyshev surrogates (`chebyshev_coeffs.json`, max error `< 3e-13` on $d' \in [0, 8]$ with $C^1$-smooth exponential tails above $d' = 8$) and cross-language validation fixtures (`test_cases.json`).
+- **`shared/`** — Generator (`generate_surrogates.py`) producing degree-32 Chebyshev surrogates for one sensory dimension and degree-56 surrogates for dimensions 2 and 3 (`chebyshev_coeffs.json`, max error `< 3e-13` on $d' \in [0, 8]$ with $C^1$-smooth exponential tails above $d' = 8$) and cross-language validation fixtures (`test_cases.json`).
 - **`python/`** — Ships **`sensbayes`**:
   - **Tier 1 (`discrim_bayes`, `assurance`):** Numba-accelerated mode-centered adaptive composite Gauss-Legendre quadrature with **zero MCMC dependencies**, `< 1e-4` accuracy (verified up to $n = 10{,}000$, including skewed 2D ridges and bounded priors), and **`< 1 ms` warmed `discrim_bayes()` runtime** across all 9 protocols (six 1D + three 2D), plus exact discrete Bayesian `assurance()`.
   - **Tier 2 (`hierarchical_discrim`):** Non-centered hierarchical panelist modeling on two optional, lazily imported backends: **PyMC 6** (`nutpie` Rust NUTS and `numpyro` JAX samplers) and **native NumPyro** (JAX `float64`).
@@ -76,7 +76,7 @@ cat(interpret(fit, delta = 1), "\n")
 sensBayes/
 ├── shared/
 │   ├── generate_surrogates.py   # Computes Chebyshev coeffs + exact reference posteriors
-│   ├── chebyshev_coeffs.json    # Shared degree-32 Chebyshev + C1 tail parameters
+│   ├── chebyshev_coeffs.json    # Shared degree-32 (dim 1), degree-56 (dim 2/3) and C1 tails
 │   └── test_cases.json          # Shared 1D/2D & hierarchical cross-language fixtures
 ├── python/
 │   ├── pyproject.toml           # sensbayes 0.2.0 (Python >=3.12,<3.15)

@@ -59,6 +59,61 @@ Because the surrogate is pure arithmetic (no numerical inner quadrature inside t
     log1m_psi(12, "tetrad")                  # finite analytic log-tail (never -Inf)
     ```
 
+## Equal-covariance sensory dimensions
+
+Choose `dim=2` or `dim=3` in Python and R to compare the same data under two or three sensory dimensions. The default `dim=1` uses the original links. The dimensions describe the latent sensory space. The same-different model still estimates two parameters, sensitivity and a decision threshold.
+
+| Protocol | Decision rule with multiple dimensions |
+| --- | --- |
+| Tetrad (unspecified) | Choose the pairing with the smallest **sum of squared** distances between paired samples. Equivalently, maximize the squared separation of the two pair centroids. |
+| Triangle | Select the closest pair and designate the remaining sample as the odd one. |
+| Duo-Trio | Select the sample nearest the reference. |
+| Same-Different | Respond “same” if the distance between the samples is below the threshold. |
+
+Three Tetrad rules can choose different pairings in dimensions 2 and 3:
+
+- **Summed squared distances** minimizes the total squared distance within the two pairs. This is the sensBayes rule and is equivalent to maximizing the separation between pair centroids.
+- **Summed unsquared distances** minimizes the total Euclidean distance within the two pairs.
+- **Closest-pair-first** takes the closest two samples as the first pair and puts the remaining samples together.
+
+In one dimension the two summed-distance rules coincide. Ennis, Ennis, Yip, and O’Mahony (1998) is the univariate reference for unspecified Tetrad.
+
+Distances use the common within-product covariance as the metric. In coordinates where that covariance is the identity, $d'$ is the length of the difference between the product means.
+
+For Tetrad, $\Psi(d') = E[F_{\chi^2_m}(Q)^2]$ for $Q$ distributed as noncentral chi-square with $m$ degrees of freedom and noncentrality $(d')^2$. In dimension 2 this simplifies to $1-e^{-(d')^2/4}+e^{-(d')^2/3}/3$. For Duo-Trio, $\Psi(d')$ is the probability that one independent noncentral chi-square draw exceeds another, both with $m$ degrees of freedom and respective noncentralities $(d')^2(2+\sqrt{3})/6$ and $(d')^2(2-\sqrt{3})/6$. For Triangle, the reference integral conditions on the distance from the odd sample to the midpoint of the matching pair.
+
+Python and R share degree-56 Chebyshev coefficients for the log failure probability in these three forced-choice protocols. Over $[0,8]$, the generation checks give absolute errors below $10^{-12}$ for both $\Psi$ and $\log(1-\Psi)$. The exponential continuation above 8 matches the value and slope at the boundary. Same-Different instead uses central and noncentral chi-square probabilities directly.
+
+At a correct-response rate of 55% on Tetrad, the implied $d'$ rises from **1.195** to **1.359** and **1.475** as dimension increases from 1 to 3. A single pair's responses do not identify both the sensory dimension and sensitivity. Choose a dimension based on the design or external evidence, or report how the decision changes across plausible dimensions. Keep the dimension fixed across historical borrowing, conflict checks, and planning.
+
+=== "Python"
+
+    ```python
+    from sensbayes import discrim_bayes, interpret
+
+    for dim in (1, 2, 3):
+        print(interpret(discrim_bayes(33, 60, method="tetrad", dim=dim)))
+    ```
+
+=== "R"
+
+    ```r
+    for (dim in 1:3) {
+      cat(sensBayes::interpret(sensBayes::discrim_bayes(33, 60, method = "tetrad", dim = dim)), "\n")
+    }
+    ```
+
+Use `dim` in `assurance()` (Python), historical borrowing, and `hierarchical_discrim()` for Tetrad, Triangle, and Duo-Trio. Same-Different uses its two response rows in Tier 1 `discrim_bayes()`. Directional 2-AFC, 3-AFC, A-not-A and 2-AC use `dim=1`. Hexad currently uses `dim=1`.
+
+### Sources
+
+The implementation was inspired by Greengard, Hong, Brainard, and Williams (2026), particularly their affine covariance-metric reduction, their equal-covariance Duo-Trio reduction to one scalar, and their suggestion to extend it to Tetrad. [Fast likelihood evaluation for multivariate sensory discrimination models](https://arxiv.org/abs/2611.28865v1)
+
+- Ennis and Mullen (1985), *The effect of dimensionality on results from the triangular method*, and Ennis and Mullen (1986), *A multivariate model for discrimination methods*, Journal of Mathematical Psychology 30, 206–219. [1985 paper](https://doi.org/10.1093/chemse/10.4.605)
+- Kapenga, Mullen, de Doncker, and Ennis (1987), *The integration of the multivariate normal density function for the triangular method*, Numerical Integration, pp. 321–328.
+- Ennis and Johnson (1994), *A general model for preferential and triadic choice in terms of central F distribution functions*, Psychometrika 59(1), 91–96.
+- Ennis, Ennis, Yip, and O’Mahony (1998), *Thurstonian models for variants of the method of tetrads*, the univariate reference for unspecified Tetrad. [1998 paper](https://doi.org/10.1111/j.2044-8317.1998.tb00677.x)
+
 ## Three 2D Signal-Detection Protocols
 
 The three 2D protocols jointly model sensory discriminability $d'$ and an assessor decision criterion / threshold $\tau$, and are supported in Tier 1 exact quadrature in both Python and R.
@@ -77,6 +132,8 @@ $$P(\text{"A"} \mid A) = \Phi(d' - \tau), \qquad P(\text{"A"} \mid \text{not-}A)
 Assessors evaluate pairs that are truly *same* or *different* and respond `"same"` or `"different"`. Counts are supplied as `(ss, ds, sd, dd)` = (same-answer on same-pair, different-answer on same-pair, same-answer on different-pair, different-answer on different-pair):
 
 $$P(\text{"same"} \mid \text{same}) = 2\,\Phi(\tau / \sqrt{2}) - 1, \qquad P(\text{"same"} \mid \text{diff}) = \Phi\!\left(\frac{\tau - d'}{\sqrt{2}}\right) - \Phi\!\left(\frac{-\tau - d'}{\sqrt{2}}\right)$$
+
+In $m$ sensory dimensions, the two “same” probabilities are $F_{\chi^2_m}(\tau^2/2)$ and $F_{\chi'^2_m((d')^2/2)}(\tau^2/2)$, respectively. The scalar normal formulas above are the $m=1$ case.
 
 - **Parameters:** $d' \ge 0$ (default bounds $[0, 8]$, default prior $\text{HalfNormal}(1.5)$) and positive threshold $\tau > 0$ (default bounds $(10^{-6}, 5]$, default prior $\text{HalfNormal}(2.0)$).
 

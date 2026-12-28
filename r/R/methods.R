@@ -234,6 +234,8 @@ summary.sensbayes_fit <- function(object, prob = NULL, include_panelists = FALSE
       )
     }
     rownames(df) <- df$parameter
+    metadata <- .dimension_metadata(object$dim, object$protocol)
+    if (length(metadata)) df[names(metadata)] <- metadata
     return(df)
   }
 
@@ -271,6 +273,8 @@ summary.sensbayes_fit <- function(object, prob = NULL, include_panelists = FALSE
   })
   df <- do.call(rbind, rows)
   rownames(df) <- df$parameter
+  metadata <- .dimension_metadata(object$dim, object$protocol)
+  if (length(metadata)) df[names(metadata)] <- metadata
   df
 }
 
@@ -281,7 +285,8 @@ summary.sensbayes_fit <- function(object, prob = NULL, include_panelists = FALSE
 #' @return Invisibly returns `x`.
 #' @export
 print.sensbayes_fit <- function(x, ...) {
-  cat(sprintf("sensbayes_fit(protocol = '%s', engine = '%s')\n", x$protocol, x$engine))
+  dimension <- if (isTRUE(x$dim > 1L)) sprintf(", dim = %d", x$dim) else ""
+  cat(sprintf("sensbayes_fit(protocol = '%s', engine = '%s'%s)\n", x$protocol, x$engine, dimension))
   if (isTRUE(x$is_hierarchical)) {
     cat(sprintf(
       "  divergences = %d, max_rhat = %.4f\n",

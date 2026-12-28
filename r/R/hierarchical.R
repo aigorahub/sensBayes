@@ -136,6 +136,9 @@
 #'
 #' @param correct Integer vector of correct counts per observation.
 #' @param total Integer vector of trial counts per observation.
+#' @param dim A whole numeric or integer scalar: `1`, `2`, `3`, `1L`, `2L`,
+#'   or `3L`. Matrices, arrays, and logical values are invalid.
+#'   Dimensions 2 and 3 support Tetrad, Triangle, and Duo-Trio.
 #' @param method Character string naming a 1D discrimination protocol (default
 #'   `"triangle"`).
 #' @param panelist_id Optional vector of panelist IDs (defaults to `seq_along(correct)`).
@@ -157,6 +160,11 @@
 #' @param refresh Progress refresh interval passed to `cmdstanr` (default `0L`).
 #' @return An object of class `"sensbayes_fit"` wrapping `posterior::draws_df`
 #'   and full-model convergence diagnostics.
+#' @details For Tetrad in dimensions 2 and 3, the model minimizes the sum of
+#'   within-pair squared distances, equivalently maximizing the separation
+#'   between pair centroids. Summed unsquared distances and closest-pair-first
+#'   can select other pairings. Ennis et al. (1998) is the univariate unspecified
+#'   Tetrad reference, where the two summed-distance rules coincide.
 #' @export
 hierarchical_discrim <- function(
     correct,
@@ -175,8 +183,9 @@ hierarchical_discrim <- function(
     parallel_chains = chains,
     adapt_delta = 0.95,
     seed = NULL,
-    refresh = 0L) {
+    refresh = 0L, dim = 1L) {
   canon <- normalize_protocol(method)
+  dim <- .validate_dim(dim, canon)
   if (!canon %in% .PROTOCOLS_1D) {
     stop(sprintf("`hierarchical_discrim()` supports 1D protocols only, got '%s'.", method), call. = FALSE)
   }
@@ -202,6 +211,9 @@ hierarchical_discrim <- function(
   bat <- if (!is.null(batch_id)) .encode_group_r(batch_id, n_obs, "batch_id") else NULL
   pp <- if (!is.null(product_pair)) .encode_group_r(product_pair, n_obs, "product_pair") else NULL
 
+  .check_prior_role(mu_prior, "mu_prior")
+  .check_prior_role(sigma_prior, "sigma_prior")
+  .check_prior_role(re_prior, "re_prior")
   if (any(vapply(list(mu_prior, sigma_prior, re_prior), function(prior) {
     inherits(prior, "sensbayes_prior") && prior$family == "mixture"
   }, logical(1)))) {
@@ -230,6 +242,7 @@ hierarchical_discrim <- function(
     )
   }
 
+  log_q_max <- 0
   if (canon == "twoafc") {
     proto_id <- 1L
     coeffs <- 0
@@ -238,7 +251,7 @@ hierarchical_discrim <- function(
     pg <- 0.5
     p_max <- 1.0 - 1e-12
     tail_rate <- 1.0
-  } else if (canon == "duotrio") {
+  } else if (canon == "duotrio" && dim == 1L) {
     proto_id <- 2L
     coeffs <- 0
     dom_lo <- 0
@@ -247,8 +260,9 @@ hierarchical_discrim <- function(
     p_max <- 1.0 - 1e-12
     tail_rate <- 1.0
   } else {
-    proto_id <- 3L
-    spec <- .get_surrogate_spec(canon)
+    proto_id <- if (dim > 1L) 4L else 3L
+    spec <- .get_surrogate_spec(canon, dim)
+    if (dim > 1L) log_q_max <- spec$log_q_max
     coeffs <- spec$coeffs
     dom_lo <- spec$domain_low
     dom_hi <- spec$domain_high
@@ -270,6 +284,7 @@ hierarchical_discrim <- function(
     dom_hi = dom_hi,
     p_guess = pg,
     p_max = p_max,
+    log_q_max = log_q_max,
     tail_rate = tail_rate,
     mu_is_nonneg = if (identical(mu_p$family, "half_normal")) 1L else 0L,
     mu_prior_loc = mu_p$loc,
@@ -371,6 +386,7 @@ hierarchical_discrim <- function(
   structure(
     list(
       protocol = canon,
+      dim = dim,
       engine = "stan",
       is_hierarchical = TRUE,
       mean = mean(dpop),

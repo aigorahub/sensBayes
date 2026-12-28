@@ -1,3 +1,37 @@
+# List fields survive JSON serialization. Accept attributes on older priors.
+.history_prior_dim <- function(prior) {
+  if (!is.list(prior)) return(NULL)
+  dim <- prior$history_dim
+  if (is.null(dim)) dim <- attr(prior, "history_dim")
+  if (!is.null(dim)) return(.validate_dim(dim))
+  if (isTRUE(prior$from_history) || isTRUE(attr(prior, "from_history"))) 1L else NULL
+}
+
+.mark_history_prior <- function(prior, dim) {
+  attr(prior, "from_history") <- TRUE
+  prior$from_history <- TRUE
+  attr(prior, "history_dim") <- dim
+  prior$history_dim <- dim
+  if (identical(prior$family, "mixture")) {
+    prior$components <- lapply(prior$components, .mark_history_prior, dim = dim)
+  }
+  prior
+}
+
+.check_prior_role <- function(prior, role) {
+  if (!is.null(.history_prior_dim(prior))) {
+    stop(sprintf("A historical d-prime prior cannot be used as %s.", role), call. = FALSE)
+  }
+}
+
+.check_history_dim <- function(prior, dim) {
+  history_dim <- .history_prior_dim(prior)
+  if (!is.null(history_dim) && dim != history_dim) {
+    stop(sprintf("dim=%d does not match the historical prior's dim=%d.", dim, history_dim),
+         call. = FALSE)
+  }
+}
+
 # Deterministic quadrature and constrained mixture fitting on the sensory scale.
 .history_d_edges <- c(0, 0.0005, 0.002, 0.01, 0.05, 0.15, 0.35, seq(0.5, 8, length.out = 19L))
 .history_mu_edges <- c(-4, -1, 1, 3, 5.5, 8)
@@ -74,11 +108,11 @@
   largest
 }
 
-.history_log_kernel <- function(d, k, n, method) {
-  k * log(psi(d, method)) + (n - k) * log1m_psi(d, method)
+.history_log_kernel <- function(d, k, n, method, dim = 1L) {
+  k * log(psi(d, method, dim)) + (n - k) * log1m_psi(d, method, dim)
 }
 
-.history_study_edges <- function(studies) {
+.history_study_edges <- function(studies, dim = 1L) {
   edges <- .history_d_edges
   modes <- numeric()
   studies <- unique(studies)
@@ -87,20 +121,20 @@
     k <- studies$correct[i]
     n <- studies$total[i]
     method <- studies$protocol[i]
-    p <- psi(c(0, 8), method)
+    p <- psi(c(0, 8), method, dim)
     rate <- k / n
     mode <- if (rate <= p[1L]) 0 else if (rate >= p[2L]) 8 else {
-      stats::uniroot(function(d) psi(d, method) - rate, c(0, 8), tol = 1e-13)$root
+      stats::uniroot(function(d) psi(d, method, dim) - rate, c(0, 8), tol = 1e-13)$root
     }
     modes <- c(modes, mode)
-    change <- diff(psi(c(max(0, mode - 1e-4), min(8, mode + 1e-4)), method))
+    change <- diff(psi(c(max(0, mode - 1e-4), min(8, mode + 1e-4)), method, dim))
     se <- sqrt(rate * (1 - rate) / n) * 2e-4 / max(change, 1e-20)
     if (mode > 0 && mode < 8 && se >= 0.08) next
-    center <- .history_log_kernel(mode, k, n, method)
+    center <- .history_log_kernel(mode, k, n, method, dim)
     local <- mode
     for (endpoint in setdiff(c(0, 8), mode)) {
       for (drop in c(1, 4, 12, 36)) {
-        objective <- function(d) .history_log_kernel(d, k, n, method) - center + drop
+        objective <- function(d) .history_log_kernel(d, k, n, method, dim) - center + drop
         if (objective(endpoint) < 0) {
           local <- c(local, stats::uniroot(objective, sort(c(mode, endpoint)), tol = 1e-15)$root)
         }
@@ -145,13 +179,13 @@
        order = order, edges = edges)
 }
 
-.history_pooled_edges <- function(studies, counts) {
+.history_pooled_edges <- function(studies, counts, dim = 1L) {
   number <- sum(counts)
   k <- rowsum(studies$correct * counts, studies$protocol)
   n <- rowsum(studies$total * counts, studies$protocol)
   methods <- rownames(k)
   pooled <- function(d) sum(vapply(seq_along(methods), function(i) {
-    .history_log_kernel(d, k[i, 1L], n[i, 1L], methods[i])
+    .history_log_kernel(d, k[i, 1L], n[i, 1L], methods[i], dim)
   }, numeric(1L)))
   center <- stats::optimize(pooled, c(0, 8), maximum = TRUE, tol = 1e-12)$maximum
   candidates <- c(0, center, 8)
@@ -195,13 +229,13 @@
   density
 }
 
-.history_hyperposterior <- function(studies, mu_prior, sigma_prior, order = 10L, d_order = 32L) {
+.history_hyperposterior <- function(studies, mu_prior, sigma_prior, order = 10L, d_order = 32L, dim = 1L) {
   ids <- match(paste(studies$correct, studies$total, studies$protocol),
                unique(paste(studies$correct, studies$total, studies$protocol)))
   distinct <- unique(studies)
   counts <- tabulate(ids, nrow(distinct))
-  panels <- .history_study_edges(distinct)
-  extra <- .history_pooled_edges(distinct, counts)
+  panels <- .history_study_edges(distinct, dim)
+  extra <- .history_pooled_edges(distinct, counts, dim)
   base_mu <- prior_truncated_normal(0, 2, -4, 8)
   base_sigma <- prior_truncated_normal(0, 1, 0.02, 4)
   mu <- .history_hyper_axis(mu_prior, .history_mu_edges, extra$mu, order, base_mu)
@@ -212,7 +246,7 @@
   log_dw <- log(grid$w)
   protocols <- unique(distinct$protocol)
   basis <- stats::setNames(lapply(protocols, function(m) {
-    list(yes = log(psi(grid$x, m)), no = log1m_psi(grid$x, m))
+    list(yes = log(psi(grid$x, m, dim)), no = log1m_psi(grid$x, m, dim))
   }), protocols)
   likelihood <- function(block) {
     ll <- vapply(block, function(i) {
@@ -403,6 +437,8 @@
 #' on the d-prime scale. A deterministic mixture approximates its predictive
 #' density and can include a vague safeguard for new data.
 #'
+#' @param dim A whole numeric or integer scalar: `1`, `2`, `3`, `1L`, `2L`,
+#'   or `3L`. Matrices, arrays, and logical values are invalid.
 #' @param studies Data frame with integer-valued `correct` and `total` columns
 #'   and an optional `protocol` column with one-dimensional protocol names.
 #' @param method Optional common protocol, which must agree with supplied rows.
@@ -416,11 +452,20 @@
 #'   `map_prior` without the safeguard, `robust_component`, `robust_weight`,
 #'   `l1_error`, `hyper_summary`, `map_summary`, `d_grid`, `map_pdf_exact`,
 #'   `studies`, `d_weights`, and `max_mass_error`.
+#' @details For Tetrad in dimensions 2 and 3, the model minimizes the sum of
+#'   within-pair squared distances, equivalently maximizing the separation
+#'   between pair centroids. Summed unsquared distances and closest-pair-first
+#'   can select other pairings. Ennis et al. (1998) is the univariate unspecified
+#'   Tetrad reference, where the two summed-distance rules coincide.
 #' @export
 prior_from_history <- function(studies, method = NULL, mu_prior = NULL,
                                sigma_prior = NULL, robust_weight = 0.2,
-                               robust_prior = NULL, max_components = 3L, l1_tol = 0.01) {
+                               robust_prior = NULL, max_components = 3L, l1_tol = 0.01, dim = 1L) {
   rows <- .history_studies(studies, method)
+  dim <- .validate_dim(dim)
+  for (kind in unique(rows$protocol)) .validate_dim(dim, kind)
+  .check_prior_role(mu_prior, "mu_prior")
+  .check_prior_role(sigma_prior, "sigma_prior")
   if (!is.numeric(robust_weight) || length(robust_weight) != 1L ||
       !is.finite(robust_weight) || robust_weight < 0 || robust_weight >= 1) {
     stop("robust_weight must be at least zero and less than one.", call. = FALSE)
@@ -433,6 +478,7 @@ prior_from_history <- function(studies, method = NULL, mu_prior = NULL,
     stop("l1_tol must be positive and finite.", call. = FALSE)
   }
   if (is.null(robust_prior)) robust_prior <- prior_half_normal()
+  .check_history_dim(robust_prior, dim)
   if (!inherits(robust_prior, "sensbayes_prior") || robust_prior$family == "mixture" ||
       robust_prior$lower < 0 || !is.finite(.prior_log_mass_inside(robust_prior, 0, 8))) {
     stop("robust_prior must be atomic and nonnegative with mass in [0, 8].", call. = FALSE)
@@ -440,18 +486,16 @@ prior_from_history <- function(studies, method = NULL, mu_prior = NULL,
   if (nrow(rows) < 3L) warning("With fewer than three past tests, heterogeneity depends mostly on the hyperprior.", call. = FALSE)
   if (is.null(mu_prior)) mu_prior <- prior_truncated_normal(0, 2, -4, 8)
   if (is.null(sigma_prior)) sigma_prior <- prior_truncated_normal(0, 1, 0.02, 4)
-  fit <- .history_hyperposterior(rows, mu_prior, sigma_prior)
+  fit <- .history_hyperposterior(rows, mu_prior, sigma_prior, dim = dim)
   mixture <- .history_predictive_mixture(fit, max_components, l1_tol)
   joint_mass <- matrix(fit$posterior, nrow = length(fit$sigma_axis$x))
   if (mixture$error > l1_tol) {
     warning(sprintf("Historical mixture l1_error %.6g exceeds l1_tol %g.", mixture$error, l1_tol), call. = FALSE)
   }
-  map_prior <- mixture$prior
-  attr(map_prior, "from_history") <- TRUE
+  map_prior <- .mark_history_prior(mixture$prior, dim)
   prior <- if (robust_weight > 0) {
     prior_mixture(list(map_prior, robust_prior), c(1 - robust_weight, robust_weight))
   } else map_prior
-  attr(prior, "from_history") <- TRUE
   structure(list(prior = prior, map_prior = map_prior,
                  robust_component = robust_prior, robust_weight = robust_weight,
                  l1_error = mixture$error, hyper_summary = list(
@@ -459,7 +503,7 @@ prior_from_history <- function(studies, method = NULL, mu_prior = NULL,
                    sigma = .history_hyper_summary(fit$sigma_axis, rowSums(joint_mass))
                  ), map_summary = .history_map_summary(fit), d_grid = fit$x,
                  map_pdf_exact = fit$density, studies = rows, d_weights = fit$w,
-                 max_mass_error = fit$error),
+                 max_mass_error = fit$error, dim = dim),
             class = "sensbayes_historical_prior")
 }
 
@@ -468,12 +512,14 @@ print.sensbayes_historical_prior <- function(x, ...) {
   cat(sprintf("Historical sensory prior from %d past tests\n", nrow(x$studies)))
   cat(sprintf("Predictive mean d-prime: %.3f; safeguard weight: %.1f%%\n",
               x$map_summary$mean, 100 * x$robust_weight))
+  if (isTRUE(x$dim > 1L)) cat(trimws(.dimension_note(x$dim, x$studies$protocol)), "\n", sep = "")
   invisible(x)
 }
 
 #' @export
 summary.sensbayes_historical_prior <- function(object, ...) {
-  object[c("map_summary", "hyper_summary", "robust_weight", "l1_error", "max_mass_error")]
+  c(object[c("map_summary", "hyper_summary", "robust_weight", "l1_error", "max_mass_error")],
+    .dimension_metadata(object$dim, object$studies$protocol))
 }
 
 .history_window_grid <- function(...) {
@@ -498,16 +544,26 @@ summary.sensbayes_historical_prior <- function(object, ...) {
 #' @param prior Analysis prior.
 #' @param method One-dimensional sensory protocol.
 #' @param reference_prior Reference prior, default half-normal(1.5).
+#' @param dim A whole numeric or integer scalar: `1`, `2`, `3`, `1L`, `2L`,
+#'   or `3L`. Matrices, arrays, and logical values are invalid.
 #' @param n_max Search limit, an integer from 1 through 2000.
 #' @return Trial-equivalent size, with logical attribute `capped`.
+#' @details For Tetrad in dimensions 2 and 3, the model minimizes the sum of
+#'   within-pair squared distances, equivalently maximizing the separation
+#'   between pair centroids. Summed unsquared distances and closest-pair-first
+#'   can select other pairings. Ennis et al. (1998) is the univariate unspecified
+#'   Tetrad reference, where the two summed-distance rules coincide.
 #' @export
-prior_ess <- function(prior, method = "tetrad", reference_prior = NULL, n_max = 500L) {
+prior_ess <- function(prior, method = "tetrad", reference_prior = NULL, n_max = 500L, dim = 1L) {
   kind <- .history_protocol(method)
+  dim <- .validate_dim(dim, kind)
+  .check_history_dim(prior, dim)
   if (!is.numeric(n_max) || length(n_max) != 1L || !is.finite(n_max) ||
       n_max != floor(n_max) || n_max < 1 || n_max > 2000) {
     stop("n_max must be an integer between 1 and 2000.", call. = FALSE)
   }
   if (is.null(reference_prior)) reference_prior <- prior_half_normal()
+  .check_history_dim(reference_prior, dim)
   grid <- .history_window_grid(prior, reference_prior)
   x <- grid$x
   lp <- grid$log_mass[[1L]]
@@ -519,8 +575,8 @@ prior_ess <- function(prior, method = "tetrad", reference_prior = NULL, n_max = 
   target <- sum(p * (x - sum(p * x))^2)
   previous <- sum(r * center2)
   if (target >= previous) return(structure(0, capped = FALSE))
-  yes <- log(psi(x, kind))
-  no <- log1m_psi(x, kind)
+  yes <- log(psi(x, kind, dim))
+  no <- log1m_psi(x, kind, dim)
   for (n in seq_len(n_max)) {
     k <- seq.int(0, n)
     ll <- outer(k, yes) + outer(n - k, no)
@@ -537,9 +593,9 @@ prior_ess <- function(prior, method = "tetrad", reference_prior = NULL, n_max = 
   structure(as.numeric(n_max), capped = TRUE)
 }
 
-.history_conflict_quadrature <- function(fit, prior, k, n, method) {
+.history_conflict_quadrature <- function(fit, prior, k, n, method, dim = 1L) {
   study <- data.frame(correct = k, total = n, protocol = method)
-  edges <- .prior_merge_edges(c(.history_study_edges(study)$edges,
+  edges <- .prior_merge_edges(c(.history_study_edges(study, dim)$edges,
                                 .prior_support_edges(prior, c(0, 8)), fit$d_grid))
   grid <- .history_nodes(edges, 32L)
   density <- .prior_density_parts(grid$x, prior, c(0, 8))
@@ -548,12 +604,12 @@ prior_ess <- function(prior, method = "tetrad", reference_prior = NULL, n_max = 
          .prior_quadratic_difference(density$z, mass[1L]) - mass[2L])
 }
 
-.history_conditional_evidence <- function(fit, prior, k, n, method) {
-  grid <- .history_conflict_quadrature(fit, prior, k, n, method)
+.history_conditional_evidence <- function(fit, prior, k, n, method, dim = 1L) {
+  grid <- .history_conflict_quadrature(fit, prior, k, n, method, dim)
   d <- grid$d
   q <- grid$log_w
-  log_z <- .prior_logsumexp(q + .history_log_kernel(d, k, n, method)) + lchoose(n, k)
-  probability <- psi(d, method)
+  log_z <- .prior_logsumexp(q + .history_log_kernel(d, k, n, method, dim)) + lchoose(n, k)
+  probability <- psi(d, method, dim)
   mass <- exp(q)
   tail <- min(sum(mass * stats::pbinom(k, n, probability)),
               sum(mass * stats::pbinom(k - 1, n, probability, lower.tail = FALSE)))
@@ -566,13 +622,21 @@ prior_ess <- function(prior, method = "tetrad", reference_prior = NULL, n_max = 
 #' on `[0, 8]`. The posterior safeguard uses the corresponding raw bounded
 #' marginal likelihoods, consistent with the analysis mixture.
 #'
+#' @param dim A whole numeric or integer scalar: `1`, `2`, `3`, `1L`, `2L`,
+#'   or `3L`. Matrices, arrays, and logical values are invalid.
+#'   A NULL value uses the historical fit's dimension (1 for older fits).
 #' @param history Result of `prior_from_history()`.
 #' @param correct,total Correct responses and total trials in the new test.
 #' @param method New test protocol. Required when past protocols differ.
 #' @return A `sensbayes_prior_conflict` list with Bayes factors, predictive
 #'   tail probability, safeguard weights and shift, and conflict level.
+#' @details For Tetrad in dimensions 2 and 3, the model minimizes the sum of
+#'   within-pair squared distances, equivalently maximizing the separation
+#'   between pair centroids. Summed unsquared distances and closest-pair-first
+#'   can select other pairings. Ennis et al. (1998) is the univariate unspecified
+#'   Tetrad reference, where the two summed-distance rules coincide.
 #' @export
-prior_conflict <- function(history, correct, total, method = NULL) {
+prior_conflict <- function(history, correct, total, method = NULL, dim = NULL) {
   counts <- .history_counts(correct, total)
   k <- counts[1L]
   n <- counts[2L]
@@ -581,16 +645,23 @@ prior_conflict <- function(history, correct, total, method = NULL) {
     if (length(method) != 1L) stop("Set method explicitly for a mixed-protocol history.", call. = FALSE)
   }
   kind <- .history_protocol(method)
+  history_dim <- if (is.null(history$dim)) 1L else history$dim
+  if (is.null(dim)) dim <- history_dim
+  dim <- .validate_dim(dim, kind)
+  if (dim != history_dim) stop("dim does not match the historical fit.", call. = FALSE)
+  for (prior in list(history$prior, history$map_prior, history$robust_component)) {
+    .check_history_dim(prior, dim)
+  }
   fit <- function(prior) withCallingHandlers(
-    discrim_bayes(k, n, method = kind, dprime_prior = prior),
+    discrim_bayes(k, n, method = kind, dprime_prior = prior, dim = dim),
     warning = function(w) {
       if (grepl("prior has .* mass outside integration bounds", conditionMessage(w))) invokeRestart("muffleWarning")
     }
   )
   historical <- fit(history$map_prior)
   vague <- fit(history$robust_component)
-  hm <- .history_conditional_evidence(historical, history$map_prior, k, n, kind)
-  vm <- .history_conditional_evidence(vague, history$robust_component, k, n, kind)
+  hm <- .history_conditional_evidence(historical, history$map_prior, k, n, kind, dim)
+  vm <- .history_conditional_evidence(vague, history$robust_component, k, n, kind, dim)
   log_bf <- vm$log_z - hm$log_z
   bf <- exp(log_bf)
   w <- history$robust_weight
@@ -601,7 +672,7 @@ prior_conflict <- function(history, correct, total, method = NULL) {
   level <- if (hm$p < 0.05 || bf >= 3) "strong" else if (hm$p < 0.15 || bf >= 1.5) "mild" else "none"
   structure(list(bf_conflict = bf, log_bf_conflict = log_bf, p_predictive = hm$p,
                  prior_robust_weight = w, posterior_robust_weight = posterior,
-                 weight_shift = posterior - w, level = level),
+                 weight_shift = posterior - w, level = level, method = kind, dim = dim),
             class = "sensbayes_prior_conflict")
 }
 
@@ -610,5 +681,17 @@ print.sensbayes_prior_conflict <- function(x, ...) {
   cat(sprintf("Prior-data conflict: %s; conditional Bayes factor: %.3g\n", x$level, x$bf_conflict))
   cat(sprintf("Safeguard weight: %.1f%% prior, %.1f%% posterior\n",
               100 * x$prior_robust_weight, 100 * x$posterior_robust_weight))
+  if (isTRUE(x$dim > 1L)) {
+    cat(sprintf("New test protocol: %s.\n", x$method))
+    cat(trimws(.dimension_note(x$dim, x$method)), "\n", sep = "")
+  }
   invisible(x)
+}
+
+
+#' @export
+summary.sensbayes_prior_conflict <- function(object, ...) {
+  result <- unclass(object)
+  result$dim <- NULL
+  c(result, .dimension_metadata(object$dim, object$method))
 }

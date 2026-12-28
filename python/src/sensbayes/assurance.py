@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import math
 import warnings
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass, field
 from numbers import Integral, Real
 
 import numpy as np
@@ -19,7 +19,15 @@ from sensbayes.priors import (
     _prior_panel_edges,
     default_dprime_prior,
 )
-from sensbayes.surrogates import PROTOCOLS_1D, normalize_protocol, psi
+from sensbayes.results import _result_repr
+from sensbayes.surrogates import (
+    PROTOCOLS_1D,
+    _dimension_metadata,
+    log1m_psi,
+    normalize_protocol,
+    psi,
+    validate_dim,
+)
 
 _ASSURANCE_GL_X, _ASSURANCE_GL_W = np.polynomial.legendre.leggauss(32)
 
@@ -41,6 +49,17 @@ class AssuranceResult:
     critical_k_range: tuple[int, int] | None
     n_min: int | None = None
     n_max: int | None = None
+    dim: int = field(default=1, repr=False)
+
+    def summary(self) -> dict[str, object]:
+        """Summarize the design and its decision rule."""
+        result: dict[str, object] = asdict(self)
+        result.pop("dim")
+        result.update(_dimension_metadata(self.dim, (self.protocol,)))
+        return result
+
+    def __repr__(self) -> str:
+        return _result_repr(self, _dimension_metadata(self.dim, (self.protocol,)))
 
     def interpret(self, delta: float | None = None, prob: float | None = None) -> str:
         """Describe the plan in plain English using its fitted settings."""
@@ -90,18 +109,20 @@ def _build_prior_quadrature(
     return d_nodes, weighted / total
 
 
-def _invert_psi(target_p: float, protocol: str, lo: float, hi: float) -> float:
+def _invert_psi(
+    target_p: float, protocol: str, lo: float, hi: float, dim: int = 1
+) -> float:
     """Invert monotonic Psi(d') = target_p on [lo, hi] via bisection."""
-    p_lo = float(psi(lo, protocol))
+    p_lo = float(psi(lo, protocol, dim))
     if target_p <= p_lo:
         return lo
-    p_hi = float(psi(hi, protocol))
+    p_hi = float(psi(hi, protocol, dim))
     if target_p >= p_hi:
         return hi
     a, b = lo, hi
     for _ in range(36):
         mid = 0.5 * (a + b)
-        if float(psi(mid, protocol)) < target_p:
+        if float(psi(mid, protocol, dim)) < target_p:
             a = mid
         else:
             b = mid
@@ -109,18 +130,18 @@ def _invert_psi(target_p: float, protocol: str, lo: float, hi: float) -> float:
 
 
 def _transition_edges_for_k(
-    k_vals: list[int], n: int, protocol: str, lo: float, hi: float
+    k_vals: list[int], n: int, protocol: str, lo: float, hi: float, dim: int = 1
 ) -> list[float]:
     """Return panel breakpoints resolving the sharp binomial transition around k/n."""
     extra: list[float] = []
     for k_c in k_vals:
         p_t = min(max((k_c - 0.5) / n, 1e-6), 1.0 - 1e-6)
-        d_t = _invert_psi(p_t, protocol, lo, hi)
+        d_t = _invert_psi(p_t, protocol, lo, hi, dim)
         # Estimate transition width on d' scale via finite difference of Psi'(d_t).
         h = min(1e-3, 0.25 * (hi - lo))
         d_l = max(lo, d_t - h)
         d_r = min(hi, d_t + h)
-        slope = (float(psi(d_r, protocol)) - float(psi(d_l, protocol))) / max(
+        slope = (float(psi(d_r, protocol, dim)) - float(psi(d_l, protocol, dim))) / max(
             d_r - d_l, 1e-9
         )
         p_sd = math.sqrt(p_t * (1.0 - p_t) / max(n, 1))
@@ -139,21 +160,24 @@ def _critical_k_difference(
     delta: float,
     prob_threshold: float,
     hint_k: int | None = None,
+    dim: int = 1,
 ) -> int | None:
     """Find smallest k in [0, n] with P(d' > delta | k, n) >= prob_threshold."""
     if hint_k is not None and 0 <= hint_k <= n:
-        r_prev = discrim_bayes(hint_k, n, method=protocol, dprime_prior=analysis_prior)
+        r_prev = discrim_bayes(
+            hint_k, n, method=protocol, dprime_prior=analysis_prior, dim=dim
+        )
         if r_prev.prob_different(delta) >= prob_threshold:
             if hint_k == 0:
                 return 0
             r_below = discrim_bayes(
-                hint_k - 1, n, method=protocol, dprime_prior=analysis_prior
+                hint_k - 1, n, method=protocol, dprime_prior=analysis_prior, dim=dim
             )
             if r_below.prob_different(delta) < prob_threshold:
                 return hint_k
         elif hint_k + 1 <= n:
             r_next = discrim_bayes(
-                hint_k + 1, n, method=protocol, dprime_prior=analysis_prior
+                hint_k + 1, n, method=protocol, dprime_prior=analysis_prior, dim=dim
             )
             if r_next.prob_different(delta) >= prob_threshold:
                 return hint_k + 1
@@ -162,7 +186,9 @@ def _critical_k_difference(
     first_ok = n + 1
     while lo <= hi:
         mid = (lo + hi) // 2
-        res = discrim_bayes(mid, n, method=protocol, dprime_prior=analysis_prior)
+        res = discrim_bayes(
+            mid, n, method=protocol, dprime_prior=analysis_prior, dim=dim
+        )
         if res.prob_different(delta) >= prob_threshold:
             first_ok = mid
             hi = mid - 1
@@ -178,21 +204,24 @@ def _critical_k_similarity(
     delta: float,
     prob_threshold: float,
     hint_k: int | None = None,
+    dim: int = 1,
 ) -> int | None:
     """Find largest k in [0, n] with P(d' < delta | k, n) >= prob_threshold."""
     if hint_k is not None and 0 <= hint_k <= n:
-        r_cur = discrim_bayes(hint_k, n, method=protocol, dprime_prior=analysis_prior)
+        r_cur = discrim_bayes(
+            hint_k, n, method=protocol, dprime_prior=analysis_prior, dim=dim
+        )
         if r_cur.prob_similar(delta) >= prob_threshold:
             if hint_k == n:
                 return n
             r_up = discrim_bayes(
-                hint_k + 1, n, method=protocol, dprime_prior=analysis_prior
+                hint_k + 1, n, method=protocol, dprime_prior=analysis_prior, dim=dim
             )
             if r_up.prob_similar(delta) < prob_threshold:
                 return hint_k
             if hint_k + 2 <= n:
                 r_up2 = discrim_bayes(
-                    hint_k + 2, n, method=protocol, dprime_prior=analysis_prior
+                    hint_k + 2, n, method=protocol, dprime_prior=analysis_prior, dim=dim
                 )
                 if r_up2.prob_similar(delta) < prob_threshold:
                     return hint_k + 1
@@ -201,7 +230,9 @@ def _critical_k_similarity(
     last_ok = -1
     while lo <= hi:
         mid = (lo + hi) // 2
-        res = discrim_bayes(mid, n, method=protocol, dprime_prior=analysis_prior)
+        res = discrim_bayes(
+            mid, n, method=protocol, dprime_prior=analysis_prior, dim=dim
+        )
         if res.prob_similar(delta) >= prob_threshold:
             last_ok = mid
             lo = mid + 1
@@ -215,7 +246,7 @@ def _eval_assurance_exact(
     protocol: str,
     criterion: str,
     design_prior: Prior | None,
-    point_p: NDArray[np.float64] | None,
+    point_probability: NDArray[np.float64] | None,
     base_spec: tuple[float, float, list[float]] | None,
     analysis_prior: Prior,
     delta: float,
@@ -223,46 +254,56 @@ def _eval_assurance_exact(
     max_hdi_width: float,
     hdi_prob: float,
     hint_k: int | None = None,
+    dim: int = 1,
 ) -> tuple[float, tuple[int, int] | None, int | None]:
     """Compute exact Bayesian assurance for fixed sample size n."""
 
     def _nodes_for_transitions(
         k_trans: list[int],
     ) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
-        if point_p is not None:
-            return point_p, np.array([1.0], dtype=np.float64)
+        if point_probability is not None:
+            return point_probability, np.array([1.0], dtype=np.float64)
         assert design_prior is not None and base_spec is not None
         lo, hi, raw_edges = base_spec
-        extra = _transition_edges_for_k(k_trans, n, protocol, lo, hi)
+        extra = _transition_edges_for_k(k_trans, n, protocol, lo, hi, dim)
         d_nodes, weights = _build_prior_quadrature(
             design_prior, lo, hi, raw_edges, extra_edges=extra
         )
-        p_nodes = psi(d_nodes, protocol)
-        return p_nodes, weights
+        if dim > 1:
+            # Count failures directly when the probability of success rounds to one.
+            return np.exp(log1m_psi(d_nodes, protocol, dim)), weights
+        return psi(d_nodes, protocol), weights
 
     if criterion == "difference":
         k_min = _critical_k_difference(
-            n, protocol, analysis_prior, delta, prob_threshold, hint_k=hint_k
+            n, protocol, analysis_prior, delta, prob_threshold, hint_k=hint_k, dim=dim
         )
         if k_min is None:
             return 0.0, None, None
         p_nodes, weights = _nodes_for_transitions([k_min] if k_min > 0 else [])
-        cond_prob = (
-            stats.binom.sf(k_min - 1, n, p_nodes)
-            if k_min > 0
-            else np.ones_like(p_nodes)
-        )
+        if dim > 1:
+            cond_prob = stats.binom.cdf(n - k_min, n, p_nodes)
+        else:
+            cond_prob = (
+                stats.binom.sf(k_min - 1, n, p_nodes)
+                if k_min > 0
+                else np.ones_like(p_nodes)
+            )
         val = float(np.sum(weights * cond_prob))
         return min(max(val, 0.0), 1.0), (k_min, n), k_min
 
     if criterion == "similarity":
         k_max = _critical_k_similarity(
-            n, protocol, analysis_prior, delta, prob_threshold, hint_k=hint_k
+            n, protocol, analysis_prior, delta, prob_threshold, hint_k=hint_k, dim=dim
         )
         if k_max is None:
             return 0.0, None, None
         p_nodes, weights = _nodes_for_transitions([k_max + 1] if k_max < n else [])
-        cond_prob = stats.binom.cdf(k_max, n, p_nodes)
+        cond_prob = (
+            stats.binom.sf(n - k_max - 1, n, p_nodes)
+            if dim > 1
+            else stats.binom.cdf(k_max, n, p_nodes)
+        )
         val = float(np.sum(weights * cond_prob))
         return min(max(val, 0.0), 1.0), (0, k_max), k_max
 
@@ -270,7 +311,12 @@ def _eval_assurance_exact(
         mask = np.zeros(n + 1, dtype=bool)
         for k in range(n + 1):
             res = discrim_bayes(
-                k, n, method=protocol, dprime_prior=analysis_prior, hdi_prob=hdi_prob
+                k,
+                n,
+                method=protocol,
+                dprime_prior=analysis_prior,
+                dim=dim,
+                hdi_prob=hdi_prob,
             )
             lo_h, hi_h = res.hdi(prob=hdi_prob)
             if (hi_h - lo_h) <= max_hdi_width:
@@ -290,7 +336,8 @@ def _eval_assurance_exact(
         # Detect transition boundaries where mask flips between 0 and 1.
         transitions = [int(idx) for idx in np.flatnonzero(np.diff(mask)) + 1]
         p_nodes, weights = _nodes_for_transitions(transitions)
-        pmf_mat = stats.binom.pmf(k_ok[:, None], n, p_nodes[None, :])
+        outcome_counts = n - k_ok if dim > 1 else k_ok
+        pmf_mat = stats.binom.pmf(outcome_counts[:, None], n, p_nodes[None, :])
         cond_prob = np.sum(pmf_mat, axis=0)
         val = float(np.sum(weights * cond_prob))
         return min(max(val, 0.0), 1.0), k_range, None
@@ -315,6 +362,7 @@ def assurance(
     hdi_prob: float = 0.95,
     n_min: int = 10,
     n_max: int = 500,
+    dim: int = 1,
 ) -> AssuranceResult:
     """Compute Bayesian assurance or find exact minimum n achieving target assurance.
 
@@ -326,9 +374,17 @@ def assurance(
     critical counts so discrete binomial sawtooth non-monotonicity never misses
     the true minimum qualifying ``n``. A fixed-size evaluation has
     ``reached_target=None``. If HDI-width acceptance counts are disconnected,
-    the result warns and leaves ``critical_k_range`` unset.
+    the result warns and leaves ``critical_k_range`` unset. Use the same
+    sensory ``dim`` for planning and analysis.
+
+    In dimensions 2 and 3, Tetrad minimizes the sum of within-pair squared
+    distances, equivalently maximizing the separation between pair centroids.
+    Summed unsquared distances and closest-pair-first can select other pairings.
+    Ennis et al. (1998) is the univariate unspecified Tetrad reference, where
+    the two summed-distance rules coincide.
     """
     canon = normalize_protocol(method)
+    dim = validate_dim(dim, canon)
     if canon not in PROTOCOLS_1D:
         raise ValueError(
             f"assurance() supports 1D protocols {PROTOCOLS_1D}, got {method!r}"
@@ -348,16 +404,23 @@ def assurance(
         raise ValueError("hdi_prob must be strictly between 0 and 1")
 
     a_prior = default_dprime_prior() if analysis_prior is None else analysis_prior
+    a_prior._check_history_dim(dim)
 
     dp_obj: Prior | None = None
-    point_p: NDArray[np.float64] | None = None
+    point_probability: NDArray[np.float64] | None = None
     base_spec: tuple[float, float, list[float]] | None = None
     if isinstance(design_prior, Real) and not isinstance(design_prior, bool):
         d_val = float(design_prior)
         if d_val < 0.0 or not math.isfinite(d_val):
             raise ValueError("Point design_prior d_prime must be finite and >= 0")
-        point_p = np.array([float(psi(d_val, canon))], dtype=np.float64)
+        probability = (
+            math.exp(float(log1m_psi(d_val, canon, dim)))
+            if dim > 1
+            else float(psi(d_val, canon))
+        )
+        point_probability = np.array([probability], dtype=np.float64)
     elif isinstance(design_prior, Prior):
+        design_prior._check_history_dim(dim)
         dp_obj = design_prior
         base_spec = _prior_base_edges(design_prior)
     else:
@@ -375,16 +438,18 @@ def assurance(
             canon,
             criterion,
             dp_obj,
-            point_p,
+            point_probability,
             base_spec,
             a_prior,
             delta,
             prob_threshold,
             max_hdi_width,
             hdi_prob,
+            dim=dim,
         )
         return AssuranceResult(
             protocol=canon,
+            dim=dim,
             criterion=criterion,
             sample_size=int(sample_size),
             assurance=val,
@@ -414,18 +479,20 @@ def assurance(
             canon,
             criterion,
             dp_obj,
-            point_p,
+            point_probability,
             base_spec,
             a_prior,
             delta,
             prob_threshold,
             max_hdi_width,
             hdi_prob,
+            dim=dim,
             hint_k=hint_k,
         )
         if val_c >= target_assurance:
             return AssuranceResult(
                 protocol=canon,
+                dim=dim,
                 criterion=criterion,
                 sample_size=cand,
                 assurance=val_c,
@@ -444,6 +511,7 @@ def assurance(
 
     return AssuranceResult(
         protocol=canon,
+        dim=dim,
         criterion=criterion,
         sample_size=best_seen_n,
         assurance=best_seen_val,

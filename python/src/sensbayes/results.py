@@ -5,13 +5,15 @@ from __future__ import annotations
 import json
 import math
 import warnings
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, fields
 from typing import Any
 
 import numpy as np
 import pandas as pd
 from numba import njit
 from numpy.typing import NDArray
+
+from sensbayes.surrogates import _dimension_metadata
 
 
 def _hdi_from_samples(
@@ -363,6 +365,12 @@ def _to_jsonable(obj: Any) -> Any:
     return obj
 
 
+def _result_repr(result: Any, metadata: dict[str, int | str]) -> str:
+    parts = [f"{f.name}={getattr(result, f.name)!r}" for f in fields(result) if f.repr]
+    parts.extend(f"{key}={value!r}" for key, value in metadata.items())
+    return f"{type(result).__name__}({', '.join(parts)})"
+
+
 @dataclass
 class BayesDiscrimResult:
     """Unified Bayesian sensory discrimination result (Tier 1 or Tier 2 MCMC).
@@ -414,6 +422,8 @@ class BayesDiscrimResult:
     _marginal_components: tuple[tuple[float, BayesDiscrimResult], ...] = field(
         default=(), repr=False, compare=False
     )
+
+    dim: int = field(default=1, repr=False)
 
     @property
     def is_hierarchical(self) -> bool:
@@ -572,7 +582,12 @@ class BayesDiscrimResult:
                     "hdi_low": self.tau_summary.get("hdi_low", math.nan),
                     "hdi_high": self.tau_summary.get("hdi_high", math.nan),
                 }
-            return pd.DataFrame.from_dict(rows, orient="index")
+            frame = pd.DataFrame.from_dict(rows, orient="index")
+            return (
+                frame.assign(**_dimension_metadata(self.dim, (self.protocol,)))
+                if self.dim > 1
+                else frame
+            )
 
         assert self.posterior_draws is not None
         rows = {}
@@ -640,7 +655,11 @@ class BayesDiscrimResult:
                 {f"dprime_panelist[{label}]": label for label in labels},
                 dtype="string",
             )
-        return frame
+        return (
+            frame.assign(**_dimension_metadata(self.dim, (self.protocol,)))
+            if self.dim > 1
+            else frame
+        )
 
     def to_arviz(self, n_draws: int = 4000, random_seed: int = 42) -> Any:
         """Return an ArviZ 1.x DataTree (lazy-imports ArviZ only on demand)."""
@@ -702,6 +721,8 @@ class BayesDiscrimResult:
                 "sd": self.sd,
                 "hdi_95": list(self.hdi_95),
             }
+        if self.dim > 1:
+            payload["dim"] = self.dim
         clean: dict[str, Any] = _to_jsonable(payload)
         return clean
 
@@ -724,10 +745,15 @@ class BayesDiscrimResult:
             self, rope=rope, hdi_prob=eff_prob, param=param, title=title
         )
 
+    def __repr__(self) -> str:
+        return _result_repr(self, _dimension_metadata(self.dim, (self.protocol,)))
+
     def __str__(self) -> str:
         header = (
             f"BayesDiscrimResult(protocol={self.protocol!r}, engine={self.engine!r})"
         )
+        if self.dim > 1:
+            header += f" [dim={self.dim}]"
         if self.is_hierarchical:
             divergences = self.diagnostics.get("divergences")
             max_rhat = self.diagnostics.get("max_rhat", math.nan)

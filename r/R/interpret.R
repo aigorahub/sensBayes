@@ -231,7 +231,8 @@ interpret.sensbayes_fit <- function(x, delta = NULL, prob = NULL, ...) {
   .interpret_dprime(interval[2L]), threshold, target,
   .interpret_percent(different, exact_endpoints = forced),
   .interpret_percent(similar, exact_endpoints = forced))
-  sentences <- c(message, takeaway, note, direction)
+  dimension <- trimws(.dimension_note(x$dim, x$protocol))
+  sentences <- c(message, takeaway, note, direction, dimension)
   message <- paste(sentences[nzchar(sentences)], collapse = " ")
   if (hierarchical) {
     chain_ids <- x$draws[[".chain"]]
@@ -253,7 +254,7 @@ interpret.sensbayes_historical_prior <- function(x, delta = NULL, prob = NULL, .
   .interpret_prob(prob)
   methods <- unique(x$studies$protocol)
   if (length(methods) == 1L) {
-    size <- prior_ess(x$prior, methods)
+    size <- prior_ess(x$prior, methods, dim = if (is.null(x$dim)) 1L else x$dim)
     qualifier <- if (isTRUE(attr(size, "capped"))) "at least" else "about"
     size_text <- sprintf("Its prior effective size is %s %.3g trials.", qualifier, size)
   } else {
@@ -263,13 +264,14 @@ interpret.sensbayes_historical_prior <- function(x, delta = NULL, prob = NULL, .
     sprintf("The broad component starts at %s weight to reduce borrowing when the new data disagree.",
             .interpret_percent(x$robust_weight))
   } else "The safeguard starts at zero weight and stays there."
-  sprintf(paste(
+  text <- sprintf(paste(
     "The prior uses %d past studies. Before applying the safeguard,",
     "the predicted d-prime for a new comparable study has a mean of %s",
     "and a standard deviation of %s. %s %s %s"
   ), nrow(x$studies), .interpret_dprime(x$map_summary$mean),
   .interpret_dprime(x$map_summary$sd),
   size_text, safeguard, .interpret_internal)
+  paste0(text, .dimension_note(x$dim, methods))
 }
 
 #' @rdname interpret
@@ -281,7 +283,7 @@ interpret.sensbayes_prior_conflict <- function(x, delta = NULL, prob = NULL, ...
     mild = "The conflict check flagged mild disagreement.",
     strong = "The conflict check flagged strong disagreement."
   )
-  sprintf(paste(
+  text <- sprintf(paste(
     "Historical weight moves from %s before the new study to %s after it. %s",
     "The prior predictive p-value is %s. The Bayes factor for the broad component",
     "against the historical one is %.3g. %s"
@@ -289,6 +291,11 @@ interpret.sensbayes_prior_conflict <- function(x, delta = NULL, prob = NULL, ...
   .interpret_percent(1 - x$posterior_robust_weight,
                      exact_endpoints = x$prior_robust_weight == 0), verdict,
   .interpret_percent(x$p_predictive), x$bf_conflict, .interpret_internal)
+  if (isTRUE(x$dim > 1L)) {
+    labels <- c(tetrad = "Tetrad", triangle = "Triangle", duotrio = "Duo-Trio")
+    text <- paste0(text, sprintf(" The new test uses %s.", labels[[x$method]]))
+  }
+  paste0(text, .dimension_note(x$dim, x$method))
 }
 
 .interpret_connected_ranking <- function(x) {

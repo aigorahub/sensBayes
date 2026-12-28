@@ -21,7 +21,8 @@ hierarchical_discrim(
   parallel_chains = chains,
   adapt_delta = 0.95,
   seed = NULL,
-  refresh = 0L
+  refresh = 0L,
+  dim = 1L
 )
 }
 \arguments{
@@ -62,6 +63,10 @@ hierarchical_discrim(
 \item{seed}{Optional integer random seed.}
 
 \item{refresh}{Progress refresh interval passed to \code{cmdstanr} (default \code{0L}).}
+
+\item{dim}{A whole numeric or integer scalar: \code{1}, \code{2}, \code{3}, \code{1L}, \code{2L},
+or \code{3L}. Matrices, arrays, and logical values are invalid.
+Dimensions 2 and 3 support Tetrad, Triangle, and Duo-Trio.}
 }
 \value{
 An object of class \code{"sensbayes_fit"} wrapping \code{posterior::draws_df}
@@ -81,4 +86,10 @@ unconstrained \code{prior_normal(0, 1.5)})
 \item \code{dprime_j = log1p_exp(eta_j)}
 \item \code{k_j ~ Binomial(n_j, Psi(dprime_j))}
 }
+
+For Tetrad in dimensions 2 and 3, the model minimizes the sum of
+within-pair squared distances, equivalently maximizing the separation
+between pair centroids. Summed unsquared distances and closest-pair-first
+can select other pairings. Ennis et al. (1998) is the univariate unspecified
+Tetrad reference, where the two summed-distance rules coincide.
 }

@@ -4,7 +4,13 @@
 \alias{prior_ess}
 \title{Estimate a sensory prior's trial-equivalent size}
 \usage{
-prior_ess(prior, method = "tetrad", reference_prior = NULL, n_max = 500L)
+prior_ess(
+  prior,
+  method = "tetrad",
+  reference_prior = NULL,
+  n_max = 500L,
+  dim = 1L
+)
 }
 \arguments{
 \item{prior}{Analysis prior.}
@@ -14,6 +20,9 @@ prior_ess(prior, method = "tetrad", reference_prior = NULL, n_max = 500L)
 \item{reference_prior}{Reference prior, default half-normal(1.5).}
 
 \item{n_max}{Search limit, an integer from 1 through 2000.}
+
+\item{dim}{A whole numeric or integer scalar: \code{1}, \code{2}, \code{3}, \code{1L}, \code{2L},
+or \code{3L}. Matrices, arrays, and logical values are invalid.}
 }
 \value{
 Trial-equivalent size, with logical attribute \code{capped}.
@@ -22,4 +31,11 @@ Trial-equivalent size, with logical attribute \code{capped}.
 Compare prior variance on \verb{[0, 8]} to the predictive expected posterior
 variance under a reference prior. The first integer crossing is located
 by sequential search and interpolated between adjacent trial counts.
+}
+\details{
+For Tetrad in dimensions 2 and 3, the model minimizes the sum of
+within-pair squared distances, equivalently maximizing the separation
+between pair centroids. Summed unsquared distances and closest-pair-first
+can select other pairings. Ennis et al. (1998) is the univariate unspecified
+Tetrad reference, where the two summed-distance rules coincide.
 }
