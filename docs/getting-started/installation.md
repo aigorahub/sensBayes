@@ -1,6 +1,6 @@
 # Installation
 
-`sensBayes` provides standalone Python (`sensbayes` 0.2.0) and R (`sensBayes` 0.2.0) packages from the same repository (`aigorahub/sensBayes`).
+`sensBayes` provides standalone Python (`sensbayes` 0.3.0) and R (`sensBayes` 0.3.0) packages from the same repository (`aigorahub/sensBayes`).
 
 ## Requirements
 
@@ -22,7 +22,7 @@ cd sensBayes
 
 ## Install in Python
 
-Install directly from GitHub or from a local checkout (version 0.2.0):
+Install directly from GitHub or from a local checkout (version 0.3.0):
 
 === "GitHub (pip)"
 

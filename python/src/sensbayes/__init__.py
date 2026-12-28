@@ -1,11 +1,17 @@
-"""sensBayes: Bayesian Thurstonian models for sensory discrimination.
+"""sensBayes: Bayesian Thurstonian models for sensory science.
 
 Public API:
 - ``discrim_bayes``: Tier 1 exact mode-centered adaptive quadrature (zero MCMC deps)
 - ``hierarchical_discrim``: Tier 2 hierarchical panelist models (lazy PyMC / NumPyro)
+- ``ratings_mle``, ``ratings_bayes``, ``hierarchical_ratings_bayes``:
+  Thurstonian ordered-category ratings (standard and JAR/relative scales)
+- ``ranking_mle``, ``ranking_bayes``, ``hierarchical_ranking_bayes``:
+  Thurstonian ranking with rank-induced dependencies
 - ``assurance``: Bayesian assurance and credible-interval-width sample size planning
-- ``Prior`` (plus ``HalfNormal``, ``Normal``, ``TruncatedNormal``, ``Uniform``)
-- ``BayesDiscrimResult``, ``AssuranceResult``
+- ``Prior``, ``HalfNormal``, ``Normal``, ``TruncatedNormal``, ``Uniform``,
+  ``MixturePrior``
+- ``BayesDiscrimResult``, ``AssuranceResult``, ``BayesRatingsResult``,
+  ``FrequentistRatingsResult``, ``BayesRankingResult``, ``FrequentistRankingResult``
 
 No MCMC libraries (``pymc``, ``pytensor``, ``nutpie``, ``numpyro``, ``jax``, ``arviz``)
 are imported at package import time.
@@ -52,7 +58,7 @@ from sensbayes.ratings import (
 from sensbayes.results import BayesDiscrimResult
 from sensbayes.surrogates import get_surrogate_spec, log1m_psi, psi
 
-__version__ = "0.2.0"
+__version__ = "0.3.0"
 
 __all__ = [
     "__version__",

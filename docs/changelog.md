@@ -5,9 +5,20 @@ All notable changes to `sensBayes` will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.3.0] - 2026-12-28
 
-- Python and R accept `dim=2` or `dim=3` for equal-covariance Tetrad, Triangle, Duo-Trio, and Same-Different. The forced-choice links share log-failure Chebyshev coefficients, and Same-Different uses chi-square probabilities. Inspired by Greengard et al. (2026), building on Ennis and Mullen (1985, 1986), Kapenga et al. (1987), Ennis and Johnson (1994), and Ennis et al. (1998). [Protocol rules and sources](guide/protocols.md#equal-covariance-sensory-dimensions)
+### Added
+
+- Thurstonian ordered-category ratings in Python and R (`ratings_mle()`, `ratings_bayes()`, and `hierarchical_ratings_bayes()`), covering standard ordered scales, Just-About-Right / relative scales (`scale_type="jar"` / `"relative"`), weighted probabilistic `soft_pmfs`, exact analytical gradients and observed Fisher information, separation/boundary diagnostics, and non-centered hierarchical subject scale-usage intercepts across PyMC (`nutpie`), native NumPyro, and CmdStan. [Ordered-category ratings guide](guide/ratings.md)
+- Equal-covariance multidimensional discrimination (`dim=2` or `dim=3`) in Python and R for Tetrad, Triangle, Duo-Trio, and Same-Different. Forced-choice links share degree-56 log-failure Chebyshev coefficients, and Same-Different uses chi-square probabilities. Inspired by Greengard et al. (2026), building on Ennis and Mullen (1985, 1986), Kapenga et al. (1987), Ennis and Johnson (1994), and Ennis et al. (1998). [Protocol rules and sources](guide/protocols.md#equal-covariance-sensory-dimensions)
+- CRAN and PyPI release packaging: PEP 561 `py.typed`, PyPI metadata/classifiers and built-wheel smoke checks in `publish.yml`, CRAN-compliant `r/DESCRIPTION`, `r/NEWS.md`, `r/cran-comments.md`, runnable `< 5 s` Rd examples, and dedicated `r-cran-check` CI verification (`R CMD check --as-cran` with `_R_CHECK_DEPENDS_ONLY_=true`).
+
+### Fixed
+
+- Multi-start optimization for `ranking_mle()` in Python and R to avoid local optima on sparse or skewed ranking datasets.
+- Same-Different `dim=2, 3` quadrature with mixture priors, ridge resolution, centered conditional variance, and extreme tail stability.
+- A-not-A signed mixture priors and custom `tau` priors, bimodal truncated normal mixture means, and `Prior("half_normal", loc=...)` validation.
+- Dashboard fixes for Streamlit historical prior persistence and Shiny CSV bare quotes, integer formatting, and R 4.1–4.3 `%||%` compatibility.
 
 ## [0.2.0] - 2026-12-26
 

@@ -1,4 +1,4 @@
-# sensBayes 0.2.0
+# sensBayes 0.3.0
 
 * Initial CRAN release.
 * Exact mode-centered adaptive Gauss-Legendre quadrature (`discrim_bayes()`)
