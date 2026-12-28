@@ -92,6 +92,7 @@ jobs:
           elapsed=$(( $(date +%s) - start_ts ))
           echo "Depends-only check elapsed: ${elapsed}s"
           grep -Fx 'Status: OK' check-depsonly/sensBayes.Rcheck/00check.log
+          ! grep -q 'Examples with CPU' check-depsonly/sensBayes.Rcheck/00check.log
 
       - name: Install all CRAN-hosted Suggests
         run: |
@@ -107,6 +108,7 @@ jobs:
           mkdir -p check-cran-suggests
           NOT_CRAN=false R CMD check --no-manual --as-cran -o check-cran-suggests sensBayes_*.tar.gz
           grep -Fx 'Status: OK' check-cran-suggests/sensBayes.Rcheck/00check.log
+          ! grep -q 'Examples with CPU' check-cran-suggests/sensBayes.Rcheck/00check.log
           Rscript -e '
             lines <- readLines("check-cran-suggests/sensBayes.Rcheck/tests/testthat.Rout")
             idx <- grep("^\\s+user\\s+system\\s+elapsed", lines)

@@ -458,9 +458,9 @@
 #'   can select other pairings. Ennis et al. (1998) is the univariate unspecified
 #'   Tetrad reference, where the two summed-distance rules coincide.
 #' @examples
-#' past <- data.frame(correct = c(17L, 19L, 18L), total = c(30L, 30L, 30L))
+#' past <- data.frame(correct = c(7L, 8L, 7L), total = c(10L, 10L, 10L))
 #' hist_prior <- prior_from_history(
-#'   past, method = "tetrad", max_components = 1L, l1_tol = 0.5
+#'   past, method = "twoafc", max_components = 1L, l1_tol = 0.5
 #' )
 #' hist_prior
 #' @export
@@ -645,11 +645,11 @@ prior_ess <- function(prior, method = "tetrad", reference_prior = NULL, n_max = 
 #'   can select other pairings. Ennis et al. (1998) is the univariate unspecified
 #'   Tetrad reference, where the two summed-distance rules coincide.
 #' @examples
-#' past <- data.frame(correct = c(17L, 19L, 18L), total = c(30L, 30L, 30L))
+#' past <- data.frame(correct = c(7L, 8L, 7L), total = c(10L, 10L, 10L))
 #' hist_prior <- prior_from_history(
-#'   past, method = "tetrad", max_components = 1L, l1_tol = 0.5
+#'   past, method = "twoafc", max_components = 1L, l1_tol = 0.5
 #' )
-#' prior_conflict(hist_prior, correct = 20L, total = 30L)
+#' prior_conflict(hist_prior, correct = 8L, total = 10L)
 #' @export
 prior_conflict <- function(history, correct, total, method = NULL, dim = NULL) {
   counts <- .history_counts(correct, total)
