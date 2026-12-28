@@ -453,3 +453,21 @@ def test_numerical_saturation_does_not_imply_exact_posterior_endpoints():
     assert "favoring A is >99.9%" in text and "favoring B is <0.1%" in text
     assert "100%" not in text and " 0%" not in text
     assert "forces" not in text
+
+
+def test_single_past_study_uses_singular_wording():
+    with pytest.warns(UserWarning, match="fewer than three"):
+        history = prior_from_history([(17, 30)], "tetrad", max_components=1, l1_tol=0.5)
+    assert "1 past study." in interpret(history)
+
+
+def test_hierarchical_guide_uses_python_diagnostic_keys(capsys):
+    from types import SimpleNamespace
+
+    guide = (ROOT / "docs" / "guide" / "hierarchical.md").read_text()
+    line = next(
+        line.strip() for line in guide.splitlines() if "print(hfit.diagnostics[" in line
+    )
+    fit = SimpleNamespace(diagnostics={"divergences": 2, "max_rhat": 1.01})
+    exec(line, {"hfit": fit})
+    assert capsys.readouterr().out == "2 1.01\n"

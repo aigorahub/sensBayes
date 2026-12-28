@@ -1984,6 +1984,10 @@ ranking_mle <- function(rankings = NULL, counts = NULL, weights = NULL,
   }
   equal <- .ranking_mle_objective(data, blocks, FALSE)
   eq_fit <- .ranking_mle_fit(equal, list(numeric(equal$size)))
+  if (eq_fit$status == "ok") {
+    rows <- lapply(seq_len(nrow(equal$q)), function(i) equal$q[i, ])
+    eq_fit <- .ranking_mle_fit(equal, c(list(eq_fit$point, -eq_fit$point), rows, lapply(rows, `-`)))
+  }
   fit <- eq_fit
   test <- NULL
   if (obj$ne) {

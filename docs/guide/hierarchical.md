@@ -130,7 +130,7 @@ JAX samplers enable float64 during sampling. Set `cores=1` in Python to run JAX 
 
 Both Python and R automatically compute full-model convergence diagnostics across all scalar and panelist parameters:
 
-- `num_divergent` (divergent NUTS transitions)
+- `divergences` in Python and `num_divergent` in R (divergent NUTS transitions)
 - `rhat` (rank-normalized $\hat{R}$) and `max_rhat`
 - `ess_bulk`, `ess_tail`, `mcse_mean`, and `mcse_sd`
 - Separate `compile_sec` and `sample_sec` timings
@@ -138,7 +138,7 @@ Both Python and R automatically compute full-model convergence diagnostics acros
 === "Python"
 
     ```python
-    print(hfit.diagnostics["num_divergent"], hfit.diagnostics["max_rhat"])
+    print(hfit.diagnostics["divergences"], hfit.diagnostics["max_rhat"])
 
     # Query dprime_pop (default) or any scalar parameter such as mu_dprime / sigma_dprime
     print("dprime_pop 95% HDI:", hfit.hdi(0.95))

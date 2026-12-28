@@ -664,6 +664,14 @@ def _solve_1d_njit(
     edges = _build_panels_asym(lo, hi, mode, sigma_l, sigma_r, 3.0, 10.0)
     if prior_width < 1e-3 * span:
         edges = _add_prior_scale_edges(edges, lo, hi, prior_center, prior_width)
+        if prior_center == lo or prior_center == hi:
+            # A sharp boundary mode can coexist with a secondary interior mode.
+            # Keep the coarse scan cuts so one broad tail panel cannot miss it.
+            scan = np.linspace(lo, hi, n_scan)[1:-1]
+            keep = np.ones(len(scan), dtype=np.bool_)
+            for edge in edges:
+                keep &= np.abs(scan - edge) > max(1e-12, 1e-10 * span)
+            edges = np.sort(np.concatenate((edges, scan[keep])))
     n_panels = len(edges) - 1
     m_gl = len(gl_x)
     n_total = n_panels * m_gl + 2
@@ -2125,10 +2133,10 @@ def _mixture_marginal(
         ends = (float(fit.d_grid[0]), float(fit.d_grid[-1]))
         edges.extend(ends)
         boundaries.update(x for x in ends if bounds[0] < x < bounds[1])
-        edges.extend(
-            fit.d_grid[0]
-            + np.cumsum(fit.d_weights[1:-1])[panel_order - 1 :: panel_order][:-1]
-        )
+        if len(fit.d_grid) > 3:
+            px = fit.d_grid[1:-1].reshape(-1, panel_order)
+            pw = fit.d_weights[1:-1].reshape(-1, panel_order)
+            edges.extend((0.5 * (px[:, 0] + px[:, -1]) + 0.5 * pw.sum(axis=1))[:-1])
     panel_edges = _merge_edges(edges)
     nodes, node_weights = _composite_nodes(panel_edges, _GL32_X, _GL32_W)
     panel_nodes = nodes.reshape(-1, len(_GL32_X))
@@ -2265,7 +2273,7 @@ def _mixture_fit(
         median, hdi = base.median, base.hdi_95
     else:
         grid, quad, pdf, cdf = _mixture_marginal(
-            parts, db, 32 if tp is None else 16
+            parts, db, 32 if tp is None or base.dim > 1 else 16
         )
         median = float(_invert_cdf_hermite(0.5, grid, pdf, cdf))
         hdi = _hdi_from_grid(grid, pdf, cdf)

@@ -113,7 +113,9 @@ class Prior:
             object.__setattr__(self, "lower", lower)
             object.__setattr__(self, "upper", upper)
 
-        object.__setattr__(self, "loc", float(self.loc))
+        object.__setattr__(
+            self, "loc", 0.0 if fam == "half_normal" else float(self.loc)
+        )
         object.__setattr__(self, "scale", float(self.scale))
 
     @classmethod

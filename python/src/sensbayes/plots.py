@@ -75,7 +75,7 @@ def plot_posterior(
                 fill="tozeroy",
                 fillcolor="rgba(31, 119, 180, 0.25)",
                 line=dict(width=0),
-                name=f"{int(round(hdi_prob * 100))}% HDI [{hdi_lo:.3f}, {hdi_hi:.3f}]",
+                name=f"{hdi_prob * 100:g}% HDI [{hdi_lo:.3f}, {hdi_hi:.3f}]",
             )
         )
 

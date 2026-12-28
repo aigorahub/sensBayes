@@ -1,4 +1,6 @@
 # Calculations and code generation shared by the Shiny app and its snippets.
+`%||%` <- function(value, fallback) if (is.null(value)) fallback else value
+
 dashboard_protocols <- c(Triangle = "triangle", Tetrad = "tetrad", "2-AFC" = "twoafc",
                          "3-AFC" = "threeafc", "Duo-trio" = "duotrio", Hexad = "hexad")
 dashboard_prior_families <- c("HalfNormal", "Normal", "TruncatedNormal", "Uniform")
@@ -126,7 +128,8 @@ dashboard_fixed <- function(value, places = NULL, shift = 0L) {
                      strrep("0", end - last))
     }
   }
-  paste0(if (value < 0) "-", sub("^0+(?=[0-9])", "", substr(kept, 1L, point), perl = TRUE),
+  paste0(if (value < 0 && grepl("[1-9]", kept)) "-",
+         sub("^0+(?=[0-9])", "", substr(kept, 1L, point), perl = TRUE),
          if (places > 0L) paste0(".", substring(kept, point + 1L)))
 }
 
@@ -621,6 +624,14 @@ dashboard_parse_hierarchical_csv <- function(text, groups = character()) {
   if (nchar(text, type = "bytes") > 1000000L) stop("CSV must be no larger than 1 MB.")
   if (!validUTF8(text)) stop("CSV must use UTF-8 encoding.")
   text <- sub("^\ufeff", "", text)
+  if (grepl('"', text, fixed = TRUE)) {
+    tokens <- dashboard_csv_tokens(text)
+    delimiters <- tokens %in% c(",", "\r", "\n", "\r\n")
+    adjacent_fields <- !utils::head(delimiters, -1L) & !utils::tail(delimiters, -1L)
+    if (any(tokens == '"') || any(adjacent_fields)) {
+      stop("CSV contains an unescaped or misplaced quote.", call. = FALSE)
+    }
+  }
   connection <- textConnection(text)
   on.exit(close(connection))
   fields <- utils::count.fields(connection, sep = ",", quote = '"', comment.char = "")
@@ -1569,9 +1580,13 @@ dashboard_ranking_block_keys <- function(data) {
   }, character(1L))
 }
 
-dashboard_ranking_csv_rows <- function(text) {
+dashboard_csv_tokens <- function(text) {
   pattern <- '"[^"]*(?:""[^"]*)*"|[^",\\r\\n]+|\\r\\n|[,"\\r\\n]'
-  tokens <- regmatches(text, gregexpr(pattern, text, perl = TRUE))[[1L]]
+  regmatches(text, gregexpr(pattern, text, perl = TRUE))[[1L]]
+}
+
+dashboard_ranking_csv_rows <- function(text) {
+  tokens <- dashboard_csv_tokens(text)
   invalid <- function() stop("Ranking CSV must be valid UTF-8 CSV.", call. = FALSE)
   rows <- vector("list", 2001L)
   n <- 0L

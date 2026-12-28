@@ -33,7 +33,8 @@ hierarchical_discrim(
 \item{method}{Character string naming a 1D discrimination protocol (default
 \code{"triangle"}).}
 
-\item{panelist_id}{Optional vector of panelist IDs (defaults to \code{seq_along(correct)}).}
+\item{panelist_id}{Optional vector of panelist IDs. By default, each row has
+its own panelist and labels start at \code{"0"}.}
 
 \item{session_id}{Optional vector of session IDs for an extra random effect.}
 

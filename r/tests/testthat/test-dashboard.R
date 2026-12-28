@@ -1571,3 +1571,64 @@ test_that("dashboard density shading uses the one-sided density at jump knots", 
   h$requireNamespace <- function(package, ...) FALSE
   expect_no_warning(do.call(h$dashboard_plot_density, args))
 })
+
+
+test_that("Panel CSV rejects stray quotes and preserves quoted text literally", {
+  h <- dashboard_test_env()
+  malformed <- c(
+    'correct,total,panelist_id,note\n7,12,P1,5" cup\n1,12,P2,6" cup\n8,12,P3,ok',
+    'correct,total,panelist_id\n7,12,a"b"c\n1,12,abc\n8,12,P3',
+    'correct,total,panelist_id\n7,12,"A"x\n1,12,B'
+  )
+  for (csv in malformed) {
+    expect_error(h$dashboard_parse_hierarchical_csv(csv), "unescaped or misplaced quote")
+  }
+  csv <- 'correct,total,panelist_id,note\r\n7,12,"a""b""c","5"" cup"\r\n1,12,abc,ok'
+  data <- h$dashboard_parse_hierarchical_csv(csv)
+  expect_identical(data$panelist_id, c('a"b"c', "abc"))
+  expect_identical(data$note, c('5" cup', "ok"))
+})
+
+test_that("standalone Shiny ranking helpers provide a null fallback on older R", {
+  parent <- new.env(parent = globalenv())
+  parent[["%||%"]] <- function(...) stop("Base operator is unavailable.")
+  h <- new.env(parent = parent)
+  sys.source(system.file("shiny", "helpers.R", package = "sensBayes", mustWork = TRUE),
+             envir = h)
+  fit <- list(r_summary = data.frame(parameter = "r_2", mean = .4, hdi_low = .3, hdi_high = .5))
+  table <- h$dashboard_ranking_mle_threshold_table(fit, NULL, .95)
+  expect_identical(table$Threshold, "r_2")
+  expect_identical(table[["Mean r"]], "0.40")
+  expect_identical(table[["95% HDI"]], "0.30 to 0.50")
+})
+
+test_that("dashboard numeric labels suppress rounded negative zero", {
+  h <- dashboard_test_env()
+  expect_identical(h$dashboard_fmt_d(-0.0), "0.00")
+  expect_identical(h$dashboard_fmt_d(-.004), "0.00")
+  expect_identical(h$dashboard_fmt_d(-.005), "-0.01")
+})
+
+test_that("uploaded Panel session IDs are preselected just as in Streamlit", {
+  skip_if_not_installed("shiny")
+  skip_if_not_installed("bslib")
+  app <- new.env(parent = globalenv())
+  sys.source(system.file("shiny", "app.R", package = "sensBayes", mustWork = TRUE),
+             envir = app)
+  app$dashboard_cmdstan_status <- function() list(available = TRUE, message = "Mock Stan")
+  selected <- NULL
+  app$updateSelectizeInput <- function(session, inputId, ...) {
+    if (inputId == "tier2_groups") selected <<- list(...)$selected
+    shiny::updateSelectizeInput(session, inputId, ...)
+  }
+  file <- tempfile(fileext = ".csv")
+  on.exit(unlink(file), add = TRUE)
+  writeLines(c("correct,total,panelist_id,session_id,batch_id",
+               "3,10,A,S1,B1", "8,10,B,S2,B2"), file)
+  shiny::testServer(app$server, {
+    session$setInputs(tier2_dataset = "upload", tier2_csv_source = "file",
+      tier2_upload = data.frame(size = file.info(file)$size, datapath = file))
+    expect_identical(tier2_group_choices(), c("session_id", "batch_id"))
+    expect_identical(selected, "session_id")
+  })
+})

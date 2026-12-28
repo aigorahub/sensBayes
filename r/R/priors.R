@@ -211,7 +211,7 @@ prior_uniform <- function(lower = 0, upper = 8) {
   if (prior$family == "uniform") {
     return(((lo - lower) + (upper - hi)) / (upper - lower))
   }
-  loc <- prior$loc
+  loc <- .prior_location(prior)
   scale <- prior$scale
   reference <- min(max(loc, lower), upper)
   total <- .normal_interval_log_kernel(lower, upper, loc, scale)
@@ -269,13 +269,17 @@ prior_mixture <- function(components, weights) {
   if (z == reference) 0 else -0.5 * (z - reference) * (z + reference)
 }
 
+.prior_location <- function(prior) {
+  if (prior$family == "half_normal") 0 else prior$loc
+}
+
 .prior_clip <- function(prior, bounds) {
   c(max(bounds[1L], prior$lower), min(bounds[2L], prior$upper))
 }
 
 .prior_density_anchor <- function(prior, bounds) {
   if (prior$family == "uniform") return(c(0, -log(prior$upper - prior$lower)))
-  loc <- prior$loc
+  loc <- .prior_location(prior)
   scale <- prior$scale
   full <- min(max(loc, prior$lower), prior$upper)
   reference <- min(max(loc, bounds[1L]), bounds[2L])
@@ -306,9 +310,10 @@ prior_mixture <- function(components, weights) {
     mask <- is.finite(x) & x >= clipped[1L] & x <= clipped[2L]
     log_density <- rep(-Inf, length(x))
     kernel <- if (component$family == "uniform") rep(0, sum(mask)) else {
-      center <- min(max(component$loc, clipped[1L]), clipped[2L])
+      loc <- .prior_location(component)
+      center <- min(max(loc, clipped[1L]), clipped[2L])
       shift <- (x[mask] - center) / component$scale
-      shift * ((component$loc - center) / component$scale - 0.5 * shift)
+      shift * ((loc - center) / component$scale - 0.5 * shift)
     }
     log_density[mask] <- atoms$log_weights[i] + anchor[2L] + kernel
     offsets <- c(offsets, anchor[1L])
@@ -337,7 +342,7 @@ prior_mixture <- function(components, weights) {
     if (bounds[1L] >= bounds[2L]) next
     anchor <- .prior_density_anchor(component, bounds)
     mass <- if (component$family == "uniform") log(diff(bounds)) else {
-      .normal_interval_log_kernel(bounds[1L], bounds[2L], component$loc, component$scale)
+      .normal_interval_log_kernel(bounds[1L], bounds[2L], .prior_location(component), component$scale)
     }
     offsets <- c(offsets, anchor[1L])
     values <- c(values, atoms$log_weights[i] + anchor[2L] + mass)
@@ -360,8 +365,9 @@ prior_mixture <- function(components, weights) {
     if (clipped[1L] >= clipped[2L]) next
     edges <- c(edges, clipped)
     if (atom$family != "uniform") {
-      center <- min(max(atom$loc, clipped[1L]), clipped[2L])
-      scale <- atom$scale / max(1, abs(atom$loc - center) / atom$scale)
+      loc <- .prior_location(atom)
+      center <- min(max(loc, clipped[1L]), clipped[2L])
+      scale <- atom$scale / max(1, abs(loc - center) / atom$scale)
       edges <- c(edges, pmin(clipped[2L], pmax(clipped[1L],
         center + c(-40, -9, -2.5, 0, 2.5, 9, 40) * scale)))
     }

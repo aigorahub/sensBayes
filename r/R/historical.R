@@ -71,11 +71,11 @@
   if (!is.data.frame(studies) || !all(c("correct", "total") %in% names(studies)) ||
       !nrow(studies)) stop("Provide a data frame with at least one study and correct and total columns.", call. = FALSE)
   kind <- if (!is.null(method)) .history_protocol(method)
-  if (is.null(studies$protocol)) {
+  if (!"protocol" %in% names(studies)) {
     if (is.null(kind)) stop("Supply a protocol for each study or set method.", call. = FALSE)
     studies$protocol <- kind
   }
-  protocol <- vapply(as.character(studies$protocol), .history_protocol, character(1L), USE.NAMES = FALSE)
+  protocol <- vapply(as.character(studies[["protocol"]]), .history_protocol, character(1L), USE.NAMES = FALSE)
   if (!is.null(kind) && any(kind != protocol)) {
     stop("The scalar method must agree with every study protocol.", call. = FALSE)
   }

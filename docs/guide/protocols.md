@@ -16,9 +16,9 @@ where $\Psi(d') \in [p_{\text{guess}}, 1]$ is the Thurstonian psychometric funct
 | --- | --- | --- | :---: | --- | :---: |
 | **2-AFC** | `"twoafc"` | `"2-AFC"`, `"2afc"`, `"twoAFC"` | $1/2$ | Closed-form: $\Phi(d' / \sqrt{2})$ | Exact ($\sim 10^{-16}$) |
 | **Duo-Trio** | `"duotrio"` | `"duo-trio"`, `"duo"` | $1/2$ | Closed-form: $1 - \Phi(d'/\sqrt{2}) - \Phi(d'/\sqrt{6}) + 2\,\Phi(d'/\sqrt{2})\Phi(d'/\sqrt{6})$ | Exact ($\sim 10^{-16}$) |
-| **3-AFC** | `"threeafc"` | `"3-AFC"`, `"3afc"`, `"threeAFC"` | $1/3$ | Degree-32 Chebyshev + $C^1$ tail | $6.66 \times 10^{-15}$ |
-| **Triangle** | `"triangle"` | `"tri"` | $1/3$ | Degree-32 Chebyshev + $C^1$ tail | $6.88 \times 10^{-15}$ |
-| **Tetrad** | `"tetrad"` | `"tetrad"` | $1/3$ | Degree-32 Chebyshev + $C^1$ tail | $5.66 \times 10^{-15}$ |
+| **3-AFC** | `"threeafc"` | `"3-AFC"`, `"3afc"`, `"threeAFC"` | $1/3$ | Degree-32 Chebyshev + $C^1$ tail | $6.88 \times 10^{-15}$ |
+| **Triangle** | `"triangle"` | `"tri"` | $1/3$ | Degree-32 Chebyshev + $C^1$ tail | $7.22 \times 10^{-15}$ |
+| **Tetrad** | `"tetrad"` | `"tetrad"` | $1/3$ | Degree-32 Chebyshev + $C^1$ tail | $5.33 \times 10^{-15}$ |
 | **Hexad** | `"hexad"` | `"hexad"` | $1/10$ | Degree-32 Chebyshev + $C^1$ tail | $2.93 \times 10^{-13}$ |
 
 ### Shared Degree-32 Chebyshev Surrogates

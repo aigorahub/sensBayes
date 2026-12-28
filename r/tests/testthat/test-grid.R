@@ -442,3 +442,55 @@ test_that("HDI retains the deliberate sub-ULP point support", {
   expect_identical(unname(hdi(fit, .5)), c(lo, lo))
   expect_error(hdi(fit, 1e-18), "below float64 CDF resolution")
 })
+
+
+test_that("signed A-not-A mixtures rebuild panels with a custom criterion prior", {
+  atoms <- list(prior_normal(1, .4), prior_normal(0, 2))
+  prior <- prior_mixture(atoms, c(.8, .2))
+  for (counts in list(c(96, 100, 36), c(193, 200, 75))) {
+    fit_with <- function(dp) {
+      discrim_bayes(method = "anota", hits = counts[1L], n_a = counts[2L],
+                    false_alarms = counts[3L], n_not_a = counts[2L],
+                    tau_prior = prior_half_normal(1), dprime_prior = dp)
+    }
+    fit <- fit_with(prior)
+    separate <- lapply(atoms, fit_with)
+    joint <- log(prior$weights) + vapply(separate, function(x) x$log_marginal_likelihood, numeric(1L))
+    evidence <- max(joint) + log(sum(exp(joint - max(joint))))
+    weights <- exp(joint - evidence)
+    expect_lt(abs(fit$log_marginal_likelihood - evidence), 1e-11)
+    expect_lt(abs(fit$mean - sum(weights * vapply(separate, function(x) x$mean, numeric(1L)))), 1e-11)
+    expect_lt(abs(sum(fit$d_weights * fit$d_pdf) - 1), 1e-12)
+    expect_true(all(diff(fit$d_grid) >= 0))
+  }
+})
+
+test_that("half-normal densities and evidence ignore an extraneous location", {
+  expected <- prior_half_normal(1.5)
+  altered <- expected
+  altered$loc <- 9
+  x <- c(0, .1, 1, 2)
+  mix <- function(q) prior_mixture(list(q, prior_uniform(0, 2)), c(.8, .2))
+  expect_identical(.log_prior_vec(x, mix(altered)), .log_prior_vec(x, mix(expected)))
+  fit_with <- function(q) discrim_bayes(20, 30, "triangle", dprime_prior = q, dprime_bounds = c(1e-6, 8))
+  first <- fit_with(expected)
+  second <- fit_with(altered)
+  expect_identical(second$log_marginal_likelihood, first$log_marginal_likelihood)
+  expect_identical(second$d_pdf, first$d_pdf)
+})
+
+test_that("narrow boundary priors retain a secondary interior posterior peak", {
+  scale <- 0.0777743029192741
+  fit <- discrim_bayes(2548, 5000, "triangle",
+                       dprime_prior = prior_truncated_normal(-1, scale))
+  density <- function(d) exp(2548 * (log(psi(d, "triangle")) - log(1 / 3)) +
+    2452 * (log1m_psi(d, "triangle") - log(2 / 3)) - d * (d + 2) / (2 * scale^2))
+  limits <- c(0, .01, .5, .9, 1.1, 8)
+  moments <- function(power) vapply(seq_len(length(limits) - 1L), function(i) {
+    stats::integrate(function(d) d^power * density(d), limits[i], limits[i + 1L],
+                     abs.tol = 1e-12)$value
+  }, numeric(1L))
+  mass <- moments(0)
+  expect_lt(abs(fit$mean - sum(moments(1)) / sum(mass)), 1e-8)
+  expect_lt(abs(prob_similar(fit, .5) - sum(mass[1:2]) / sum(mass)), 1e-8)
+})

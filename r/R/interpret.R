@@ -264,11 +264,13 @@ interpret.sensbayes_historical_prior <- function(x, delta = NULL, prob = NULL, .
     sprintf("The broad component starts at %s weight to reduce borrowing when the new data disagree.",
             .interpret_percent(x$robust_weight))
   } else "The safeguard starts at zero weight and stays there."
+  count <- nrow(x$studies)
+  noun <- if (count == 1L) "study" else "studies"
   text <- sprintf(paste(
-    "The prior uses %d past studies. Before applying the safeguard,",
+    "The prior uses %d past %s. Before applying the safeguard,",
     "the predicted d-prime for a new comparable study has a mean of %s",
     "and a standard deviation of %s. %s %s %s"
-  ), nrow(x$studies), .interpret_dprime(x$map_summary$mean),
+  ), count, noun, .interpret_dprime(x$map_summary$mean),
   .interpret_dprime(x$map_summary$sd),
   size_text, safeguard, .interpret_internal)
   paste0(text, .dimension_note(x$dim, methods))

@@ -684,3 +684,25 @@ test_that("ranking MLE Mills and Newton calculations handle extremes", {
   stopifnot(rec$weight > 0)
   expect_error(ranking_mle(soft_pmfs = list(rec)), "Positive soft PMF mass underflows")
 })
+
+
+test_that("equal MLE restarts recover the higher likelihood of irregular rankings", {
+  cases <- list(
+    list(list(c(0, 1, 3, 2, 4), c(4, 2, 3, 1, 0), c(2, 4, 0, 3)), c(12, 11, 3),
+         -104.049721970282, c(0, 4)),
+    list(list(c(3, 4, 1, 2, 0), c(0, 2, 1, 4, 3), c(0, 3, 4, 2, 1)), c(40, 40, 39),
+         -501.303870745732, c(3, 0))
+  )
+  for (case in cases) {
+    fit <- ranking_mle(case[[1L]], counts = case[[2L]], products = 0:4, reference = "mean")
+    expect_identical(fit$status, "ok")
+    expect_true(fit$converged)
+    expect_lt(abs(fit$log_likelihood - case[[3L]]), 1e-8)
+    tab <- fit$product_summary
+    expect_equal(as.numeric(tab$product[c(which.max(tab$estimate), which.min(tab$estimate))]),
+                 case[[4L]])
+  }
+  fit <- ranking_mle(list(c("A", "B", "C"), c("C", "B", "A")), counts = c(5L, 5L))
+  expect_false(identical(fit$status, "ok"))
+  expect_false(fit$converged)
+})

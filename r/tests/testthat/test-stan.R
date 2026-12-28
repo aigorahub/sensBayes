@@ -282,6 +282,7 @@ test_that("a one-chain Stan fit reports undefined R-hat", {
     "headline R-hat is undefined"
   )
   expect_true(is.na(fit$diagnostics$max_rhat))
+  expect_identical(fit$panelist_labels, c("0", "1", "2"))
   expect_true(all(is.na(fit$diagnostics$summary_table$rhat)))
 })
 

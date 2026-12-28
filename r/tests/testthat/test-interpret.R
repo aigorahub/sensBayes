@@ -265,3 +265,10 @@ test_that("numerical saturation does not imply exact posterior endpoints", {
   expect_match(text, "favoring B is <0.1%", fixed = TRUE)
   expect_false(grepl("100%| 0%|forces", text))
 })
+
+
+test_that("one past study uses singular wording", {
+  expect_warning(history <- prior_from_history(data.frame(correct = 17, total = 30),
+                 "tetrad", max_components = 1L, l1_tol = .5), "fewer than three")
+  expect_match(interpret(history), "1 past study.", fixed = TRUE)
+})
