@@ -597,15 +597,20 @@ def fit_ratings(
                         dist.HalfNormal(tau_scale).expand((1,)).to_event(1),
                     )
                 else:
-                    tau_pos = numpyro.sample(
-                        "tau_pos",
-                        dist.ImproperUniform(
-                            constraints.positive_ordered_vector, (), event_shape=(m,)
-                        ),
+                    # Exact positive_ordered cumsum(exp(y)) transform matching Stan
+                    # and PyMC (avoids double-exponential positive_ordered_vector).
+                    tau_pos_raw = numpyro.sample(
+                        "tau_pos_raw",
+                        dist.Normal(0.0, 1.0).expand((m,)).to_event(1),
+                    )
+                    tau_pos = numpyro.deterministic(
+                        "tau_pos", jnp.cumsum(jnp.exp(tau_pos_raw))
                     )
                     numpyro.factor(
                         "tau_pos_prior",
-                        dist.HalfNormal(tau_scale).log_prob(tau_pos).sum(),
+                        dist.HalfNormal(tau_scale).log_prob(tau_pos).sum()
+                        + jnp.sum(tau_pos_raw)
+                        - dist.Normal(0.0, 1.0).log_prob(tau_pos_raw).sum(),
                     )
                 boundaries = jnp.concatenate([-tau_pos[::-1], tau_pos])
 

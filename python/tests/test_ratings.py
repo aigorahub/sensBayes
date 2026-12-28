@@ -471,6 +471,37 @@ def test_mle_soft_pmfs_weight_sweep_and_validation() -> None:
             rating=[1, 2, 2, 3],
             subject_id=["S1", "S1", "S1", "S1"],
         )
+    # JAR/relative long data MUST specify n_categories or categories so K (and ideal)
+    # cannot silently shift when extreme categories are unobserved.
+    with pytest.raises(ValueError, match="n_categories or categories"):
+        ratings_mle(
+            product=["P1"] * 5,
+            rating=[2, 3, 4, 5, 7],
+            scale_type="jar",
+        )
+    fit_jar9 = ratings_mle(
+        product=["P1"] * 12,
+        rating=[2.0, 3.0, 3.0, 4.0, 4.0, 5.0, 5.0, 5.0, 6.0, 6.0, 7.0, 7.0],
+        n_categories=9,
+        scale_type="jar",
+    )
+    assert fit_jar9.categories == tuple(range(1, 10))
+    # Whole-number floats accepted in long data; fractional floats & scalar weights fail
+    fit_flt = ratings_mle(
+        product=["A", "A", "A", "B", "B", "B"],
+        rating=[1.0, 2.0, 3.0, 1.0, 2.0, 3.0],
+    )
+    assert fit_flt.converged
+    with pytest.raises(ValueError, match="positive integers"):
+        ratings_mle(product=["A", "B"], rating=[1.5, 2.0])
+    with pytest.raises(ValueError, match="ordered sequence"):
+        ratings_mle(product=["A", "B"], rating=[1, 2], weights=1.0)
+    # Extreme narrow interior category with huge counts converges (not falsely boundary)
+    fit_narrow = ratings_mle([[5_000_000, 1, 5_000_000], [4_000_000, 1, 6_000_000]])
+    assert fit_narrow.converged and fit_narrow.status == "ok"
+    # Boundary interpret() mentions ratings_bayes() once, not twice
+    bnd = ratings_mle([10, 15, 0, 25, 18], scale_type="jar")
+    assert interpret(bnd).count("ratings_bayes()") == 1
 
 
 def test_mle_methods_plot_json_interpret() -> None:
@@ -618,6 +649,36 @@ def test_bayes_handles_separated_zero_variance_and_empty_categories() -> None:
         assert np.all(np.isfinite(fit.product_summary["hdi_high"]))
         assert len(fit.boundary_summary) == 4  # All 5 categories preserved
         assert fit.product_summary.loc[1, "mean"] > 1.0
+
+    # One-sided 9-point JAR table samples cleanly on NumPyro with cumsum(exp)
+    onesided_jar = [0, 0, 0, 0, 0, 0, 3, 9, 40]
+    jar_np = ratings_bayes(
+        onesided_jar,
+        scale_type="jar",
+        backend="numpyro",
+        chains=4,
+        tune=600,
+        draws=800,
+        target_accept=0.98,
+        random_seed=712,
+    )
+    jar_pm = ratings_bayes(
+        onesided_jar,
+        scale_type="jar",
+        backend="pymc",
+        sampler="nutpie",
+        chains=4,
+        tune=600,
+        draws=800,
+        target_accept=0.98,
+        random_seed=713,
+    )
+    assert jar_np.diagnostics["divergences"] <= 2
+    assert jar_pm.diagnostics["divergences"] <= 2
+    assert np.isfinite(jar_np.product_summary.loc[0, "mean"])
+    assert jar_np.product_summary.loc[0, "mean"] == pytest.approx(
+        jar_pm.product_summary.loc[0, "mean"], abs=0.15
+    )
 
 
 @pytest.mark.bayes_pymc

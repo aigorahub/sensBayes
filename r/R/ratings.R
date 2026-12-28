@@ -8,9 +8,8 @@
 .ratings_mle_messages <- c(
   ok = "",
   boundary = paste(
-    "Category boundaries collapsed or diverged because required categories",
-    "were unobserved, so interior Wald standard errors are unavailable.",
-    "Use ratings_bayes() to obtain finite credible intervals with explicit priors."
+    "Category boundaries collapsed or diverged, so interior Wald standard",
+    "errors are unavailable."
   ),
   singular = paste(
     "The observed Fisher information is singular or ill-conditioned, so",
@@ -380,6 +379,12 @@
 
   # Resolve K and category labels
   if (is.null(k_declared)) {
+    if (is_relative) {
+      stop(sprintf(
+        "For scale_type='%s' with long rating data, specify n_categories or categories so the middle (ideal/reference) category is fixed unambiguously.",
+        canon_scale
+      ), call. = FALSE)
+    }
     if (length(hard_rat) > 0L) {
       k_declared <- max(unlist(hard_rat))
       if (k_declared < 2L) {
@@ -1045,7 +1050,7 @@
   stationary <- max(abs(at$gradient)) <= 1e-7
   certified <- .ranking_mle_certified(at$hessian)
   min_gap <- if (length(taus) > 1L) min(diff(taus)) else Inf
-  boundary_ok <- (!obj$is_relative || taus[1L] > 1e-6) && min_gap > 1e-6
+  boundary_ok <- (!obj$is_relative || taus[1L] > 1e-10) && min_gap > 1e-10
 
   status <- if (!boundary_ok) {
     "boundary"

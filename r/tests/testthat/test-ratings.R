@@ -192,4 +192,19 @@ test_that("soft_pmfs weight sweep, validation, S3 methods, and interpret work", 
     hierarchical_ratings_bayes(product = c("A", "B"), rating = c(1, 2), subject_id = c("S1", "S1")),
     "at least two active subjects"
   )
+  expect_error(
+    ratings_mle(product = rep("P1", 5L), rating = c(2, 3, 4, 5, 7), scale_type = "jar"),
+    "n_categories or categories"
+  )
+  fit_jar9 <- ratings_mle(
+    product = rep("P1", 12L),
+    rating = c(2, 3, 3, 4, 4, 5, 5, 5, 6, 6, 7, 7),
+    n_categories = 9L,
+    scale_type = "jar"
+  )
+  expect_equal(fit_jar9$categories, 1:9)
+  fit_narrow <- ratings_mle(matrix(c(5000000, 1, 5000000, 4000000, 1, 6000000), nrow = 2, byrow = TRUE))
+  expect_true(fit_narrow$converged && identical(fit_narrow$status, "ok"))
+  bnd <- ratings_mle(c(10, 15, 0, 25, 18), scale_type = "jar")
+  expect_equal(length(gregexpr("ratings_bayes()", interpret(bnd), fixed = TRUE)[[1L]]), 1L)
 })

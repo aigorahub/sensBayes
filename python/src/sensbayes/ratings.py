@@ -34,9 +34,8 @@ _LOG_2 = math.log(2.0)
 _RATINGS_MLE_MESSAGES = {
     "ok": "",
     "boundary": (
-        "Category boundaries collapsed or diverged because required categories "
-        "were unobserved, so interior Wald standard errors are unavailable. "
-        "Use ratings_bayes() to obtain finite credible intervals with explicit priors."
+        "Category boundaries collapsed or diverged, so interior Wald standard "
+        "errors are unavailable."
     ),
     "singular": (
         "The observed Fisher information is singular or ill-conditioned, so "
@@ -335,7 +334,10 @@ def _prepare_ratings(
             ("weights", weights),
             ("subject_id", subject_id),
         ):
-            if isinstance(vec, (str, bytes, set, frozenset)):
+            if vec is not None and (
+                isinstance(vec, (str, bytes, set, frozenset))
+                or not hasattr(vec, "__iter__")
+            ):
                 raise ValueError(f"{name} must be an ordered sequence")
         prod_list = list(product)
         rat_list = list(rating)
@@ -379,12 +381,18 @@ def _prepare_ratings(
                     )
                 r_parsed: Any = rlab
             else:
-                if isinstance(r_val, bool) or not isinstance(r_val, Integral):
+                if isinstance(r_val, bool) or not isinstance(r_val, Real):
                     raise ValueError(
                         "When categories is omitted, ratings must be positive "
                         "integers in 1..K"
                     )
-                r_int = int(r_val)
+                r_float = float(r_val)
+                if not math.isfinite(r_float) or r_float != math.floor(r_float):
+                    raise ValueError(
+                        "When categories is omitted, ratings must be positive "
+                        "integers in 1..K"
+                    )
+                r_int = int(r_float)
                 if r_int < 1:
                     raise ValueError(
                         "When categories is omitted, ratings must be positive "
@@ -462,6 +470,12 @@ def _prepare_ratings(
 
     # Resolve K and category labels
     if k_declared is None:
+        if is_relative:
+            raise ValueError(
+                f"For scale_type='{canon_scale}' with long rating data, "
+                "specify n_categories or categories so the middle "
+                "(ideal/reference) category is fixed unambiguously"
+            )
         if hard_records:
             k_declared = max(int(r) for _, r, _, _ in hard_records)
             if k_declared < 2:
@@ -1147,7 +1161,7 @@ def _fit_ratings_mle_objective(obj: _RatingsMLEObjective) -> _RatingsMLEOptimum:
     stationary = float(np.linalg.norm(grad, np.inf)) <= 1e-7
     certified = _certified_hessian(hess)
     min_gap = float(np.min(np.diff(taus))) if len(taus) > 1 else math.inf
-    boundary_ok = (not obj.is_relative or float(taus[0]) > 1e-6) and min_gap > 1e-6
+    boundary_ok = (not obj.is_relative or float(taus[0]) > 1e-10) and min_gap > 1e-10
 
     if not boundary_ok:
         status = "boundary"

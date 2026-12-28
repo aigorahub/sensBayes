@@ -148,9 +148,15 @@ jobs:
           results = ElementTree.parse("bayes-smoke-results.xml")
           cases = results.findall(".//testcase")
           names = {c.get("name") for c in cases if c.get("classname", "").endswith("test_ranking")}
+          rating_names = {c.get("name") for c in cases if c.get("classname", "").endswith("test_ratings")}
           dimensional_fits = [c for c in cases if c.get("name", "").startswith("test_dim_two_real_hierarchical_sampling[")]
-          if len(dimensional_fits) != 3 or not {"test_pymc_ranking_likelihood_and_fit", "test_numpyro_mixed_size_hierarchical_ranking"} <= names or results.findall(".//skipped"):
-              raise SystemExit("Ranking and multidimensional backend smoke tests must pass without skips.")
+          if (
+              len(dimensional_fits) != 3
+              or not {"test_pymc_ranking_likelihood_and_fit", "test_numpyro_mixed_size_hierarchical_ranking"} <= names
+              or not {"test_pymc_and_numpyro_standard_and_jar_smoke", "test_hierarchical_ratings_bayes_pymc_and_numpyro"} <= rating_names
+              or results.findall(".//skipped")
+          ):
+              raise SystemExit("Ranking, ratings, and multidimensional backend smoke tests must pass without skips.")
           PYTHON
 
   python-bayes-parity:

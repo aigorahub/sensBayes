@@ -1,6 +1,6 @@
 # Ordered-Category Ratings
 
-Use `ratings_mle()`, `ratings_bayes()`, and `hierarchical_ratings_bayes()` to place products evaluated on ordered rating scales—such as 5- or 9-point hedonic acceptance, intensity, Just-About-Right (JAR), and Relative-to-Reference scales—onto the shared Thurstonian $d'$ scale (Thurstone 1927; Torgerson 1958; Christensen, Lee & Brockhoff 2011; Ennis, Rousseau & Ennis 2014).
+Use `ratings_mle()`, `ratings_bayes()`, and `hierarchical_ratings_bayes()` to place products evaluated on ordered rating scales—such as 5- or 9-point hedonic acceptance, intensity, Just-About-Right (JAR), and Relative-to-Reference scales—onto the shared Thurstonian $d'$ scale (Thurstone 1927; Torgerson 1958; Christensen, Lee & Brockhoff 2011, 2012; Ennis, Rousseau & Ennis 2014).
 
 This completes the discrimination → ratings → ranking workflow on one common perceptual metric and accepts both hard observations and weighted probabilistic rating distributions (`soft_pmfs`, such as semantic similarity rating distributions).
 
@@ -102,7 +102,7 @@ $$P(Y_i = c \mid \delta_i, \tau) = \Phi\!\left(\frac{b_c - \delta_i}{\sqrt{2}}\r
 Both `ratings_mle()` and `ratings_bayes()` accept:
 
 1. **Count tables (`counts`)**: A $P \times K$ count matrix or data frame (or a length-$K$ vector for a single-product JAR/relative study).
-2. **Individual-level data (`data` or `product` + `rating`)**: A long table with `product` and `rating` columns (plus optional `weight`, `count`, and `subject_id`). Use `n_categories` or `categories` when extreme scale categories were unobserved.
+2. **Individual-level data (`data` or `product` + `rating`)**: A long table with `product` and `rating` columns (plus optional `weight`, `count`, and `subject_id`). For `scale_type="jar"` or `"relative"`, always pass `n_categories` or `categories` so the middle (ideal/reference) category is fixed unambiguously; for `scale_type="standard"`, pass `n_categories` or `categories` when extreme scale categories were unobserved.
 3. **Probabilistic rating distributions (`soft_pmfs`)**: Combined with hard ratings or supplied alone. Each record specifies `product`, a length-$K$ probability vector `probs` summing to 1, and an optional nonnegative `weight` (default `1.0`), contributing weighted cross-entropy mass $w_r \sum_c q_{r,c} \log p_{i,c}(\delta_i, \tau)$.
 
 === "Python"
@@ -144,7 +144,7 @@ Whenever active `soft_pmfs` or non-unit `weights` are present, `is_weighted_like
 - **Empty categories**: On standard scales, completely unobserved categories are dropped with a warning while raw `rating_mean` stays on the original $1 \dots K$ scale. On JAR/relative scales, an empty middle category or empty symmetric pair returns `status = "boundary"`.
 - **Complete or quasi-complete separation**: Products concentrated at extreme categories or disjoint category intervals return `status = "separated"` with `converged = False` (`FALSE`).
 - **Zero-variance interior products**: A product rated entirely in a single interior category (when another product spans both sides of that category) has a unique finite interior MLE and converges cleanly.
-- **Bayesian inference**: `ratings_bayes()` puts permutation-invariant Helmert priors $z \sim \mathcal{N}(0, \sigma_d^2 / 2 \, I_{P-1})$ (default $\sigma_d = 2.5$, giving every pairwise contrast SD $2.5$) on standard locations, $\delta_i \sim \mathcal{N}(0, \sigma_d^2)$ on JAR/relative locations, ordered $\mathcal{N}(0, 2)$ priors on standard boundaries, and positive-ordered $\text{HalfNormal}(2)$ priors on JAR/relative half-boundaries. Separated, zero-variance, and empty-category tables yield finite credible intervals with zero divergences.
+- **Bayesian inference**: `ratings_bayes()` puts permutation-invariant Helmert priors $z \sim \mathcal{N}(0, \sigma_d^2 / 2 \, I_{P-1})$ (default $\sigma_d = 2.5$, giving every pairwise contrast SD $2.5$) on standard locations, $\delta_i \sim \mathcal{N}(0, \sigma_d^2)$ on JAR/relative locations, ordered $\mathcal{N}(0, 2)$ priors on standard boundaries, and positive-ordered $\text{HalfNormal}(2)$ priors on JAR/relative half-boundaries. Separated, zero-variance, and empty-category tables yield finite credible intervals (always inspect `diagnostics` and increase `target_accept` / `adapt_delta` if extreme separation causes any divergent transitions).
 
 ## Hierarchical Panelist Scale Usage (`hierarchical_ratings_bayes()`)
 
@@ -189,5 +189,6 @@ Passing individual-level ratings with `subject_id` (requiring at least two activ
 
 - Thurstone, L. L. (1927). A law of comparative judgment. *Psychological Review*, 34(4), 273–286.
 - Torgerson, W. S. (1958). *Theory and Methods of Scaling*. Wiley.
-- Christensen, R. H. B., Lee, H.-S., & Brockhoff, P. B. (2011). Estimation of the Thurstonian model for the degree of difference test. *Food Quality and Preference*, 22(6), 542–550.
+- Christensen, R. H. B., Lee, H.-S., & Brockhoff, P. B. (2011). Statistical and Thurstonian models for the A-not A protocol with and without sureness. *Food Quality and Preference*, 22(6), 542–549.
+- Christensen, R. H. B., Lee, H.-S., & Brockhoff, P. B. (2012). Estimation of the Thurstonian model for the 2-AC protocol. *Food Quality and Preference*, 24(1), 119–128.
 - Ennis, J. M., Rousseau, B., & Ennis, D. M. (2014). Sensory difference tests as measurement instruments: A review of recent advances. *Journal of Sensory Studies*, 29(2), 89–102.
