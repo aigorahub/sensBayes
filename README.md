@@ -287,7 +287,7 @@ $$\eta_j = \mu_{d'} + \sigma_{d'} z_{\text{panelist}[j]} + \sum_g \sigma_g z_{g[
 
 ---
 
-## 4-Way Cross-Language Benchmark Results
+## 4-way cross-language benchmark results
 
 Each fit uses the same seeded dataset and an explicit `Normal(0, 1.5)` prior on `mu_dprime`. Sampling uses four parallel chains, 1,000 warmup iterations, and 2,000 draws per chain. Compilation and sampling are timed separately. [Full benchmark report](benchmarks/results.md)
 
@@ -325,7 +325,7 @@ Each fit uses the same seeded dataset and an explicit `Normal(0, 1.5)` prior on 
 | `large` (150x10) | Native NumPyro (JAX) | 0.88 | 0.61 | 1.49 | 9369 | 4416 | 1.448 ± 0.069 [1.313, 1.584] (1.50) | 0.494 ± 0.098 [0.307, 0.691] (0.50) | 1.660 ± 0.056 [1.551, 1.771] | 0 | 1.0026 |
 | `large` (150x10) | Stan (`cmdstanr`) | 0.00 | 21.31 | 21.31 | 332 | 135 | 1.447 ± 0.068 [1.311, 1.580] (1.50) | 0.498 ± 0.097 [0.312, 0.694] (0.50) | 1.659 ± 0.055 [1.547, 1.764] | 0 | 1.0017 |
 
-### Statistical Parity & Convergence Verification
+### Statistical parity & convergence verification
 
 - **Convergence (`divergences == 0`, `max_rhat < 1.01`):** 24/24 engine-dataset runs passed
 - **Pairwise mean and SD parity:** 5496/5496 checks passed. The tolerance is `max(0.005, m × combined MCSE)`, with `m = 4` for scalars and `m = 5` for the larger set of panelist comparisons.

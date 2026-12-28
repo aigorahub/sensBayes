@@ -1,4 +1,4 @@
-# 4-Way Cross-Language Hierarchical MCMC Benchmarks
+# 4-way cross-language hierarchical MCMC benchmarks
 
 Matched 4-engine comparison of the identical non-centered softplus
 hierarchical Thurstonian discrimination model across Python and R.
@@ -43,7 +43,7 @@ Every fit explicitly used `mu_prior = Normal(0, 1.5)`.
 | `large` (150x10) | Native NumPyro (JAX) | 0.88 | 0.61 | 1.49 | 9369 | 4416 | 1.448 ± 0.069 [1.313, 1.584] (1.50) | 0.494 ± 0.098 [0.307, 0.691] (0.50) | 1.660 ± 0.056 [1.551, 1.771] | 0 | 1.0026 |
 | `large` (150x10) | Stan (`cmdstanr`) | 0.00 | 21.31 | 21.31 | 332 | 135 | 1.447 ± 0.068 [1.311, 1.580] (1.50) | 0.498 ± 0.097 [0.312, 0.694] (0.50) | 1.659 ± 0.055 [1.547, 1.764] | 0 | 1.0017 |
 
-## Statistical Parity & Convergence Verification
+## Statistical parity & convergence verification
 
 - **Convergence (`divergences == 0`, `max_rhat < 1.01`):** 24/24 engine-dataset runs passed
 - **Pairwise mean and SD parity:** 5496/5496 checks passed. The tolerance is `max(0.005, m × combined MCSE)`, with `m = 4` for scalars and `m = 5` for the larger set of panelist comparisons.

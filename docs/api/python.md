@@ -2,7 +2,7 @@
 
 All top-level symbols are importable directly from `sensbayes` without importing any MCMC libraries (`pymc`, `pytensor`, `nutpie`, `numpyro`, `jax`, or `arviz`).
 
-## Inference & Study Design
+## Inference & study design
 
 ### `discrim_bayes`
 
@@ -142,7 +142,7 @@ fit settings. Read the narrative alongside the detailed result.
 
 ::: sensbayes.PriorESSResult
 
-## Psychometric Surrogates & Utilities
+## Psychometric surrogates & utilities
 
 ### `psi`
 

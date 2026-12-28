@@ -145,9 +145,7 @@ def shared_test_cases() -> dict:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
-# =============================================================================
 # Surrogates Accuracy, C1 Smooth Tail, Safe log1m_psi, Packaged JSON
-# =============================================================================
 
 
 class TestSurrogates:
@@ -212,9 +210,7 @@ class TestSurrogates:
         assert spec.name == "threeafc"
 
 
-# =============================================================================
 # Tier 1 Exact Quadrature vs Brute-Force Reference Posteriors
-# =============================================================================
 
 
 class TestTier1Grid:
@@ -346,9 +342,7 @@ class TestTier1Grid:
             discrim_bayes(-1, 30, method="triangle")
 
 
-# =============================================================================
 # Tier 1 Warmed Timing (dim=1): < 1 ms locally (< 2.5 ms on shared CI runners)
-# =============================================================================
 
 
 class TestTier1Timing:
@@ -393,9 +387,7 @@ class TestTier1Timing:
         )
 
 
-# =============================================================================
 # Lazy-Import Isolation & Missing-Backend ImportError Messages
-# =============================================================================
 
 
 class TestLazyImports:
@@ -448,9 +440,7 @@ class TestLazyImports:
                 res.to_arviz()
 
 
-# =============================================================================
 # Result Container, Plotting, and Bayesian Assurance
-# =============================================================================
 
 
 class TestResultsPlotsAndAssurance:

@@ -24,9 +24,7 @@ from sensbayes import (
 )
 from sensbayes.ratings import _helmert, _RatingsMLEObjective
 
-# ---------------------------------------------------------------------------
 # Lazy-import isolation (zero MCMC dependencies for MLE)
-# ---------------------------------------------------------------------------
 
 
 def test_lazy_ratings_import() -> None:
@@ -73,9 +71,7 @@ assert not optional.intersection(sys.modules)
     )
 
 
-# ---------------------------------------------------------------------------
 # Exact analytical gradient & observed Fisher information Hessian
-# ---------------------------------------------------------------------------
 
 
 @pytest.mark.parametrize(
@@ -154,9 +150,7 @@ def test_analytical_gradient_and_hessian_match_finite_diff(
     assert np.max(np.abs(g_u - g_u_fd)) < 1e-9
 
 
-# ---------------------------------------------------------------------------
 # Standard & JAR/Relative MLE + exact A-not-A and 2-AC equivalence
-# ---------------------------------------------------------------------------
 
 
 def test_standard_mle_reference_and_format_invariance() -> None:
@@ -358,9 +352,7 @@ def test_jar_and_relative_scales_mle() -> None:
     assert fit_one_tail.dropped_categories == ()
 
 
-# ---------------------------------------------------------------------------
 # Edge cases, separation, empty categories, zero-variance, soft PMFs
-# ---------------------------------------------------------------------------
 
 
 def test_mle_edge_cases_and_status_diagnostics() -> None:
@@ -542,9 +534,7 @@ def test_mle_methods_plot_json_interpret() -> None:
     assert json.loads(sep.to_json())["converged"] is False
 
 
-# ---------------------------------------------------------------------------
 # Bayesian Smoke & Equivalence Tests (PyMC nutpie + native NumPyro)
-# ---------------------------------------------------------------------------
 
 
 def _suppress_smoke_diag_warnings() -> list[str]:
@@ -855,9 +845,7 @@ def test_hierarchical_ratings_bayes_pymc_and_numpyro() -> None:
     )
 
 
-# ---------------------------------------------------------------------------
 # Full 4x2000 Slow Parity Test (PyMC nutpie vs native NumPyro)
-# ---------------------------------------------------------------------------
 
 
 @pytest.mark.slow
