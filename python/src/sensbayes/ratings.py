@@ -337,6 +337,7 @@ def _prepare_ratings(
             if vec is not None and (
                 isinstance(vec, (str, bytes, set, frozenset))
                 or not hasattr(vec, "__iter__")
+                or (isinstance(vec, np.ndarray) and vec.ndim == 0)
             ):
                 raise ValueError(f"{name} must be an ordered sequence")
         prod_list = list(product)
@@ -386,18 +387,24 @@ def _prepare_ratings(
                         "When categories is omitted, ratings must be positive "
                         "integers in 1..K"
                     )
-                r_float = float(r_val)
-                if not math.isfinite(r_float) or r_float != math.floor(r_float):
+                try:
+                    r_float = float(r_val)
+                except OverflowError as exc:
+                    raise ValueError(
+                        "When categories is omitted, ratings must be positive "
+                        "integers in 1..K"
+                    ) from exc
+                if (
+                    not math.isfinite(r_float)
+                    or r_float != math.floor(r_float)
+                    or r_float < 1.0
+                    or r_float > 2**31 - 1
+                ):
                     raise ValueError(
                         "When categories is omitted, ratings must be positive "
                         "integers in 1..K"
                     )
                 r_int = int(r_float)
-                if r_int < 1:
-                    raise ValueError(
-                        "When categories is omitted, ratings must be positive "
-                        "integers in 1..K"
-                    )
                 if k_declared is not None and r_int > k_declared:
                     raise ValueError(
                         f"Rating {r_int} exceeds n_categories={k_declared}"
@@ -558,11 +565,15 @@ def _prepare_ratings(
 
     for plab, r_parsed, mass, slab in hard_records:
         p_idx = prod_index[plab]
-        c_idx = (
-            cat_index[r_parsed]
-            if declared_categories is not None
-            else int(r_parsed) - 1
-        )
+        if declared_categories is not None:
+            c_idx = cat_index[r_parsed]
+        else:
+            r_int_val = int(r_parsed)
+            if r_int_val > k_declared:
+                raise ValueError(
+                    f"Rating {r_int_val} exceeds K={k_declared} categories"
+                )
+            c_idx = r_int_val - 1
         cell_mass[p_idx, c_idx] += mass
         if hierarchical and slab is not None:
             v = np.zeros(k_declared, dtype=np.float64)
@@ -1656,7 +1667,9 @@ def ratings_mle(
     symmetric boundaries around ideal/reference at 0 and difference variance 2).
 
     Uses exact analytical gradients and exact observed Fisher information
-    Hessians with explicit separation and boundary diagnostics.
+    Hessians with explicit separation and boundary diagnostics. For
+    ``scale_type="jar"`` or ``"relative"`` with long rating data, pass
+    ``n_categories`` or ``categories`` to fix the middle category unambiguously.
     """
     if (
         isinstance(conf_level, bool)

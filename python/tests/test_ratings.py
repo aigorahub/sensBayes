@@ -496,6 +496,16 @@ def test_mle_soft_pmfs_weight_sweep_and_validation() -> None:
         ratings_mle(product=["A", "B"], rating=[1.5, 2.0])
     with pytest.raises(ValueError, match="ordered sequence"):
         ratings_mle(product=["A", "B"], rating=[1, 2], weights=1.0)
+    with pytest.raises(ValueError, match="ordered sequence"):
+        ratings_mle(product=["A", "B"], rating=[1, 2], weights=np.array(1.0))
+    with pytest.raises(ValueError, match="positive integers"):
+        ratings_mle(product=["A", "B"], rating=[1, 10**400])
+    with pytest.raises(ValueError, match="exceeds K=3"):
+        ratings_mle(
+            product=["A", "B"],
+            rating=[1, 5],
+            soft_pmfs=[{"product": "A", "probs": [0.2, 0.5, 0.3]}],
+        )
     # Extreme narrow interior category with huge counts converges (not falsely boundary)
     fit_narrow = ratings_mle([[5_000_000, 1, 5_000_000], [4_000_000, 1, 6_000_000]])
     assert fit_narrow.converged and fit_narrow.status == "ok"

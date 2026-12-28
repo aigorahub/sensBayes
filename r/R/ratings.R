@@ -292,7 +292,8 @@
         r_parsed <- rlab
       } else {
         if (!is.numeric(r_val) || is.logical(r_val) || length(r_val) != 1L ||
-            !is.finite(r_val) || r_val != floor(r_val) || r_val < 1) {
+            !is.finite(r_val) || r_val != floor(r_val) ||
+            r_val < 1 || r_val > .Machine$integer.max) {
           stop("When categories is omitted, ratings must be positive integers in 1..K.",
                call. = FALSE)
         }
@@ -474,7 +475,12 @@
     c_idx <- if (!is.null(declared_categories)) {
       match(as.character(hard_rat[[j]]), cat_chr)
     } else {
-      as.integer(hard_rat[[j]])
+      r_int_val <- as.integer(hard_rat[[j]])
+      if (r_int_val > k_declared) {
+        stop(sprintf("Rating %d exceeds K=%d categories.", r_int_val, k_declared),
+             call. = FALSE)
+      }
+      r_int_val
     }
     cell_mass[p_idx, c_idx] <- cell_mass[p_idx, c_idx] + hard_mass[j]
     if (hierarchical) {
@@ -1326,8 +1332,10 @@
 #'   `weight`.
 #' @param products Optional vector of declared product labels.
 #' @param categories Optional vector of ordered category labels of length `K`.
-#' @param n_categories Optional integer number of categories `K >= 2` (useful
-#'   with long data when extreme categories were unobserved).
+#' @param n_categories Optional integer number of categories `K >= 2`. Required
+#'   (unless `categories` or `soft_pmfs` fixes `K`) for `scale_type = "jar"` or
+#'   `"relative"` with long rating data, and useful with standard long data when
+#'   extreme categories were unobserved.
 #' @param reference Reference product label for `scale_type = "standard"`.
 #'   `NULL` anchors the first product at 0; `"mean"` uses zero-sum reporting.
 #'   Must be `NULL` for `"jar"` and `"relative"` (middle category anchors ideal

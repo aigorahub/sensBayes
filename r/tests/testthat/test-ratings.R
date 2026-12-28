@@ -206,5 +206,15 @@ test_that("soft_pmfs weight sweep, validation, S3 methods, and interpret work", 
   fit_narrow <- ratings_mle(matrix(c(5000000, 1, 5000000, 4000000, 1, 6000000), nrow = 2, byrow = TRUE))
   expect_true(fit_narrow$converged && identical(fit_narrow$status, "ok"))
   bnd <- ratings_mle(c(10, 15, 0, 25, 18), scale_type = "jar")
-  expect_equal(length(gregexpr("ratings_bayes()", interpret(bnd), fixed = TRUE)[[1L]]), 1L)
+  hits_rb <- gregexpr("ratings_bayes()", interpret(bnd), fixed = TRUE)[[1L]]
+  expect_true(length(hits_rb) == 1L && hits_rb[1L] > 0L)
+  expect_error(
+    ratings_mle(product = c("A", "B"), rating = c(1, 5),
+                soft_pmfs = list(list(product = "A", probs = c(0.2, 0.5, 0.3)))),
+    "exceeds K=3"
+  )
+  expect_error(
+    ratings_mle(product = c("A", "B"), rating = c(1, 1e12)),
+    "positive integers"
+  )
 })

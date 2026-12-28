@@ -87,8 +87,10 @@ with \code{product}, \code{probs} (length-\code{K} vector summing to 1), and opt
 
 \item{categories}{Optional vector of ordered category labels of length \code{K}.}
 
-\item{n_categories}{Optional integer number of categories \code{K >= 2} (useful
-with long data when extreme categories were unobserved).}
+\item{n_categories}{Optional integer number of categories \code{K >= 2}. Required
+(unless \code{categories} or \code{soft_pmfs} fixes \code{K}) for \code{scale_type = "jar"} or
+\code{"relative"} with long rating data, and useful with standard long data when
+extreme categories were unobserved.}
 
 \item{reference}{Reference product label for \code{scale_type = "standard"}.
 \code{NULL} anchors the first product at 0; \code{"mean"} uses zero-sum reporting.
