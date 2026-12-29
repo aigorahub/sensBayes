@@ -1,6 +1,13 @@
-# sensBayes 0.3.1
+# sensBayes 0.3.2
 
 * Initial CRAN release.
+* Aligned author attribution (John M. Ennis and Daniel M. Ennis) and software
+  citation guidance across the R package, Python/PyPI metadata, GitHub README,
+  and documentation site.
+
+# sensBayes 0.3.1
+
+* Pre-CRAN GitHub and PyPI release.
 * Added the **Ratings** tab to the local 'Shiny' dashboard (`run_app()`),
   bringing full seven-workflow parity (hedonic and JAR/relative presets, wide
   and long CSV upload, automatic aggregate MLE preview, on-demand Bayesian and

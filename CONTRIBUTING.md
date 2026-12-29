@@ -63,7 +63,7 @@ sensBayes/
 - **R package:**
   ```bash
   Rscript -e 'testthat::test_local("r")'
-  R CMD build r && R CMD check --no-manual sensBayes_0.3.1.tar.gz
+  R CMD build r && R CMD check --no-manual sensBayes_0.3.2.tar.gz
   ```
 
 ## Submitting Changes

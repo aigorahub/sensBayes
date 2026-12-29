@@ -117,6 +117,16 @@ Python code. [Dashboard guide and CSV limits](https://aigorahub.github.io/sensBa
 
 For code workflows, combine priors with `Prior.mixture()`. Use `prior_from_history()` to fit a prior from past tests, `history.evaluate_conflict()` to check the new result, and `prior_ess()` to estimate the trial-equivalent size. [Historical prior guide](https://aigorahub.github.io/sensBayes/guide/historical-priors/)
 
+## Authors and citation
+
+`sensBayes` is authored by John M. Ennis (`john.m.ennis@aigora.com`) and Daniel M. Ennis.
+
+If you use `sensBayes` in research or reporting, cite it as:
+
+> Ennis, J. M., & Ennis, D. M. (2026). sensBayes: Bayesian Thurstonian Models for Sensory Discrimination, Ratings, and Ranking in Python and R. https://github.com/aigorahub/sensBayes
+
+Machine-readable citation metadata is available in [CITATION.cff](https://github.com/aigorahub/sensBayes/blob/main/CITATION.cff).
+
 [Documentation](https://aigorahub.github.io/sensBayes/) ·
 [Source](https://github.com/aigorahub/sensBayes) ·
 [Benchmarks](https://aigorahub.github.io/sensBayes/guide/benchmarks/)

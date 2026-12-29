@@ -180,6 +180,16 @@ For frequentist maximum-likelihood estimation, profile-likelihood confidence int
 !!! note "Beta release"
     `sensBayes` is provided "as is", without warranty of any kind. Users are responsible for independently verifying results before relying on them in production, regulatory, or research contexts.
 
+## Authors and citation
+
+`sensBayes` is authored by John M. Ennis (`john.m.ennis@aigora.com`) and Daniel M. Ennis.
+
+If you use `sensBayes` in research or reporting, cite it as:
+
+> Ennis, J. M., & Ennis, D. M. (2026). sensBayes: Bayesian Thurstonian Models for Sensory Discrimination, Ratings, and Ranking in Python and R. https://github.com/aigorahub/sensBayes
+
+Machine-readable citation metadata is available in [CITATION.cff](https://github.com/aigorahub/sensBayes/blob/main/CITATION.cff).
+
 ## License and acknowledgments
 
 Licensed under the **GNU General Public License version 2.0 or later** (`GPL-2.0-or-later`).

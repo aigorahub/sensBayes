@@ -83,7 +83,7 @@ sensBayes/
 │   ├── chebyshev_coeffs.json    # Shared degree-32 (dim 1), degree-56 (dim 2/3) and C1 tails
 │   └── test_cases.json          # Shared 1D/2D & hierarchical cross-language fixtures
 ├── python/
-│   ├── pyproject.toml           # sensbayes 0.3.1 (Python >=3.12,<3.15)
+│   ├── pyproject.toml           # sensbayes 0.3.2 (Python >=3.12,<3.15)
 │   ├── src/sensbayes/           # Tier 1 quadrature, assurance, plots, lazy Tier 2 backends
 │   └── tests/                   # Quadrature, model, and backend tests
 ├── r/
@@ -342,6 +342,16 @@ The separate frequentist package is sensPy 0.3.0. [sensPy](https://github.com/ai
 ## Disclaimer
 
 > **Beta release:** `sensBayes` is provided "as is", without warranty of any kind. Users are responsible for independently verifying results before relying on them in production, regulatory, or research contexts.
+
+## Authors and citation
+
+`sensBayes` is authored by John M. Ennis (`john.m.ennis@aigora.com`) and Daniel M. Ennis.
+
+If you use `sensBayes` in research or reporting, cite it as:
+
+> Ennis, J. M., & Ennis, D. M. (2026). sensBayes: Bayesian Thurstonian Models for Sensory Discrimination, Ratings, and Ranking in Python and R. https://github.com/aigorahub/sensBayes
+
+Machine-readable citation metadata is available in [CITATION.cff](CITATION.cff).
 
 ## License
 
