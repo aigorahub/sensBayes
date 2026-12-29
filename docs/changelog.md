@@ -5,6 +5,14 @@ All notable changes to `sensBayes` will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.2] - 2026-12-29
+
+### Changed
+
+- Credited John M. Ennis and Daniel M. Ennis consistently across Python/PyPI package metadata (`python/pyproject.toml`), `CITATION.cff`, `r/DESCRIPTION`, `README.md`, `python/README.md`, and `docs/index.md`.
+- Added an **Authors and citation** section with the standard software citation and link to `CITATION.cff` in `README.md`, `python/README.md`, and `docs/index.md`.
+- Updated `r/NEWS.md` so `0.3.2` is the initial CRAN submission release and `0.3.1` is recorded as a pre-CRAN GitHub and PyPI release.
+
 ## [0.3.1] - 2026-12-28
 
 ### Added
