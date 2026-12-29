@@ -587,6 +587,8 @@ def test_pymc_and_numpyro_standard_and_jar_smoke() -> None:
     assert fit_pm.plot() is not None
     assert json.loads(fit_pm.to_json())["engine"] == "pymc"
     assert "C has the highest estimated location" in interpret(fit_pm)
+    assert "largest chance of rating highest" in interpret(fit_pm)
+    assert "chance of being highest" not in interpret(fit_pm)
 
     # JAR multi-product smoke on PyMC & NumPyro
     counts_jar = np.array([[10, 15, 25, 14, 8], [3, 8, 14, 24, 21]])

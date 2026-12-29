@@ -173,7 +173,7 @@ def _prior(
     )
     if history_role and family in historical:
         if family == "Your past tests" and _history_text()[1]:
-            st.caption("Your past tests (sample data)")
+            st.caption("Sample past tests. Replace them with your own CSV.")
         return _historical_prior(family, history_role)
     loc, scale, lower, upper = 0.0, default_scale, 0.0, 8.0
     if family in ("Normal", "TruncatedNormal"):
@@ -733,7 +733,7 @@ def _compare() -> None:
             )
             fits = h.compute_protocol_comparison(**options)
         if not fits:
-            results.info("Select at least one model to compare.")
+            results.info("Choose at least one prior or protocol to compare.")
             return
         table = h.comparison_table(fits, delta, hdi)
         _download(table, "model-comparison.csv")
@@ -1113,7 +1113,7 @@ def _ranking_editor() -> h.RankingData | None:
             "Paste ranking CSV", key="rank-paste", on_change=save_paste
         )
         if "rank-paste-saved" not in st.session_state:
-            st.caption("Your data (sample data)")
+            st.caption("Sample data. Replace it with your own CSV.")
     else:
         uploaded = st.file_uploader("Upload ranking CSV", type="csv", key="rank-upload")
         if uploaded is None:
@@ -1536,8 +1536,8 @@ def _ratings_editor(scale_type: str) -> tuple[h.RatingsData | None, int | None]:
     source = st.radio("CSV source", ("Paste", "Upload"), horizontal=True, key=key)
     st.session_state["rat-source-saved"] = source
     st.caption(
-        "Paste wide counts (product,1,2,3,4,5) or long rows "
-        "(product,rating[,count,weight,subject_id])."
+        "Wide counts: product,1,2,3,4,5. Long rows: product,rating, "
+        "with optional count, weight and subject_id."
     )
     if source == "Paste":
         if "rat-paste" not in st.session_state:
@@ -1552,7 +1552,7 @@ def _ratings_editor(scale_type: str) -> tuple[h.RatingsData | None, int | None]:
             "Paste ratings CSV", key="rat-paste", on_change=save_paste
         )
         if "rat-paste-saved" not in st.session_state:
-            st.caption("Your data (sample data)")
+            st.caption("Sample data. Replace it with your own CSV.")
     else:
         uploaded = st.file_uploader("Upload ratings CSV", type="csv", key="rat-upload")
         if uploaded is None:
@@ -1774,7 +1774,7 @@ def _render_ratings_body(
     ref_heading = "Anchor" if is_relative else "Reference"
     st.caption(
         _markdown_literal(
-            f"{h.RATINGS_SCALE_LABELS[scale]} · {len(main.products)} products · "
+            f"{h.RATINGS_SCALE_SHORT_LABELS[scale]} · {len(main.products)} products · "
             f"{len(main.categories)} categories · {ref_heading}: {ref_text} · "
             f"{h.format_interval_level(opts.level)} interval"
         )
@@ -1816,7 +1816,7 @@ def _render_ratings_body(
         best_heading = (
             "Chance each product is closest to ideal"
             if is_jar
-            else "Chance each product is best"
+            else "Chance each product rates highest"
         )
         st.markdown(f"#### {best_heading}")
         _chart(h.make_ratings_prob_best_figure(fit), "rat-prob-best")
@@ -1938,7 +1938,7 @@ def _ratings_comparison(options: h.RatingsOptions, container: Any) -> bool:
 def _ratings() -> None:
     presets = h.ratings_presets()
     with st.container(key="ratings-fields"):
-        dataset_col, scale_col, delta_col, level_col = st.columns(4)
+        dataset_col, scale_col, delta_col, level_col = st.columns([1.5, 1, 1, 1])
         with dataset_col:
             preset = st.selectbox("Dataset", [*presets, "Your data"], key="rat-preset")
         previous = st.session_state.get("rat-previous-preset")
@@ -2400,10 +2400,70 @@ def main() -> None:
     st.html(
         """
     <style>
-    header[data-testid="stHeader"] { height: 0; }
+    :root {
+      --sb-page: #F7F6F2; --sb-sub: #EFECE4; --sb-raised: #FCFBF8;
+      --sb-ink: #1A2721; --sb-ink-2: #344840; --sb-muted: #566660;
+      --sb-rule: #D9D4C7; --sb-rule-strong: #6B7B72;
+      --sb-accent: #A34A38; --sb-accent-hover: #8B3F30; --sb-accent-pale: #F1DDD7;
+    }
+    html, body, .stApp, [data-testid="stAppViewContainer"], [data-testid="stMain"] {
+      background-color: var(--sb-page); color: var(--sb-ink);
+    }
+    * { scrollbar-width: thin; scrollbar-color: #C9C3B4 transparent; }
+    ::-webkit-scrollbar { width: 8px; height: 8px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: #C9C3B4; border-radius: 4px; }
+    header[data-testid="stHeader"] { height: 0; background: transparent; }
     .block-container {
       padding-top: .35rem !important; padding-bottom: 2rem; max-width: 1160px;
     }
+    .sb-wordmark {
+      font: italic 400 1.6rem/1.1 "Instrument Serif", Georgia, "Times New Roman", serif;
+      letter-spacing: -0.01em; color: var(--sb-ink); margin: 1.1rem 0 .2rem;
+    }
+    [data-testid="stCaptionContainer"] { opacity: 1; }
+    [data-testid="stCaptionContainer"],
+    [data-testid="stCaptionContainer"] p { color: var(--sb-muted); }
+    :is(table, [data-testid="stMetricValue"], [data-testid="stNumberInput"] input,
+        .sb-ranking-table) {
+      font-variant-numeric: tabular-nums;
+    }
+    [data-testid="stMetricValue"] { color: var(--sb-ink); }
+    [data-testid="stMetricLabel"] { color: var(--sb-ink-2); }
+    [data-baseweb="input"], [data-baseweb="select"] > div,
+    [data-baseweb="textarea"], [data-testid="stFileUploaderDropzone"] {
+      border-radius: 6px !important;
+    }
+    [data-testid="stExpander"] details {
+      border: 1px solid var(--sb-rule); border-radius: 10px;
+    }
+    [data-testid="stExpander"] summary:hover { color: var(--sb-accent); }
+    hr { border-color: var(--sb-rule); }
+    :is(.stButton, .stDownloadButton) button {
+      border-radius: 6px; padding: .45rem 1.1rem; box-shadow: none;
+      transition: transform 80ms cubic-bezier(0.16,1,0.3,1), background-color 120ms;
+    }
+    :is(.stButton, .stDownloadButton) button:active { transform: scale(0.97); }
+    button[data-testid="stBaseButton-primary"] {
+      background-color: var(--sb-accent); border-color: var(--sb-accent);
+      color: var(--sb-raised);
+    }
+    button[data-testid="stBaseButton-primary"]:hover {
+      background-color: var(--sb-accent-hover); border-color: var(--sb-accent-hover);
+      color: var(--sb-raised);
+    }
+    button[data-testid="stBaseButton-secondary"] {
+      background-color: var(--sb-raised); border-color: var(--sb-rule);
+      color: var(--sb-ink);
+    }
+    button[data-testid="stBaseButton-secondary"]:hover {
+      background-color: var(--sb-sub); border-color: var(--sb-rule-strong);
+      color: var(--sb-ink);
+    }
+    [role="tab"] { color: var(--sb-ink-2); }
+    [role="tab"][aria-selected="true"], [role="tab"]:hover { color: var(--sb-accent); }
+    [data-baseweb="tab-highlight"] { background-color: var(--sb-accent); }
+    [data-baseweb="tab-border"] { background-color: var(--sb-rule); height: 1px; }
     .st-key-compare-result [data-testid="stMetric"] { min-height: 71px; }
     .st-key-compare-result [data-testid="stMetricLabel"] { white-space: normal; }
     [class*="st-key-takeaway-"] p {
@@ -2414,6 +2474,10 @@ def main() -> None:
     [class*="-rope"] svg[aria-label="Clear value"] {
       display: none;
     }
+    [data-testid="stHeaderActionElements"] { display: none; }
+    [data-testid="stMarkdownContainer"] h4 {
+      font-size: 1.15rem; font-weight: 600; letter-spacing: -0.005em;
+    }
     .st-key-compare-result h4 { padding-block: 0.1rem; font-size: 1rem; }
     .st-key-preset-strip button { min-height: 36px; }
     [data-testid="stPlotlyChart"] [data-testid="stElementToolbar"] { display: none; }
@@ -2421,18 +2485,18 @@ def main() -> None:
     [data-testid="stTable"] :is(td, th) :is(p, div, span) {
       overflow-wrap: normal !important; word-break: normal !important;
     }
-    [data-testid="stTable"] th { color: #172126 !important; }
+    [data-testid="stTable"] th { color: var(--sb-ink) !important; }
     :is(button, input, select, textarea, summary, [role="combobox"], [role="button"],
         [role="checkbox"], [role="radio"]):focus-visible,
     [data-baseweb="select"]:has(input:focus-visible) {
-      outline: 2px solid #1f6270 !important;
+      outline: 2px solid var(--sb-ink-2) !important;
       outline-offset: 2px;
-      box-shadow: inset 0 0 0 1px white !important;
+      box-shadow: none !important;
     }
     [role="tab"]:focus-visible {
-      outline: 2px solid #1f6270 !important;
-      outline-offset: -2px;
-      box-shadow: inset 0 0 0 2px #1f6270 !important;
+      outline: 2px solid var(--sb-ink-2) !important;
+      outline-offset: 2px;
+      box-shadow: none !important;
     }
     .st-key-ranking-result [data-testid="stMetricValue"],
     .st-key-ratings-result [data-testid="stMetricValue"] { font-size: 1.12rem; }
@@ -2442,11 +2506,14 @@ def main() -> None:
     }
     .sb-ranking-table :is(th, td) {
       padding: .34rem .44rem; text-align: left; white-space: nowrap;
-      border-bottom: 1px solid #e3e8ea;
+      border-bottom: 1px solid var(--sb-rule);
     }
-    .sb-ranking-table th { color: #172126; border-bottom-color: #aab8bc; }
+    .sb-ranking-table th {
+      color: var(--sb-ink); font-weight: 600;
+      border-bottom-color: var(--sb-rule-strong);
+    }
     .sb-ranking-pairwise :is(th, td):first-child {
-      position: sticky; left: 0; z-index: 1; background: white;
+      position: sticky; left: 0; z-index: 1; background: var(--sb-page);
     }
     .sb-ranking-table :is(th, td):first-child {
       white-space: normal; overflow-wrap: anywhere; min-width: 3.3rem; max-width: 26rem;
@@ -2481,7 +2548,7 @@ def main() -> None:
       }
       [role="tablist"] [data-baseweb="tab-highlight"] { display: none; }
       [role="tab"] { border-bottom: 2px solid transparent; }
-      [role="tab"][aria-selected="true"] { border-bottom-color: #1f6270; }
+      [role="tab"][aria-selected="true"] { border-bottom-color: var(--sb-accent); }
       .st-key-preset-strip [data-testid="stHorizontalBlock"] {
         display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: .35rem;
       }
@@ -2502,7 +2569,7 @@ def main() -> None:
     </style>
     """
     )
-    st.markdown("## sensBayes")
+    st.html('<p class="sb-wordmark">sensBayes</p>')
     tabs = st.tabs(h.TAB_TITLES)
     sections = (
         _tier1_one,

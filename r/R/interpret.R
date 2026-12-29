@@ -444,10 +444,10 @@ interpret.sensbayes_ratings_fit <- function(x, delta = NULL, prob = NULL, ...) {
     }
     best <- .interpret_percent(max(tab$prob_best), exact_endpoints = FALSE)
     chance_text <- if (length(chances) > 1L) {
-      sprintf("%s tie for the highest chance of being highest (%s each).",
+      sprintf("%s tie for the largest chance of rating highest (%s each).",
               paste(chances, collapse = ", "), best)
     } else {
-      sprintf("%s has the highest chance of being highest (%s).", chances, best)
+      sprintf("%s has the largest chance of rating highest (%s).", chances, best)
     }
     leader <- which.max(tab$mean)
     if (is_relative) {

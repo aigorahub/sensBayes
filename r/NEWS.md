@@ -1,3 +1,13 @@
+# sensBayes (development version)
+
+* The 'Shiny' dashboard names the standard ratings scale "Hedonic or intensity",
+  labels standard-scale `prob_best` as "Chance highest", and adds sweetness
+  intensity and saltiness relative-to-reference presets. It also adopts a warm
+  off-white palette with a terracotta accent, an italic serif wordmark, and
+  tabular numbers.
+* `interpret()` for standard and relative Bayesian ratings now says a product
+  "has the largest chance of rating highest".
+
 # sensBayes 0.3.2
 
 * Initial CRAN release.

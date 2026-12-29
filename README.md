@@ -162,7 +162,7 @@ In **Priors and protocols**, open **Use past tests** to compare a new test with 
 
 Use `Prior.mixture()` in Python or `prior_mixture()` in R to specify a mixture for Tier 1. In either language, `prior_from_history()` fits a bounded sensory prior and `prior_ess()` estimates its trial-equivalent size. Evaluate agreement with `history.evaluate_conflict()` in Python or `prior_conflict()` in R. [Historical prior guide](https://aigorahub.github.io/sensBayes/guide/historical-priors/)
 
-In **Ratings**, choose one of five presets or paste or upload a wide (`product,<cat1>,...`) or long (`product,rating[,count,weight,subject_id]`) CSV on standard, JAR, or Relative-to-Reference scales. Aggregate studies preview the frequentist MLE without a sampler; install an optional sampler and choose **Run ratings model** for Bayesian or hierarchical subject scale-usage fits.
+In **Ratings**, choose one of seven presets or paste or upload a wide (`product,<cat1>,...`) or long (`product,rating[,count,weight,subject_id]`) CSV on hedonic or intensity, JAR, or relative-to-reference scales. Aggregate studies preview the frequentist MLE without a sampler; install an optional sampler and choose **Run ratings model** for Bayesian or hierarchical subject scale-usage fits.
 
 In **Ranking**, choose one of five presets or paste or upload a
 `ranking,count[,weight,subject_id]` CSV. Equal-dependency aggregate fits

@@ -573,10 +573,11 @@ def _ratings(result: BayesRatingsResult) -> str:
         )
         chance = _percent(float(best.max()), exact_endpoints=False)
         chance_text = (
-            f"{', '.join(map(str, top_chances))} tie for the highest chance of being "
-            f"highest ({chance} each)."
+            f"{', '.join(map(str, top_chances))} tie for the largest chance of "
+            f"rating highest ({chance} each)."
             if len(top_chances) > 1
-            else f"{top_chances[0]} has the highest chance of being highest ({chance})."
+            else f"{top_chances[0]} has the largest chance of rating highest "
+            f"({chance})."
         )
         if is_relative:
             reference_text = "the reference"
