@@ -1,10 +1,10 @@
-# Tier 2: Hierarchical Panelist Models
+# Tier 2: Hierarchical panelist models
 
 When panelists complete replicated trials (or when studies span multiple sessions, product batches, or product pairs), assuming a single shared $d'$ across all observations ignores between-panelist heterogeneity and understates uncertainty. `hierarchical_discrim()` fits a non-centered hierarchical Thurstonian model across all six 1D protocols (`2-AFC`, `3-AFC`, `duo-trio`, `triangle`, `tetrad`, `hexad`), and supports equal-covariance multidimensional sensitivity (`dim = 1, 2, 3`) for `tetrad`, `triangle`, and `duotrio` across all four Tier 2 backends ([Equal-covariance sensory dimensions](protocols.md#equal-covariance-sensory-dimensions)).
 
-## Identical Mathematical Specification Across Engines
+## Identical mathematical specification across engines
 
-Every Tier 2 backend — **PyMC 6** (`nutpie` and `numpyro` samplers), **native NumPyro** (JAX `float64`), and **Stan** (`cmdstanr`) — implements the exact same statistical model and uses the same shared Chebyshev surrogates (`shared/chebyshev_coeffs.json`):
+Every Tier 2 backend (**PyMC 6** with `nutpie` and `numpyro` samplers, **native NumPyro** with JAX `float64`, and **Stan** via `cmdstanr`) implements the exact same statistical model and uses the same shared Chebyshev surrogates (`shared/chebyshev_coeffs.json`):
 
 $$\begin{aligned}
 \mu_{d'} &\sim \text{Normal}(0, 1.5) \quad \text{(default)} \\
@@ -18,13 +18,13 @@ k_j &\sim \text{Binomial}\bigl(n_j,\, \Psi(d'_j)\bigr)
 
 Two derived quantities on the $d'$ scale are recorded at every MCMC draw:
 
-- **`dprime_pop`** $= \text{softplus}(\mu_{d'})$ — population-median sensitivity on the $d'$ scale (default target of `hdi()`, `prob_similar()`, `prob_different()`, and `plot()`).
-- **`dprime_panelist[p]`** $= \text{softplus}(\mu_{d'} + \sigma_{d'} z_{\text{panelist}, p})$ — individual panelist sensitivity on the $d'$ scale.
+- **`dprime_pop`** $= \text{softplus}(\mu_{d'})$: population-median sensitivity on the $d'$ scale (default target of `hdi()`, `prob_similar()`, `prob_different()`, and `plot()`).
+- **`dprime_panelist[p]`** $= \text{softplus}(\mu_{d'} + \sigma_{d'} z_{\text{panelist}, p})$: individual panelist sensitivity on the $d'$ scale.
 
-!!! warning "Note on the Default `mu_prior` and the `softplus` Floor"
+!!! warning "Note on the default `mu_prior` and the `softplus` floor"
     Set `mu_prior=Prior.half_normal(1.5)` in Python or `mu_prior = prior_half_normal(1.5)` in R to impose a nonnegative latent mean. This bounds `dprime_pop` below by $\log(2)$. Both probability methods warn at or below the selected parameter's lower bound. [Modeling conventions](conventions.md#hierarchical-scale-semantics-and-softplus-floor)
 
-## Basic Panelist Model
+## Basic panelist model
 
 === "Python"
 
@@ -70,7 +70,7 @@ Two derived quantities on the $d'$ scale are recorded at every MCMC draw:
     summary(hfit, include_panelists = TRUE)
     ```
 
-## Crossed & Additional Random Effects
+## Crossed and additional random effects
 
 You can include any combination of `session_id`, `batch_id`, and `product_pair` (each requiring at least 2 distinct levels). Their variance scales share `re_prior` (default `HalfNormal(0.5)`).
 
@@ -111,7 +111,7 @@ You can include any combination of `session_id`, `batch_id`, and `product_pair` 
     summary(hfit)
     ```
 
-## Choosing a Backend & Sampler
+## Choosing a backend and sampler
 
 | Language | Backend / Sampler | Install Requirement | Strengths |
 | --- | --- | --- | --- |
@@ -122,7 +122,7 @@ You can include any combination of `session_id`, `batch_id`, and `product_pair` 
 
 All four engines produce statistically indistinguishable posteriors on identical datasets (see [Benchmarks](benchmarks.md)).
 
-## Diagnostics, Posterior Queries & Downstream Tools
+## Diagnostics, posterior queries, and downstream tools
 
 Use `summary(include_panelists=True)` in Python or `summary(fit, include_panelists = TRUE)` in R to see the original panelist labels and Monte Carlo standard errors. A fit warns when it reports divergences, maximum R-hat above 1.01, or minimum bulk or tail ESS below 100 per chain.
 

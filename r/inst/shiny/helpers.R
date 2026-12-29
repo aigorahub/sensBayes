@@ -981,7 +981,14 @@ dashboard_code_value <- function(value) {
     return(paste0("sensBayes::prior_", value$family, "(",
                   paste(vapply(args, dashboard_code_value, character(1)), collapse = ", "), ")"))
   }
-  paste(deparse(value, width.cutoff = 80L, control = c("keepNA", "keepInteger")), collapse = "\n")
+  standard <- paste(deparse(value, width.cutoff = 80L, control = c("keepNA", "keepInteger")), collapse = "\n")
+  if (is.double(value)) {
+    parsed <- tryCatch(eval(parse(text = standard), envir = baseenv()), error = function(e) NULL)
+    if (!identical(parsed, value)) {
+      return(paste(deparse(value, width.cutoff = 80L, control = c("keepNA", "keepInteger", "digits17")), collapse = "\n"))
+    }
+  }
+  standard
 }
 
 dashboard_code_call <- function(name, options) {
@@ -2276,4 +2283,1272 @@ dashboard_plot_ranking_comparison <- function(fit, mle, level) {
                    xjust = .5, yjust = 1, xpd = NA, bty = "n", legend = legends,
                    col = info, pch = symbols, lty = types, cex = .85)
   invisible(out)
+}
+
+dashboard_ratings_csv_max_bytes <- 512000L
+dashboard_ratings_sample <- "product,1,2,3,4,5\nRef,2,4,8,5,3\nTest,1,3,5,7,6\n"
+dashboard_ratings_scales <- c(
+  "Standard ordered scale" = "standard",
+  "Just-About-Right (JAR)" = "jar",
+  "Relative-to-Reference" = "relative"
+)
+dashboard_ratings_scale_names <- c(
+  standard = "Standard ordered scale",
+  jar = "Just-About-Right (JAR)",
+  relative = "Relative-to-Reference"
+)
+dashboard_ratings_pooling_note <- paste(
+  "Pooled MLE standard errors and p-values treat repeated ratings from the same",
+  "subject as independent."
+)
+dashboard_ratings_aggregate_note <- paste(
+  "Frequentist MLE applies to aggregate ratings models; uncheck",
+  "'Fit subject scale-usage variation' to compare."
+)
+dashboard_ratings_jar_cats <- c(
+  "Much too low", "Slightly too low", "Just about right",
+  "Slightly too high", "Much too high"
+)
+dashboard_ratings_preset_scales <- c(
+  "7-point hedonic (2 products)" = "standard",
+  "9-point hedonic (4 products)" = "standard",
+  "5-point JAR sweetness (single product)" = "jar",
+  "5-point JAR sweetness (3 formulations)" = "jar",
+  "Panelist scale usage (hierarchical)" = "standard"
+)
+
+dashboard_hierarchical_ratings_preset_csv <- function() {
+  shifts <- c(-1L, -1L, -1L, 0L, 0L, 0L, 0L, 0L, 1L, 1L, 1L, 1L)
+  prods <- list(
+    list("A", c(2L, 2L, 3L)),
+    list("B", c(3L, 3L, 4L)),
+    list("C", c(4L, 4L, 5L))
+  )
+  lines <- "subject_id,product,rating"
+  for (idx in seq_along(shifts)) {
+    sid <- sprintf("S%02d", idx)
+    shift <- shifts[idx]
+    for (entry in prods) {
+      prod <- entry[[1L]]
+      reps <- entry[[2L]]
+      for (rep_idx in seq_along(reps) - 1L) {
+        val <- min(5L, max(1L, reps[rep_idx + 1L] + shift + ((idx + rep_idx) %% 3L - 1L) %/% 2L))
+        lines <- c(lines, sprintf("%s,%s,%d", sid, prod, val))
+      }
+    }
+  }
+  paste0(paste(lines, collapse = "\n"), "\n")
+}
+
+dashboard_wide_ratings_data <- function(products, categories, counts) {
+  mat <- matrix(as.integer(counts), nrow = length(products), ncol = length(categories), byrow = TRUE)
+  list(
+    format = "wide",
+    products = as.character(products),
+    categories = as.character(categories),
+    n_categories = length(categories),
+    counts = mat,
+    frame = NULL,
+    subjects = character(),
+    effective_trials = sum(as.double(mat)),
+    active_matrix = matrix(as.double(mat), nrow = nrow(mat), ncol = ncol(mat))
+  )
+}
+
+dashboard_ratings_presets <- function() {
+  list(
+    "7-point hedonic (2 products)" = dashboard_wide_ratings_data(
+      c("Ref", "Test"), as.character(1:7),
+      c(2L, 4L, 3L, 5L, 8L, 5L, 7L,
+        4L, 5L, 3L, 2L, 3L, 1L, 3L)
+    ),
+    "9-point hedonic (4 products)" = dashboard_wide_ratings_data(
+      c("Control", "Blend A", "Blend B", "Blend C"), as.character(1:9),
+      c(1L, 2L, 4L, 6L, 10L, 12L, 8L, 5L, 2L,
+        0L, 1L, 2L, 4L, 7L, 11L, 13L, 8L, 4L,
+        0L, 1L, 2L, 3L, 6L, 10L, 14L, 9L, 5L,
+        3L, 6L, 8L, 10L, 9L, 7L, 4L, 2L, 1L)
+    ),
+    "5-point JAR sweetness (single product)" = dashboard_wide_ratings_data(
+      "Product 1", dashboard_ratings_jar_cats,
+      c(10L, 15L, 20L, 25L, 18L)
+    ),
+    "5-point JAR sweetness (3 formulations)" = dashboard_wide_ratings_data(
+      c("Low Sugar", "Target", "High Sugar"), dashboard_ratings_jar_cats,
+      c(18L, 22L, 16L, 4L, 0L,
+        3L, 12L, 30L, 12L, 3L,
+        1L, 5L, 15L, 24L, 15L)
+    ),
+    "Panelist scale usage (hierarchical)" = dashboard_parse_ratings_csv(
+      dashboard_hierarchical_ratings_preset_csv(),
+      scale_type = "standard",
+      n_categories = 5L
+    )
+  )
+}
+
+dashboard_ratings_csv_rows <- function(text) {
+  tokens <- dashboard_csv_tokens(text)
+  rows <- vector("list", 2001L)
+  n <- 0L
+  line <- 1L
+  row_start <- 1L
+  row <- character()
+  field <- NULL
+  save_row <- function() {
+    n <<- n + 1L
+    if (n > length(rows)) stop("Ratings CSV must have at most 2,000 rows.", call. = FALSE)
+    cells <- if (length(row) || !is.null(field)) c(row, if (is.null(field)) "" else field) else character()
+    rows[[n]] <<- list(line = row_start, cells = cells)
+  }
+  for (token in tokens) {
+    if (token == ",") {
+      row <- c(row, if (is.null(field)) "" else field)
+      if (length(row) > 64L) stop("Ratings CSV has too many columns.", call. = FALSE)
+      field <- NULL
+    } else if (token %in% c("\r", "\n", "\r\n")) {
+      if (n == 0L || length(row) || !is.null(field)) save_row()
+      row <- character()
+      field <- NULL
+      line <- line + 1L
+      row_start <- line
+    } else {
+      if (!is.null(field) || token == '"') {
+        stop("Ratings CSV contains an unescaped or misplaced quote.", call. = FALSE)
+      }
+      field <- if (startsWith(token, '"')) {
+        gsub('""', '"', substr(token, 2L, nchar(token) - 1L), fixed = TRUE)
+      } else token
+      if (nchar(field) > 131072L) {
+        stop("Ratings CSV fields must be at most 131,072 characters.", call. = FALSE)
+      }
+      if (grepl("\n", field, fixed = TRUE)) {
+        line <- line + lengths(regmatches(field, gregexpr("\n", field, fixed = TRUE)))
+      }
+    }
+  }
+  if (length(row) || !is.null(field)) save_row()
+  rows[seq_len(n)]
+}
+
+dashboard_ratings_strip <- function(x) {
+  trimws(x, whitespace =
+    "[\u0009-\u000d\u001c-\u0020\u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]")
+}
+
+dashboard_is_long_ratings_csv <- function(text) {
+  if (is.null(text) || (!is.raw(text) && (!is.character(text) || length(text) != 1L || is.na(text)))) {
+    return(FALSE)
+  }
+  raw <- if (is.raw(text)) text else charToRaw(enc2utf8(text))
+  if (!length(raw) || length(raw) > dashboard_ratings_csv_max_bytes || any(raw == as.raw(0))) {
+    return(FALSE)
+  }
+  decoded <- rawToChar(raw)
+  Encoding(decoded) <- "UTF-8"
+  if (is.na(iconv(decoded, from = "UTF-8", to = "UTF-8"))) return(FALSE)
+  decoded <- sub("^\ufeff", "", decoded)
+  rows <- tryCatch(dashboard_ratings_csv_rows(decoded), error = function(e) NULL)
+  if (is.null(rows) || !length(rows)) return(FALSE)
+  any(dashboard_ratings_strip(rows[[1L]]$cells) == "rating")
+}
+
+dashboard_ratings_parse_int <- function(text, line, label) {
+  if (grepl("[\r\n]", text)) {
+    stop(sprintf("Line %d, %s: enter a single-line whole number.", line, label), call. = FALSE)
+  }
+  trimmed <- dashboard_ratings_strip(text)
+  digits <- sub("^0+", "", trimmed)
+  if (!grepl("^[0-9]+$", trimmed) || nchar(digits) > 10L) {
+    stop(sprintf("Line %d, %s: enter a nonnegative whole number.", line, label), call. = FALSE)
+  }
+  val <- as.numeric(if (nzchar(digits)) digits else "0")
+  if (!is.finite(val) || val > .Machine$integer.max) {
+    stop(sprintf("Line %d, %s: value exceeds integer limit.", line, label), call. = FALSE)
+  }
+  as.integer(val)
+}
+
+dashboard_ratings_parse_weight <- function(text, line) {
+  if (grepl("[\r\n]", text)) {
+    stop(sprintf("Line %d, weight: enter a finite nonnegative weight on one line.", line), call. = FALSE)
+  }
+  trimmed <- dashboard_ratings_strip(text)
+  decimal <- "^[+-]?([0-9]+(\\.[0-9]*)?|\\.[0-9]+)([eE][+-]?[0-9]+)?$"
+  if (!grepl(decimal, trimmed)) {
+    stop(sprintf("Line %d, weight: enter a finite nonnegative weight.", line), call. = FALSE)
+  }
+  val <- as.numeric(trimmed)
+  mantissa <- sub("[eE].*$", "", trimmed)
+  if (!is.finite(val) || val < 0 || (val == 0 && grepl("[1-9]", mantissa))) {
+    stop(sprintf("Line %d, weight: enter a finite nonnegative weight.", line), call. = FALSE)
+  }
+  val
+}
+
+dashboard_parse_ratings_csv <- function(text, scale_type = "standard", n_categories = NULL) {
+  if (!is.character(scale_type) || length(scale_type) != 1L ||
+      !scale_type %in% c("standard", "jar", "relative")) {
+    stop("Choose a valid rating scale type.", call. = FALSE)
+  }
+  if (!is.null(n_categories)) {
+    if (!is.numeric(n_categories) || is.logical(n_categories) || length(n_categories) != 1L ||
+        !is.finite(n_categories) || n_categories != floor(n_categories) ||
+        n_categories < 2 || n_categories > 11) {
+      stop("Scale points (K) must be a whole number from 2 to 11.", call. = FALSE)
+    }
+    n_categories <- as.integer(n_categories)
+  }
+  if (!is.raw(text) && (!is.character(text) || length(text) != 1L || is.na(text))) {
+    stop("Ratings CSV must be valid UTF-8 CSV.", call. = FALSE)
+  }
+  raw <- if (is.raw(text)) text else charToRaw(enc2utf8(text))
+  if (length(raw) > dashboard_ratings_csv_max_bytes) {
+    stop("Ratings CSV must be at most 500 KB.", call. = FALSE)
+  }
+  if (any(raw == as.raw(0))) {
+    stop("Ratings CSV must not contain NUL bytes.", call. = FALSE)
+  }
+  decoded <- rawToChar(raw)
+  Encoding(decoded) <- "UTF-8"
+  if (is.na(iconv(decoded, from = "UTF-8", to = "UTF-8"))) {
+    stop("Ratings CSV must be valid UTF-8 CSV.", call. = FALSE)
+  }
+  decoded <- sub("^\ufeff", "", decoded)
+  records <- dashboard_ratings_csv_rows(decoded)
+  if (!length(records) || !length(records[[1L]]$cells) ||
+      (length(records[[1L]]$cells) == 1L && !nzchar(records[[1L]]$cells[1L]))) {
+    stop("Line 1: enter a ratings CSV header and at least one row.", call. = FALSE)
+  }
+  raw_header <- records[[1L]]$cells
+  if (any(grepl("[\r\n]", raw_header))) {
+    stop("Line 1: column headers must be nonblank single-line names.", call. = FALSE)
+  }
+  header <- dashboard_ratings_strip(raw_header)
+  if (any(!nzchar(header))) {
+    stop("Line 1: column headers must be nonblank single-line names.", call. = FALSE)
+  }
+  if (anyDuplicated(header)) {
+    stop("Line 1: duplicate column headers are not allowed.", call. = FALSE)
+  }
+  data_rows <- Filter(function(entry) {
+    cells <- entry$cells
+    length(cells) > 0L && !(length(cells) == 1L && !nzchar(cells[1L]))
+  }, records[-1L])
+  if (!length(data_rows)) stop("Enter at least one ratings row.", call. = FALSE)
+  if (length(data_rows) > 2000L) stop("Ratings CSV must have at most 2,000 rows.", call. = FALSE)
+
+  is_relative <- scale_type %in% c("jar", "relative")
+
+  if ("rating" %in% header) {
+    allowed <- c("product", "rating", "count", "weight", "subject_id")
+    if (!"product" %in% header || length(setdiff(header, allowed)) > 0L) {
+      stop("Line 1: long ratings CSV must use product, rating, and optional count, weight, subject_id columns.",
+           call. = FALSE)
+    }
+    p_idx <- match("product", header)
+    r_idx <- match("rating", header)
+    c_idx <- match("count", header, nomatch = 0L)
+    w_idx <- match("weight", header, nomatch = 0L)
+    s_idx <- match("subject_id", header, nomatch = 0L)
+
+    n_rows <- length(data_rows)
+    prods <- character(n_rows)
+    rats <- integer(n_rows)
+    cnts <- integer(n_rows)
+    wts <- numeric(n_rows)
+    sids <- character(n_rows)
+    keep <- logical(n_rows)
+    total_mass <- 0
+
+    for (i in seq_len(n_rows)) {
+      entry <- data_rows[[i]]
+      line <- entry$line
+      cells <- entry$cells
+      if (length(cells) != length(header)) {
+        stop(sprintf("Line %d: the column count differs from the headers.", line), call. = FALSE)
+      }
+      raw_prod <- cells[p_idx]
+      prod <- dashboard_ratings_strip(raw_prod)
+      if (grepl("[\r\n]", raw_prod) || !nzchar(prod)) {
+        stop(sprintf("Line %d, product: enter a product name on one line.", line), call. = FALSE)
+      }
+      r_val <- dashboard_ratings_parse_int(cells[r_idx], line, "rating")
+      if (r_val < 1L || r_val > 11L) {
+        stop(sprintf("Line %d, rating: enter a whole category number from 1 to 11.", line), call. = FALSE)
+      }
+      cnt <- if (c_idx > 0L) dashboard_ratings_parse_int(cells[c_idx], line, "count") else 1L
+      wt <- if (w_idx > 0L) dashboard_ratings_parse_weight(cells[w_idx], line) else 1
+      sid <- ""
+      if (s_idx > 0L) {
+        raw_sid <- cells[s_idx]
+        sid <- dashboard_ratings_strip(raw_sid)
+        if (grepl("[\r\n]", raw_sid) || !nzchar(sid)) {
+          stop(sprintf("Line %d, subject_id: enter a subject ID on one line.", line), call. = FALSE)
+        }
+      }
+      mass <- as.double(cnt) * wt
+      if (!is.finite(mass)) stop(sprintf("Line %d: effective weight overflows.", line), call. = FALSE)
+      if (mass > 0) {
+        keep[i] <- TRUE
+        prods[i] <- prod
+        rats[i] <- r_val
+        cnts[i] <- cnt
+        wts[i] <- wt
+        sids[i] <- sid
+        total_mass <- total_mass + mass
+      }
+    }
+    if (!any(keep) || !is.finite(total_mass) || total_mass <= 0 || total_mass > 1e15) {
+      stop("Ratings require positive effective weight up to 1e15.", call. = FALSE)
+    }
+    prods <- prods[keep]
+    rats <- rats[keep]
+    cnts <- cnts[keep]
+    wts <- wts[keep]
+    sids <- if (s_idx > 0L) sids[keep] else character()
+
+    products_order <- unique(prods)
+    subjects_order <- if (s_idx > 0L) unique(sids) else character()
+    if (length(products_order) > 12L) stop("Use at most 12 rated products.", call. = FALSE)
+    if (length(subjects_order) > 200L) stop("Use at most 200 distinct subjects.", call. = FALSE)
+
+    max_rating <- max(rats)
+    if (is_relative) {
+      if (is.null(n_categories)) {
+        stop("Set Scale points (K) explicitly to an odd integer (3 to 11) for long JAR or relative ratings.",
+             call. = FALSE)
+      }
+      k <- n_categories
+    } else {
+      k <- if (is.null(n_categories)) max_rating else n_categories
+    }
+    if (k < 2L || k > 11L) stop("Use between 2 and 11 ordered categories.", call. = FALSE)
+    if (is_relative && (k < 3L || k %% 2L == 0L)) {
+      stop("JAR and relative scales require an odd number of categories (3 to 11).", call. = FALSE)
+    }
+    if (max_rating > k) {
+      stop(sprintf("Observed rating %d exceeds the selected %d-point scale.", max_rating, k), call. = FALSE)
+    }
+    if (!is_relative && length(products_order) < 2L) {
+      stop("Standard ordered ratings require at least 2 products.", call. = FALSE)
+    }
+
+    df <- data.frame(product = prods, rating = rats, stringsAsFactors = FALSE)
+    if (c_idx > 0L) df$count <- cnts
+    if (w_idx > 0L) df$weight <- wts
+    if (s_idx > 0L) df$subject_id <- sids
+
+    active_mat <- matrix(0, nrow = length(products_order), ncol = k)
+    p_map <- match(prods, products_order)
+    for (j in seq_along(prods)) {
+      active_mat[p_map[j], rats[j]] <- active_mat[p_map[j], rats[j]] + as.double(cnts[j]) * wts[j]
+    }
+    return(list(
+      format = "long",
+      products = products_order,
+      categories = as.character(seq_len(k)),
+      n_categories = as.integer(k),
+      counts = NULL,
+      frame = df,
+      subjects = subjects_order,
+      effective_trials = total_mass,
+      active_matrix = active_mat
+    ))
+  }
+
+  if (length(header) < 3L || !identical(header[1L], "product")) {
+    stop("Line 1: use product,<cat1>,<cat2>,... for wide counts or product,rating[,count,weight,subject_id] for long data.",
+         call. = FALSE)
+  }
+  cat_labels <- header[-1L]
+  k <- length(cat_labels)
+  if (k < 2L || k > 11L) {
+    stop("Wide ratings tables must have 2 to 11 category columns.", call. = FALSE)
+  }
+  if (!is.null(n_categories) && !identical(n_categories, k)) {
+    stop(sprintf("Wide table has %d category columns, which does not match n_categories=%d.", k, n_categories),
+         call. = FALSE)
+  }
+  if (is_relative && (k < 3L || k %% 2L == 0L)) {
+    stop("JAR and relative scales require an odd number of category columns (3 to 11).", call. = FALSE)
+  }
+  if (length(data_rows) > 12L) stop("Use at most 12 rated products.", call. = FALSE)
+
+  n_rows <- length(data_rows)
+  products_order <- character(n_rows)
+  counts_mat <- matrix(0L, nrow = n_rows, ncol = k)
+  total_count <- 0
+
+  for (i in seq_len(n_rows)) {
+    entry <- data_rows[[i]]
+    line <- entry$line
+    cells <- entry$cells
+    if (length(cells) != length(header)) {
+      stop(sprintf("Line %d: the column count differs from the headers.", line), call. = FALSE)
+    }
+    raw_prod <- cells[1L]
+    prod <- dashboard_ratings_strip(raw_prod)
+    if (grepl("[\r\n]", raw_prod) || !nzchar(prod)) {
+      stop(sprintf("Line %d, product: enter a product name on one line.", line), call. = FALSE)
+    }
+    if (prod %in% products_order[seq_len(i - 1L)]) {
+      stop(sprintf("Line %d, product: duplicate product '%s' in wide count table.", line, prod), call. = FALSE)
+    }
+    products_order[i] <- prod
+    row_vals <- integer(k)
+    for (c in seq_len(k)) {
+      row_vals[c] <- dashboard_ratings_parse_int(cells[c + 1L], line, cat_labels[c])
+    }
+    row_sum <- sum(as.double(row_vals))
+    if (row_sum <= 0) {
+      stop(sprintf("Line %d, product: '%s' must have at least one observation.", line, prod), call. = FALSE)
+    }
+    counts_mat[i, ] <- row_vals
+    total_count <- total_count + row_sum
+  }
+  if (!is.finite(total_count) || total_count <= 0 || total_count > 1e15) {
+    stop("Ratings require positive total observations up to 1e15.", call. = FALSE)
+  }
+  if (!is_relative && length(products_order) < 2L) {
+    stop("Standard ordered ratings require at least 2 products.", call. = FALSE)
+  }
+  list(
+    format = "wide",
+    products = products_order,
+    categories = cat_labels,
+    n_categories = as.integer(k),
+    counts = counts_mat,
+    frame = NULL,
+    subjects = character(),
+    effective_trials = total_count,
+    active_matrix = matrix(as.double(counts_mat), nrow = n_rows, ncol = k)
+  )
+}
+
+dashboard_validate_ratings_scale <- function(data, scale_type) {
+  if (!is.character(scale_type) || length(scale_type) != 1L ||
+      !scale_type %in% c("standard", "jar", "relative")) {
+    stop("Choose a valid rating scale type.", call. = FALSE)
+  }
+  is_relative <- scale_type %in% c("jar", "relative")
+  if (is_relative && (data$n_categories < 3L || data$n_categories %% 2L == 0L)) {
+    stop("JAR and relative scales require an odd number of categories (3 to 11).", call. = FALSE)
+  }
+  if (!is_relative && length(data$products) < 2L) {
+    stop("Standard ordered ratings require at least 2 products.", call. = FALSE)
+  }
+  invisible(TRUE)
+}
+
+dashboard_ratings_reference_choices <- function(products) {
+  dashboard_ranking_reference_choices(products)
+}
+
+dashboard_format_ratings_reference <- function(reference, scale_type, products) {
+  if (identical(scale_type, "jar")) return("Theoretical ideal at d′ = 0")
+  if (identical(scale_type, "relative")) return("Theoretical reference at d′ = 0")
+  if (identical(as.character(reference), "mean") && !"mean" %in% as.character(products)) {
+    return("Mean (zero-sum)")
+  }
+  as.character(reference)
+}
+
+dashboard_ratings_options <- function(scale_type = "standard", reference_key = "item:0",
+                                      prior_sd = 2.5, tau_sd = 2.0, delta = 0.5,
+                                      level = 0.95, hierarchical = FALSE, sigma = 0.5) {
+  list(
+    scale_type = scale_type, reference_key = reference_key,
+    prior_sd = prior_sd, tau_sd = tau_sd, delta = delta,
+    level = level, hierarchical = hierarchical, sigma = sigma
+  )
+}
+
+dashboard_ratings_resolve_reference <- function(data, options) {
+  if (options$scale_type %in% c("jar", "relative")) {
+    return(list(products = data$products, counts = data$counts, reference = NULL))
+  }
+  choices <- dashboard_ratings_reference_choices(data$products)
+  if (!options$reference_key %in% names(choices)) {
+    stop("Choose a reference from the current products.", call. = FALSE)
+  }
+  if (identical(options$reference_key, "center:mean")) {
+    return(list(products = data$products, counts = data$counts, reference = "mean"))
+  }
+  chosen <- unname(choices[options$reference_key])
+  if (identical(chosen, "mean")) {
+    order_idx <- c(which(data$products == "mean"), which(data$products != "mean"))
+    counts <- if (!is.null(data$counts)) data$counts[order_idx, , drop = FALSE] else NULL
+    return(list(products = data$products[order_idx], counts = counts, reference = NULL))
+  }
+  ref <- if (identical(options$reference_key, "item:0")) NULL else chosen
+  list(products = data$products, counts = data$counts, reference = ref)
+}
+
+dashboard_ratings_mle_arguments <- function(data, options) {
+  dashboard_validate_ratings_scale(data, options$scale_type)
+  if (!is.numeric(options$delta) || length(options$delta) != 1L ||
+      !is.finite(options$delta) || options$delta <= 0) {
+    stop("Smallest d′ that matters must be positive and finite.", call. = FALSE)
+  }
+  if (!is.numeric(options$level) || length(options$level) != 1L ||
+      !is.finite(options$level) || options$level < 0.5 || options$level > 0.99) {
+    stop("Interval level must lie between 50 and 99 percent.", call. = FALSE)
+  }
+  resolved <- dashboard_ratings_resolve_reference(data, options)
+  args <- list()
+  if (identical(data$format, "wide")) {
+    args$counts <- if (nrow(resolved$counts) == 1L) as.integer(resolved$counts[1L, ]) else resolved$counts
+    args$products <- resolved$products
+    args$categories <- data$categories
+  } else {
+    args$data <- data$frame
+    args$products <- resolved$products
+    args$n_categories <- data$n_categories
+  }
+  args$scale_type <- options$scale_type
+  if (!is.null(resolved$reference)) args$reference <- resolved$reference
+  args$delta <- options$delta
+  args$conf_level <- options$level
+  args
+}
+
+dashboard_ratings_arguments <- function(data, options) {
+  positive <- function(x, name) {
+    if (!is.numeric(x) || length(x) != 1L || !is.finite(x) || x <= 0) {
+      stop(name, " must be positive and finite.", call. = FALSE)
+    }
+  }
+  positive(options$prior_sd, "Location prior SD")
+  positive(options$tau_sd, "Boundary prior SD")
+  if (isTRUE(options$hierarchical)) {
+    positive(options$sigma, "Subject SD prior scale")
+    if (!identical(data$format, "long") || length(data$subjects) < 2L) {
+      stop("Subject scale-usage variation requires long CSV data with at least two active subjects.",
+           call. = FALSE)
+    }
+  }
+  args <- dashboard_ratings_mle_arguments(data, options)
+  args$hdi_prob <- args$conf_level
+  args$conf_level <- NULL
+  loc_prior <- sensBayes::prior_normal(0, options$prior_sd)
+  tau_prior <- if (options$scale_type %in% c("jar", "relative")) {
+    sensBayes::prior_half_normal(options$tau_sd)
+  } else {
+    sensBayes::prior_normal(0, options$tau_sd)
+  }
+  if (isTRUE(options$hierarchical)) {
+    args$counts <- NULL
+    args$mu_prior <- loc_prior
+    args$tau_prior <- tau_prior
+    args$sigma_prior <- sensBayes::prior_half_normal(options$sigma)
+  } else {
+    args$dprime_prior <- loc_prior
+    args$tau_prior <- tau_prior
+  }
+  args
+}
+
+dashboard_ratings_mle_key <- function(data, options) {
+  list(data = data, options = options[c("scale_type", "reference_key", "delta", "level")])
+}
+
+dashboard_fit_ratings_mle <- function(data, options) {
+  do.call(sensBayes::ratings_mle, dashboard_ratings_mle_arguments(data, options))
+}
+
+dashboard_fit_ratings <- function(data, options, sampling) {
+  runner <- if (isTRUE(options$hierarchical)) {
+    sensBayes::hierarchical_ratings_bayes
+  } else {
+    sensBayes::ratings_bayes
+  }
+  do.call(runner, c(dashboard_ratings_arguments(data, options), sampling))
+}
+
+dashboard_clamp_zero <- function(x) {
+  if (!is.numeric(x)) return(x)
+  out <- as.double(x)
+  zero <- is.finite(out) & abs(out) < 1e-12
+  out[zero] <- 0.0
+  out
+}
+
+dashboard_ratings_fmt <- function(value) {
+  val <- dashboard_clamp_zero(value)
+  if (is.finite(val)) dashboard_fmt_d(val) else "—"
+}
+
+dashboard_ratings_interval <- function(low, high) {
+  lo <- dashboard_clamp_zero(low)
+  hi <- dashboard_clamp_zero(high)
+  if (all(is.finite(c(lo, hi)))) dashboard_fmt_interval(lo, hi) else "—"
+}
+
+dashboard_ratings_pct <- function(value) {
+  if (is.finite(value)) dashboard_fmt_pct(value) else "—"
+}
+
+dashboard_ratings_takeaway <- function(fit) {
+  sensBayes::interpret(fit)
+}
+
+dashboard_ratings_mle_caption <- function(fit) {
+  if (is.null(fit) || !isTRUE(fit$converged)) return("")
+  if (isTRUE(fit$is_weighted_likelihood)) {
+    return(paste("Weighted ratings use a pseudo-likelihood.",
+                 "The standard errors and intervals are model-based."))
+  }
+  if (!is.null(fit$lrt_stat) && is.finite(fit$lrt_stat) &&
+      !is.null(fit$lrt_p) && is.finite(fit$lrt_p)) {
+    null_desc <- if (identical(fit$scale_type, "jar")) {
+      "all products matching ideal"
+    } else if (identical(fit$scale_type, "relative")) {
+      "all products matching reference"
+    } else {
+      "equal product locations"
+    }
+    return(sprintf("Omnibus LRT (H0: %s): χ²(%d) = %s, %s.",
+                   null_desc, as.integer(fit$lrt_df),
+                   dashboard_fmt_d(fit$lrt_stat), dashboard_fmt_p(fit$lrt_p)))
+  }
+  ""
+}
+
+dashboard_ratings_preview <- function(data) {
+  mat <- data$active_matrix
+  fmt_col <- function(j) {
+    vapply(mat[, j], function(v) {
+      if (v == 0) {
+        "0"
+      } else if (v == trunc(v)) {
+        sprintf("%.0f", v)
+      } else if (abs(v) < 1e-4) {
+        sprintf("%.4g", v)
+      } else {
+        sub("\\.?0+$", "", sprintf("%.4f", round(v, 4L)))
+      }
+    }, character(1L))
+  }
+  cols <- c(list(as.character(data$products)), lapply(seq_len(ncol(mat)), fmt_col))
+  out <- as.data.frame(cols, stringsAsFactors = FALSE, check.names = FALSE)
+  names(out) <- c("Product", as.character(data$categories))
+  out
+}
+
+dashboard_ratings_superiority_matrix <- function(fit) {
+  products <- as.character(fit$products)
+  n_prod <- length(products)
+  if (n_prod < 2L) return(NULL)
+  mat <- matrix(NA_real_, nrow = n_prod, ncol = n_prod, dimnames = list(products, products))
+  diag(mat) <- 0.5
+  pairs <- fit$pairwise_summary
+  # JAR/relative pairwise_summary begins with P baseline rows; skip them so
+  # products named "Ideal" or "Ideal (0)" cannot corrupt the 0.5 diagonal.
+  if (fit$scale_type %in% c("jar", "relative")) {
+    if (nrow(pairs) <= n_prod) return(mat)
+    pairs <- pairs[seq.int(n_prod + 1L, nrow(pairs)), , drop = FALSE]
+  }
+  for (r in seq_len(nrow(pairs))) {
+    i <- match(as.character(pairs$product_a[r]), products)
+    j <- match(as.character(pairs$product_b[r]), products)
+    if (!is.na(i) && !is.na(j)) {
+      p <- min(1, max(0, as.double(pairs$prob_greater[r])))
+      q <- min(1, max(0, 1 - p))
+      mat[i, j] <- if (p == 0) 0 else p
+      mat[j, i] <- if (q == 0) 0 else q
+    }
+  }
+  mat
+}
+
+dashboard_clean_mle_df <- function(df) {
+  if ("estimate" %in% names(df)) df$estimate <- dashboard_clamp_zero(df$estimate)
+  df
+}
+
+dashboard_ratings_product_export <- function(fit, mle, level) {
+  use_mle <- if (!is.null(mle) && isTRUE(mle$converged)) mle else NULL
+  if (is.null(fit)) {
+    raw <- dashboard_clean_mle_df(use_mle$product_summary)
+    fields <- setdiff(names(raw), c("product", "rating_mean"))
+    names(raw)[match(fields, names(raw))] <- paste0("mle_", fields)
+    raw$mle_conf_level <- use_mle$conf_level
+    return(raw)
+  }
+  base <- fit$product_summary
+  base$hdi_level <- level
+  if (is.null(use_mle)) return(base)
+  freq <- dashboard_clean_mle_df(use_mle$product_summary)
+  freq$rating_mean <- NULL
+  fields <- setdiff(names(freq), "product")
+  names(freq)[match(fields, names(freq))] <- paste0("mle_", fields)
+  freq$mle_conf_level <- use_mle$conf_level
+  idx <- match(as.character(base$product), as.character(freq$product))
+  cbind(base, freq[idx, setdiff(names(freq), "product"), drop = FALSE])
+}
+
+dashboard_ratings_product_table <- function(fit, mle, level) {
+  use_mle <- if (!is.null(mle) && isTRUE(mle$converged)) mle else NULL
+  tab <- dashboard_ratings_product_export(fit, use_mle, level)
+  main <- fit %||% use_mle
+  lvl <- dashboard_fmt_level(level)
+  is_jar <- identical(main$scale_type, "jar")
+  multi <- length(main$products) >= 2L
+  fmt <- function(x) vapply(x, dashboard_ratings_fmt, character(1L))
+  out <- data.frame(
+    Product = as.character(tab$product),
+    "Raw mean" = fmt(tab$rating_mean),
+    check.names = FALSE, stringsAsFactors = FALSE
+  )
+  if (is.null(fit)) {
+    out[["MLE d′"]] <- fmt(tab$mle_estimate)
+    out$SE <- fmt(tab$mle_se)
+    out[[paste("MLE", lvl, "CI")]] <- mapply(dashboard_ratings_interval, tab$mle_ci_low, tab$mle_ci_high)
+    out[["p-value"]] <- vapply(tab$mle_p_value, dashboard_mle_p, character(1L))
+  } else {
+    mean_col <- if (!is.null(use_mle)) "Bayes d′" else "Mean d′"
+    hdi_col <- if (!is.null(use_mle)) paste("Bayes", lvl, "HDI") else paste(lvl, "HDI")
+    out[[mean_col]] <- fmt(tab$mean)
+    if (is.null(use_mle)) out$SD <- fmt(tab$sd)
+    out[[hdi_col]] <- mapply(dashboard_ratings_interval, tab$hdi_low, tab$hdi_high)
+    if (!is.null(use_mle)) {
+      out[["MLE d′"]] <- fmt(tab$mle_estimate)
+      out[[paste("MLE", lvl, "CI")]] <- mapply(dashboard_ratings_interval, tab$mle_ci_low, tab$mle_ci_high)
+    }
+    if (multi) {
+      best_col <- if (is_jar) "Closest to ideal" else "Chance best"
+      out[[best_col]] <- vapply(tab$prob_best, dashboard_ratings_pct, character(1L))
+    }
+  }
+  out
+}
+
+dashboard_ratings_pairwise_export <- function(fit, mle, level) {
+  use_mle <- if (!is.null(mle) && isTRUE(mle$converged)) mle else NULL
+  main <- fit %||% use_mle
+  baseline_count <- if (main$scale_type %in% c("jar", "relative")) length(main$products) else 0L
+  make_key <- function(df) {
+    a <- as.character(df$product_a)
+    b <- as.character(df$product_b)
+    base_flag <- ifelse(seq_len(nrow(df)) <= baseline_count, "1:", "0:")
+    paste0(base_flag, nchar(a), ":", a, "\r", b)
+  }
+  if (is.null(fit)) {
+    raw <- dashboard_clean_mle_df(use_mle$pairwise_summary)
+    fields <- setdiff(names(raw), c("product_a", "product_b"))
+    names(raw)[match(fields, names(raw))] <- paste0("mle_", fields)
+    raw$mle_conf_level <- use_mle$conf_level
+    return(raw)
+  }
+  base <- fit$pairwise_summary
+  base$hdi_level <- level
+  if (is.null(use_mle)) return(base)
+  freq <- dashboard_clean_mle_df(use_mle$pairwise_summary)
+  freq_keys <- make_key(freq)
+  base_keys <- make_key(base)
+  fields <- setdiff(names(freq), c("product_a", "product_b"))
+  names(freq)[match(fields, names(freq))] <- paste0("mle_", fields)
+  freq$mle_conf_level <- use_mle$conf_level
+  idx <- match(base_keys, freq_keys)
+  cbind(base, freq[idx, setdiff(names(freq), c("product_a", "product_b")), drop = FALSE])
+}
+
+dashboard_ratings_pairwise_table <- function(fit, mle, level) {
+  use_mle <- if (!is.null(mle) && isTRUE(mle$converged)) mle else NULL
+  tab <- dashboard_ratings_pairwise_export(fit, use_mle, level)
+  if (!nrow(tab)) return(data.frame())
+  lvl <- dashboard_fmt_level(level)
+  fmt <- function(x) vapply(x, dashboard_ratings_fmt, character(1L))
+  pct <- function(x) vapply(x, dashboard_ratings_pct, character(1L))
+  out <- data.frame(
+    Pair = paste(tab$product_a, "−", tab$product_b),
+    check.names = FALSE, stringsAsFactors = FALSE
+  )
+  if (!is.null(fit)) {
+    out[[if (!is.null(use_mle)) "Bayes diff" else "Mean d′"]] <- fmt(tab$mean)
+    out[[if (!is.null(use_mle)) paste("Bayes", lvl, "HDI") else paste(lvl, "HDI")]] <- mapply(
+      dashboard_ratings_interval, tab$hdi_low, tab$hdi_high
+    )
+    out[["Chance A > B"]] <- pct(tab$prob_greater)
+    if ("prob_different" %in% names(tab)) out[["Chance |d′| > δ"]] <- pct(tab$prob_different)
+    if (is.null(use_mle) && "prob_similar" %in% names(tab)) {
+      out[["Chance |d′| ≤ δ"]] <- pct(tab$prob_similar)
+    }
+  }
+  if (!is.null(use_mle)) {
+    out[["MLE diff"]] <- fmt(tab$mle_estimate)
+    if (is.null(fit)) out$SE <- fmt(tab$mle_se)
+    out[[paste("MLE", lvl, "CI")]] <- mapply(dashboard_ratings_interval, tab$mle_ci_low, tab$mle_ci_high)
+    out[["MLE p"]] <- vapply(tab$mle_p_value, dashboard_mle_p, character(1L))
+    if (!isTRUE(use_mle$is_weighted_likelihood) && "mle_p_similar" %in% names(tab)) {
+      out[["MLE p (similar)"]] <- vapply(tab$mle_p_similar, dashboard_mle_p, character(1L))
+    }
+  }
+  out
+}
+
+dashboard_ratings_boundary_export <- function(fit, mle, level) {
+  use_mle <- if (!is.null(mle) && isTRUE(mle$converged)) mle else NULL
+  mle_cats <- if (!is.null(use_mle)) {
+    as.character(if (length(use_mle$active_categories)) use_mle$active_categories else use_mle$categories)
+  } else character()
+
+  if (is.null(fit)) {
+    bs <- dashboard_clean_mle_df(use_mle$boundary_summary)
+    n <- nrow(bs)
+    labels <- vapply(seq_len(n), function(idx) {
+      if (idx < length(mle_cats)) {
+        sprintf("%s (%s | %s)", bs$boundary[idx], mle_cats[idx], mle_cats[idx + 1L])
+      } else as.character(bs$boundary[idx])
+    }, character(1L))
+    return(data.frame(
+      boundary = labels,
+      mle_estimate = as.double(bs$estimate),
+      mle_se = as.double(bs$se),
+      mle_ci_low = as.double(bs$ci_low),
+      mle_ci_high = as.double(bs$ci_high),
+      mle_conf_level = rep(use_mle$conf_level, n),
+      stringsAsFactors = FALSE
+    ))
+  }
+
+  full_cats <- as.character(fit$categories)
+  cut_key <- function(left, right) paste0(nchar(left), ":", left, "\r", right)
+  mle_map <- list()
+  extra_mle <- list()
+  if (!is.null(use_mle) && nrow(use_mle$boundary_summary) > 0L) {
+    bs <- dashboard_clean_mle_df(use_mle$boundary_summary)
+    for (idx in seq_len(nrow(bs))) {
+      if (idx < length(mle_cats)) {
+        left <- mle_cats[idx]
+        right <- mle_cats[idx + 1L]
+        li <- match(left, full_cats)
+        ri <- match(right, full_cats)
+        if (!is.na(li) && !is.na(ri) && ri == li + 1L) {
+          mle_map[[cut_key(left, right)]] <- bs[idx, , drop = FALSE]
+        } else {
+          extra_mle[[length(extra_mle) + 1L]] <- list(
+            label = sprintf("MLE (%s | %s)", left, right),
+            row = bs[idx, , drop = FALSE]
+          )
+        }
+      }
+    }
+  }
+
+  fbs <- fit$boundary_summary
+  rows <- lapply(seq_len(nrow(fbs)), function(idx) {
+    has_pair <- idx < length(full_cats)
+    left <- if (has_pair) full_cats[idx] else ""
+    right <- if (has_pair) full_cats[idx + 1L] else ""
+    label <- if (has_pair) sprintf("%s (%s | %s)", fbs$boundary[idx], left, right) else as.character(fbs$boundary[idx])
+    entry <- data.frame(
+      boundary = label,
+      mean = as.double(fbs$mean[idx]),
+      sd = as.double(fbs$sd[idx]),
+      median = as.double(fbs$median[idx]),
+      hdi_low = as.double(fbs$hdi_low[idx]),
+      hdi_high = as.double(fbs$hdi_high[idx]),
+      hdi_level = level,
+      stringsAsFactors = FALSE
+    )
+    if (!is.null(use_mle)) {
+      matched <- if (has_pair) mle_map[[cut_key(left, right)]] else NULL
+      entry$mle_estimate <- if (!is.null(matched)) as.double(matched$estimate) else NA_real_
+      entry$mle_se <- if (!is.null(matched)) as.double(matched$se) else NA_real_
+      entry$mle_ci_low <- if (!is.null(matched)) as.double(matched$ci_low) else NA_real_
+      entry$mle_ci_high <- if (!is.null(matched)) as.double(matched$ci_high) else NA_real_
+      entry$mle_conf_level <- use_mle$conf_level
+    }
+    entry
+  })
+  if (!is.null(use_mle) && length(extra_mle) > 0L) {
+    for (item in extra_mle) {
+      r <- item$row
+      rows[[length(rows) + 1L]] <- data.frame(
+        boundary = item$label,
+        mean = NA_real_, sd = NA_real_, median = NA_real_,
+        hdi_low = NA_real_, hdi_high = NA_real_, hdi_level = level,
+        mle_estimate = as.double(r$estimate), mle_se = as.double(r$se),
+        mle_ci_low = as.double(r$ci_low), mle_ci_high = as.double(r$ci_high),
+        mle_conf_level = use_mle$conf_level,
+        stringsAsFactors = FALSE
+      )
+    }
+  }
+  do.call(rbind, rows)
+}
+
+dashboard_ratings_boundary_table <- function(fit, mle, level) {
+  use_mle <- if (!is.null(mle) && isTRUE(mle$converged)) mle else NULL
+  tab <- dashboard_ratings_boundary_export(fit, use_mle, level)
+  if (!nrow(tab)) return(data.frame())
+  lvl <- dashboard_fmt_level(level)
+  fmt <- function(x) vapply(x, dashboard_ratings_fmt, character(1L))
+  out <- data.frame(Boundary = tab$boundary, check.names = FALSE, stringsAsFactors = FALSE)
+  if (!is.null(fit)) {
+    out[[if (!is.null(use_mle)) "Bayes mean" else "Mean"]] <- fmt(tab$mean)
+    out[[if (!is.null(use_mle)) paste("Bayes", lvl, "HDI") else paste(lvl, "HDI")]] <- mapply(
+      dashboard_ratings_interval, tab$hdi_low, tab$hdi_high
+    )
+  }
+  if (!is.null(use_mle)) {
+    out[["MLE"]] <- fmt(tab$mle_estimate)
+    if (is.null(fit)) out$SE <- fmt(tab$mle_se)
+    out[[paste("MLE", lvl, "CI")]] <- mapply(dashboard_ratings_interval, tab$mle_ci_low, tab$mle_ci_high)
+  }
+  out
+}
+
+dashboard_ratings_ideal_table <- function(fit, mle, level) {
+  if (!is.null(fit) && !is.null(fit$ideal_proportions)) {
+    tab <- fit$ideal_proportions
+    out <- data.frame(
+      Category = as.character(tab$category),
+      Mean = vapply(tab$mean, dashboard_ratings_pct, character(1L)),
+      interval = mapply(function(a, b) paste(dashboard_ratings_pct(a), "to", dashboard_ratings_pct(b)),
+                        tab$hdi_low, tab$hdi_high),
+      check.names = FALSE, stringsAsFactors = FALSE
+    )
+    names(out)[3L] <- paste(dashboard_fmt_level(level), "HDI")
+    return(out)
+  }
+  if (!is.null(mle) && isTRUE(mle$converged) && !is.null(mle$ideal_proportions)) {
+    tab <- mle$ideal_proportions
+    return(data.frame(
+      Category = as.character(tab$category),
+      Probability = vapply(tab$probability, dashboard_ratings_pct, character(1L)),
+      check.names = FALSE, stringsAsFactors = FALSE
+    ))
+  }
+  NULL
+}
+
+dashboard_ratings_predicted_table <- function(fit, mle) {
+  main <- fit %||% mle
+  tab <- main$predicted_probs
+  data.frame(
+    Product = as.character(tab$product),
+    Category = as.character(tab$category),
+    Observed = vapply(tab$observed_prob, dashboard_ratings_pct, character(1L)),
+    Predicted = vapply(tab$predicted_prob, dashboard_ratings_pct, character(1L)),
+    check.names = FALSE, stringsAsFactors = FALSE
+  )
+}
+
+dashboard_ratings_subject_table <- function(fit, level) {
+  if (is.null(fit$subject_summary)) return(NULL)
+  tab <- fit$subject_summary
+  fmt <- function(x) vapply(x, dashboard_ratings_fmt, character(1L))
+  out <- data.frame(
+    Subject = as.character(tab$subject_id),
+    Mean = fmt(tab$mean), SD = fmt(tab$sd), Median = fmt(tab$median),
+    interval = mapply(dashboard_ratings_interval, tab$hdi_low, tab$hdi_high),
+    check.names = FALSE, stringsAsFactors = FALSE
+  )
+  names(out)[5L] <- paste(dashboard_fmt_level(level), "HDI")
+  out
+}
+
+dashboard_ratings_forest_height <- function(m) max(265L, 32L * m + 110L)
+dashboard_ratings_bar_height <- function(m) max(240L, 32L * m + 95L)
+dashboard_ratings_heatmap_height <- function(m) max(275L, 28L * m + 110L)
+
+dashboard_plot_ratings_forest <- function(fit, mle, delta, level) {
+  use_mle <- if (!is.null(mle) && isTRUE(mle$converged)) mle else NULL
+  main <- fit %||% use_mle
+  is_paired <- !is.null(fit) && !is.null(use_mle)
+  products <- as.character(main$products)
+  scale_type <- main$scale_type
+  short <- dashboard_ranking_axis_labels(products)
+  lvl <- dashboard_fmt_level(level)
+
+  if (!is.null(fit)) {
+    ordered <- fit$product_summary
+    ordered$product <- as.character(ordered$product)
+    if (identical(scale_type, "standard")) {
+      ordered <- ordered[order(ordered$mean, -seq_len(nrow(ordered))), , drop = FALSE]
+    } else {
+      ordered <- ordered[match(rev(products), ordered$product), , drop = FALSE]
+    }
+    row_products <- ordered$product
+  } else {
+    ordered <- dashboard_clean_mle_df(use_mle$product_summary)
+    ordered$product <- as.character(ordered$product)
+    if (identical(scale_type, "standard")) {
+      ordered <- ordered[order(ordered$estimate, -seq_len(nrow(ordered))), , drop = FALSE]
+    } else {
+      ordered <- ordered[match(rev(products), ordered$product), , drop = FALSE]
+    }
+    row_products <- ordered$product
+  }
+  y <- seq_along(row_products)
+  labels <- short[match(row_products, products)]
+
+  out <- data.frame()
+  info <- character()
+  types <- integer()
+  symbols <- integer()
+  legends <- character()
+
+  if (!is.null(fit)) {
+    b <- fit$product_summary
+    b$product <- as.character(b$product)
+    b <- b[match(row_products, b$product), , drop = FALSE]
+    out <- rbind(out, data.frame(
+      value = dashboard_clamp_zero(b$mean),
+      lower = dashboard_clamp_zero(b$hdi_low),
+      upper = dashboard_clamp_zero(b$hdi_high),
+      position = y + if (is_paired) 0.14 else 0,
+      model = "Bayesian",
+      stringsAsFactors = FALSE
+    ))
+    info <- c(info, Bayesian = dashboard_teal)
+    types <- c(types, Bayesian = 1L)
+    symbols <- c(symbols, Bayesian = 19L)
+    legends <- c(legends, Bayesian = paste0("Bayesian (", lvl, " HDI)"))
+  }
+  if (!is.null(use_mle)) {
+    m <- dashboard_clean_mle_df(use_mle$product_summary)
+    m$product <- as.character(m$product)
+    m <- m[match(row_products, m$product), , drop = FALSE]
+    out <- rbind(out, data.frame(
+      value = dashboard_clamp_zero(m$estimate),
+      lower = dashboard_clamp_zero(m$ci_low),
+      upper = dashboard_clamp_zero(m$ci_high),
+      position = y - if (is_paired) 0.14 else 0,
+      model = "MLE",
+      stringsAsFactors = FALSE
+    ))
+    info <- c(info, MLE = dashboard_slate)
+    types <- c(types, MLE = 2L)
+    symbols <- c(symbols, MLE = 5L)
+    legends <- c(legends, MLE = paste0("Frequentist MLE (", lvl, " CI)"))
+  }
+  out$model <- factor(out$model, levels = names(info))
+  xlab <- if (identical(scale_type, "jar")) {
+    "Deviation from ideal (d′)"
+  } else if (identical(scale_type, "relative")) {
+    "Deviation from reference (d′)"
+  } else {
+    "Product location (d′)"
+  }
+  has_band <- is.numeric(delta) && length(delta) == 1L && is.finite(delta) && delta > 0
+
+  if (dashboard_use_ggplot2()) {
+    fig <- ggplot2::ggplot(out, ggplot2::aes(x = .data$value, y = .data$position, colour = .data$model))
+    if (has_band) {
+      fig <- fig + ggplot2::annotate(
+        "rect", xmin = -delta, xmax = delta, ymin = -Inf, ymax = Inf,
+        fill = dashboard_amber, alpha = 0.09
+      )
+    }
+    return(fig +
+      ggplot2::geom_vline(xintercept = 0, colour = dashboard_slate, linetype = "dashed") +
+      ggplot2::geom_segment(ggplot2::aes(x = .data$lower, xend = .data$upper,
+                                         yend = .data$position, linetype = .data$model), na.rm = TRUE) +
+      ggplot2::geom_point(ggplot2::aes(shape = .data$model), size = 2.5, na.rm = TRUE) +
+      ggplot2::scale_colour_manual(values = info, labels = legends, name = NULL) +
+      ggplot2::scale_linetype_manual(values = types, labels = legends, name = NULL) +
+      ggplot2::scale_shape_manual(values = symbols, labels = legends, name = NULL) +
+      ggplot2::scale_y_continuous(breaks = y, labels = labels) +
+      ggplot2::labs(x = xlab, y = NULL) + dashboard_plot_theme() +
+      ggplot2::theme(legend.position = "top") +
+      ggplot2::guides(colour = ggplot2::guide_legend(ncol = 1L)))
+  }
+
+  old <- graphics::par(mar = c(4, min(14, 2 + max(nchar(labels)) * 0.44), 3.2, 1))
+  on.exit(graphics::par(old), add = TRUE)
+  xlim <- range(c(0, if (has_band) c(-delta, delta), out$lower, out$upper, out$value), na.rm = TRUE)
+  graphics::plot(out$value, out$position, type = "n", yaxt = "n", ylab = "", xlab = xlab, xlim = xlim)
+  if (has_band) {
+    usr <- graphics::par("usr")
+    graphics::rect(-delta, usr[3L], delta, usr[4L],
+                   col = grDevices::adjustcolor(dashboard_amber, alpha.f = 0.1), border = NA)
+  }
+  graphics::axis(2L, at = y, labels = labels, las = 1L, gap.axis = -1)
+  graphics::abline(v = 0, col = dashboard_slate, lty = 2L)
+  idx <- as.character(out$model)
+  graphics::segments(out$lower, out$position, out$upper, out$position,
+                     col = info[idx], lty = types[idx])
+  graphics::points(out$value, out$position, col = info[idx], pch = symbols[idx])
+  graphics::legend(x = mean(graphics::par("usr")[1:2]),
+                   y = graphics::grconvertY(0.99, from = "nfc", to = "user"),
+                   xjust = 0.5, yjust = 1, xpd = NA, bty = "n", legend = legends,
+                   col = info, pch = symbols, lty = types, cex = 0.85)
+  invisible(out)
+}
+
+dashboard_plot_ratings_prob_best <- function(fit) {
+  products <- as.character(fit$products)
+  tab <- fit$product_summary
+  tab$product <- as.character(tab$product)
+  tab <- tab[match(products, tab$product), , drop = FALSE]
+  short <- dashboard_ranking_axis_labels(products)
+  n <- length(products)
+  df <- data.frame(
+    position = rev(seq_len(n)),
+    label = short,
+    prob = as.double(tab$prob_best),
+    text = vapply(tab$prob_best, dashboard_ratings_pct, character(1L)),
+    stringsAsFactors = FALSE
+  )
+  xlab <- if (identical(fit$scale_type, "jar")) "Chance closest to ideal" else "Chance best"
+  if (dashboard_use_ggplot2()) {
+    return(ggplot2::ggplot(df, ggplot2::aes(x = .data$prob, y = .data$position)) +
+      ggplot2::geom_col(orientation = "y", fill = dashboard_teal, width = 0.65) +
+      ggplot2::geom_text(ggplot2::aes(label = .data$text), hjust = -0.15, size = 3.6) +
+      ggplot2::scale_x_continuous(limits = c(0, 1.15), labels = function(x) paste0(round(100 * x), "%")) +
+      ggplot2::scale_y_continuous(breaks = df$position, labels = df$label) +
+      ggplot2::labs(x = xlab, y = NULL) + dashboard_plot_theme())
+  }
+  old <- graphics::par(mar = c(4, min(14, 2 + max(nchar(short)) * 0.44), 1, 2))
+  on.exit(graphics::par(old), add = TRUE)
+  y <- rev(seq_len(n))
+  graphics::plot(c(0, 1.15), c(0.5, n + 0.5), type = "n", yaxt = "n", xaxt = "n", ylab = "", xlab = xlab)
+  graphics::axis(1L, at = seq(0, 1, by = 0.25), labels = paste0(seq(0, 100, by = 25), "%"))
+  graphics::axis(2L, at = y, labels = short, las = 1L, gap.axis = -1)
+  graphics::rect(0, y - 0.32, df$prob, y + 0.32, col = dashboard_teal, border = NA)
+  graphics::text(df$prob + 0.02, y, df$text, adj = 0, cex = 0.85)
+  invisible(df)
+}
+
+dashboard_plot_ratings_ideal <- function(fit, mle) {
+  if (!is.null(fit) && !is.null(fit$ideal_proportions)) {
+    tab <- fit$ideal_proportions
+    vals <- as.double(tab$mean)
+    lo <- as.double(tab$hdi_low)
+    hi <- as.double(tab$hdi_high)
+    has_ci <- TRUE
+  } else if (!is.null(mle) && isTRUE(mle$converged) && !is.null(mle$ideal_proportions)) {
+    tab <- mle$ideal_proportions
+    vals <- as.double(tab$probability)
+    lo <- hi <- rep(NA_real_, length(vals))
+    has_ci <- FALSE
+  } else {
+    return(invisible(NULL))
+  }
+  cats <- dashboard_ranking_axis_labels(as.character(tab$category))
+  n <- length(cats)
+  df <- data.frame(
+    idx = seq_len(n), label = cats, val = vals, low = lo, high = hi,
+    text = vapply(vals, dashboard_ratings_pct, character(1L)),
+    stringsAsFactors = FALSE
+  )
+  top <- max(c(vals, if (has_ci) hi), na.rm = TRUE)
+  ymax <- min(1.18, max(0.35, top * 1.24))
+  if (dashboard_use_ggplot2()) {
+    fig <- ggplot2::ggplot(df, ggplot2::aes(x = .data$idx, y = .data$val)) +
+      ggplot2::geom_col(fill = dashboard_teal, width = 0.65)
+    if (has_ci) {
+      fig <- fig + ggplot2::geom_errorbar(
+        ggplot2::aes(ymin = .data$low, ymax = .data$high), width = 0.18, colour = "#172126"
+      )
+    }
+    label_y <- if (has_ci) pmax(df$val, df$high, na.rm = TRUE) else df$val
+    df$label_y <- label_y
+    return(fig +
+      ggplot2::geom_text(data = df, ggplot2::aes(y = .data$label_y, label = .data$text),
+                         vjust = -0.35, size = 3.5) +
+      ggplot2::scale_x_continuous(breaks = df$idx, labels = df$label) +
+      ggplot2::scale_y_continuous(limits = c(0, ymax), labels = function(x) paste0(round(100 * x), "%")) +
+      ggplot2::labs(x = NULL, y = "Expected probability") + dashboard_plot_theme())
+  }
+  old <- graphics::par(mar = c(5, 4.5, 1.5, 1))
+  on.exit(graphics::par(old), add = TRUE)
+  graphics::plot(c(0.5, n + 0.5), c(0, ymax), type = "n", xaxt = "n", yaxt = "n",
+                 xlab = "", ylab = "Expected probability")
+  ticks <- seq(0, min(1, ceiling(ymax * 4) / 4), by = 0.25)
+  graphics::axis(2L, at = ticks, labels = paste0(round(100 * ticks), "%"), las = 1L)
+  graphics::axis(1L, at = df$idx, labels = df$label, cex.axis = 0.85)
+  graphics::rect(df$idx - 0.32, 0, df$idx + 0.32, df$val, col = dashboard_teal, border = NA)
+  if (has_ci) {
+    graphics::segments(df$idx, df$low, df$idx, df$high, col = "#172126", lwd = 1.5)
+  }
+  label_y <- if (has_ci) pmax(df$val, df$high, na.rm = TRUE) else df$val
+  graphics::text(df$idx, label_y + 0.03 * ymax, df$text, cex = 0.82)
+  invisible(df)
+}
+
+dashboard_plot_ratings_superiority <- function(fit) {
+  mat <- dashboard_ratings_superiority_matrix(fit)
+  if (is.null(mat)) return(invisible(NULL))
+  products <- rownames(mat)
+  short <- dashboard_ranking_axis_labels(products)
+  m <- nrow(mat)
+  tab <- expand.grid(row = seq_len(m), col = seq_len(m))
+  tab$y <- m + 1L - tab$row
+  values <- as.vector(mat)
+  colors <- dashboard_ranking_heatmap_colors(values)
+  tab <- cbind(tab, colors, label = sprintf("%.0f%%", 100 * values))
+  if (dashboard_use_ggplot2()) {
+    fig <- ggplot2::ggplot(tab, ggplot2::aes(x = .data$col, y = .data$y)) +
+      ggplot2::geom_tile(ggplot2::aes(fill = .data$fill)) +
+      ggplot2::scale_fill_identity() + ggplot2::scale_colour_identity() +
+      ggplot2::scale_x_continuous(breaks = seq_len(m), labels = short, expand = c(0, 0)) +
+      ggplot2::scale_y_continuous(breaks = seq_len(m), labels = rev(short), expand = c(0, 0)) +
+      ggplot2::labs(x = "Column product", y = "Row product") + dashboard_plot_theme() +
+      ggplot2::theme(axis.text.x = ggplot2::element_text(angle = if (m > 5L) 30 else 0,
+                                                         hjust = if (m > 5L) 1 else 0.5, size = 9))
+    fig <- fig + ggplot2::geom_text(
+      ggplot2::aes(label = .data$label, colour = .data$foreground),
+      size = if (m > 8L) 2.5 else 3.4
+    )
+    return(fig)
+  }
+  old <- graphics::par(mar = c(5, min(14, 2 + max(nchar(short)) * 0.44), 1, 1))
+  on.exit(graphics::par(old), add = TRUE)
+  palette <- unique(tab$fill)
+  image_values <- t(matrix(match(tab$fill, palette), m, m)[m:1L, , drop = FALSE])
+  graphics::image(seq_len(m), seq_len(m), image_values, col = palette,
+                  breaks = seq(0.5, length(palette) + 0.5), axes = FALSE,
+                  xlab = "Column product", ylab = "")
+  graphics::axis(1L, at = seq_len(m), labels = short, cex.axis = 0.8, las = if (m > 5L) 2L else 1L)
+  graphics::axis(2L, at = seq_len(m), labels = rev(short), las = 1L, cex.axis = 0.85)
+  graphics::text(tab$col, tab$y, tab$label, col = tab$foreground, cex = if (m > 8L) 0.65 else 0.9)
+  invisible(tab)
+}
+
+dashboard_ratings_code <- function(data, options, sampling = list(),
+                                   comparison = FALSE, mle_only = FALSE) {
+  preamble <- character()
+  default_cats <- as.character(seq_len(data$n_categories))
+  if (identical(data$format, "long")) {
+    col_args <- vapply(names(data$frame), function(nm) {
+      paste0(nm, " = ", dashboard_code_value(data$frame[[nm]]))
+    }, character(1L))
+    preamble <- paste0("data <- data.frame(\n  ", paste(col_args, collapse = ",\n  "),
+                       ",\n  stringsAsFactors = FALSE\n)")
+  }
+  format_call <- function(var_name, runner, raw_args) {
+    args <- raw_args
+    if (identical(data$format, "wide") && !is.null(args$counts)) {
+      if (is.matrix(args$counts)) {
+        flat <- as.integer(t(args$counts))
+        args$counts <- str2lang(sprintf(
+          "matrix(%s, nrow = %dL, byrow = TRUE)",
+          dashboard_code_value(flat), nrow(args$counts)
+        ))
+      }
+      if (!is.null(args$categories) && identical(as.character(args$categories), default_cats)) {
+        args$categories <- NULL
+      }
+    } else if (identical(data$format, "long")) {
+      args$data <- quote(data)
+    }
+    if (identical(args$scale_type, "standard")) args$scale_type <- NULL
+    if (is.null(args$reference)) args$reference <- NULL
+    paste0(var_name, " <- ", dashboard_code_call(paste0("sensBayes::", runner), args),
+           "\nprint(", var_name, "$product_summary)")
+  }
+  terms <- character()
+  if (!mle_only) {
+    runner <- if (isTRUE(options$hierarchical)) "hierarchical_ratings_bayes" else "ratings_bayes"
+    terms <- c(terms, format_call("fit", runner, c(dashboard_ratings_arguments(data, options), sampling)))
+  }
+  if ((comparison || mle_only) && !isTRUE(options$hierarchical)) {
+    terms <- c(terms, format_call("mle", "ratings_mle", dashboard_ratings_mle_arguments(data, options)))
+  }
+  paste(c(preamble, terms), collapse = "\n\n")
 }

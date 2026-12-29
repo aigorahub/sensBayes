@@ -217,4 +217,50 @@ test_that("soft_pmfs weight sweep, validation, S3 methods, and interpret work", 
     ratings_mle(product = c("A", "B"), rating = c(1, 1e12)),
     "positive integers"
   )
+
+  expect_error(
+    ratings_mle(data = data.frame(product = c("A", "B"), rating = c(1L, 2L), weight = c(1, 1), weights = c(2, 2))),
+    "both 'weight' and 'weights'"
+  )
+  expect_error(
+    ratings_mle(data = data.frame(product = c("A", "B"), rating = c(1L, 2L), count = c(1L, 1L), counts = c(2L, 2L))),
+    "both 'count' and 'counts'"
+  )
+
+  jar_collide <- ratings_mle(
+    matrix(c(4, 10, 6, 8, 9, 3), nrow = 2, byrow = TRUE),
+    products = c("Ideal", "Ideal (0)"),
+    scale_type = "jar"
+  )
+  expect_true(jar_collide$converged)
+  pair_keys <- paste(jar_collide$pairwise_summary$product_a, jar_collide$pairwise_summary$product_b, sep = " | ")
+  expect_equal(length(unique(pair_keys)), length(pair_keys))
+  expect_true("Ideal | Ideal (0, 2)" %in% pair_keys)
+  expect_true("Ideal (0) | Ideal (0, 2)" %in% pair_keys)
+
+  huge <- ratings_mle(matrix(c(1e9, 1e9, 1e9 + 1, 1e9 - 1), nrow = 2, byrow = TRUE))
+  expect_true(huge$converged)
+  expect_lt(abs(huge$lrt_stat - 1e-9), 1e-12)
+
+  prep <- sensBayes:::.ratings_prepare(
+    product = c("A", "B", "A", "B"),
+    rating = c(1L, 2L, 2L, 1L),
+    subject_id = c("S1", "S1", "S2", "S2"),
+    n_categories = 2L,
+    hierarchical = TRUE
+  )
+  rep <- sensBayes:::.ratings_bayes_report(
+    prep,
+    deltas = matrix(0, nrow = 10L, ncol = 2L),
+    boundaries = matrix(1, nrow = 10L, ncol = 1L),
+    delta = 0.5,
+    prob = 0.95,
+    diagnostics = list(),
+    tau_subject = rep(2, 10L),
+    subject_shifts = matrix(0, nrow = 10L, ncol = 2L)
+  )
+  p_cat1 <- rep$predicted_probs$predicted_prob[
+    rep$predicted_probs$product == "A" & rep$predicted_probs$category == 1L
+  ]
+  expect_equal(p_cat1, stats::pnorm(1 / sqrt(5)), tolerance = 1e-12)
 })

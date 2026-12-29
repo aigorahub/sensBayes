@@ -1,8 +1,8 @@
 # Interactive dashboards
 
-To try all six workflows in a browser without installing anything, open the hosted public calculator at [sensbayes.aigora.ai](https://sensbayes.aigora.ai) using built-in presets or non-confidential uploads.
+To try all seven workflows in a browser without installing anything, open the hosted public calculator at [sensbayes.aigora.ai](https://sensbayes.aigora.ai) using built-in presets or non-confidential uploads.
 
-For confidential studies or offline work, open sensBayes in a local browser to analyze a discrimination or ranking study, or plan a new discrimination test. The Python and R dashboards offer the same six workflows. Both listen on the loopback interface by default.
+For confidential studies or offline work, open sensBayes in a local browser to analyze a discrimination, ratings, or ranking study, or plan a new discrimination test. The Python and R dashboards offer the same seven workflows. Both listen on the loopback interface by default.
 
 ## Launch in Python
 
@@ -19,7 +19,7 @@ Once the release with dashboard support is available on PyPI, use `pip install "
 sensbayes-dashboard --host 127.0.0.1 --port 8501 --no-browser
 ```
 
-To run **Panel** or a Tier 2 **Ranking** model, install a sampler. A checkout install with both Python backends is `pip install "./python[dashboard,bayes]"`.
+To run **Panel**, Bayesian **Ratings**, or a Tier 2 **Ranking** model, install a sampler. A checkout install with both Python backends is `pip install "./python[dashboard,bayes]"`.
 
 ## Launch in R
 
@@ -30,7 +30,7 @@ install.packages(c("shiny", "bslib", "ggplot2"))
 sensBayes::run_app()
 ```
 
-`ggplot2` is optional. The dashboard uses base graphics when it is unavailable. For Panel or Tier 2 Ranking, install [cmdstanr and CmdStan](../getting-started/installation.md#install-in-r).
+`ggplot2` is optional. The dashboard uses base graphics when it is unavailable. For Panel, Bayesian Ratings, or Tier 2 Ranking, install [cmdstanr and CmdStan](../getting-started/installation.md#install-in-r).
 
 ```r
 sensBayes::run_app(port = 8520L, host = "127.0.0.1", launch.browser = FALSE)
@@ -47,6 +47,7 @@ If browser launch is disabled, open the loopback URL shown by the launcher. Stop
 | **Priors and protocols** | Compare priors or protocols, or choose **Use past tests** to compare the new result with a historical library and a safeguard. |
 | **Sample size** | Compare Frequentist exact power and Bayesian assurance. Choose a goal and use **Update sample size** after editing inputs. If reached, the target holds from the reported size through the maximum scanned size. |
 | **Panel** | Choose an example dataset or supply a CSV. With a sampler installed, use **Run panel model** and inspect the population posterior, panelist intervals, and sampling diagnostics. The data preview is available before sampling. The app shows an installation command when the sampler is missing. |
+| **Ratings** | Analyze ordered-category, Just-About-Right (JAR), and Relative-to-Reference rating scales on the d′ scale. Choose one of five presets or paste or upload a wide or long ratings CSV. Aggregate studies preview frequentist MLE without a sampler; choose **Run ratings model** for Bayesian or hierarchical sampling. |
 | **Ranking** | Compare product locations, rank probabilities, and pairwise differences. Choose a preset or paste or upload a ranking CSV. Compare the frequentist MLE and Bayesian fit for aggregate studies. Choose **Run ranking model** when Bayesian sampling is needed. |
 
 ### Read the two columns in Compare
@@ -57,7 +58,7 @@ The frequentist difference p-value is the chance of getting at least as many cor
 
 The Bayesian headline gives the posterior probability that d′ exceeds your threshold. **Other priors** gives the corresponding range across three HalfNormal priors. With all answers correct, the comparison chart shows the infinite frequentist estimate as a rightward arrow. The Bayesian estimate stays finite, and **Other priors** also shows the range of posterior mean d′ values.
 
-Open **Details** to change the prior or interval level, turn on the prior overlay, or copy code that reproduces both columns. Each workflow puts its CSV export and reproducible code under **Details**. Sample-size, Panel, and sampled Ranking results stay tied to the last completed calculation or fit, with a message when current inputs differ.
+Open **Details** to change the prior or interval level, turn on the prior overlay, or copy code that reproduces both columns. Each workflow puts its CSV export and reproducible code under **Details**. Sample-size, Panel, sampled Ratings, and sampled Ranking results stay tied to the last completed calculation or fit, with a message when current inputs differ.
 
 ## Use past tests
 
@@ -108,6 +109,27 @@ safeguard. The analysis choice uses the safeguarded mixture when its weight is p
 **Your past tests** always reads the separate **Your data** CSV under **Priors
 and protocols**, even when a synthetic preset is selected there. The app labels
 its preloaded rows **(sample data)** until you edit or replace them.
+
+## Analyze a ratings study
+
+Choose from five presets: **7-point hedonic (2 products)**, **9-point hedonic (4 products)**, **5-point JAR sweetness (single product)**, **5-point JAR sweetness (3 formulations)**, and **Panelist scale usage (hierarchical)**.
+
+Choose **Your data** to paste or upload a UTF-8 CSV up to 500 KB in either wide or long format.
+
+- **Wide format** uses `product,<cat1>,<cat2>,...` with 2 to 11 category columns and 1 to 12 distinct products, each with positive total counts.
+- **Long format** uses `product,rating[,count,weight,subject_id]` with up to 2,000 rows, 12 products, and 200 distinct subjects. Subject IDs are preserved as text, so `01`, `1`, and `NA` stay distinct. Set **Scale points (K)** explicitly when using long data; JAR and Relative-to-Reference scales require an odd `K` from 3 to 11.
+
+```csv
+product,1,2,3,4,5
+Ref,2,4,8,5,3
+Test,1,3,5,7,6
+```
+
+Select **Standard ordered scale**, **Just-About-Right (JAR)**, or **Relative-to-Reference**. On standard scales, anchor any product at zero or choose **Mean (zero-sum)** when no product is named `mean`. On JAR and relative scales, the middle category anchors ideal or reference at zero with symmetric category boundaries, so single-product studies are identified.
+
+Aggregate studies compute the frequentist MLE automatically with no sampler required, displaying a warning if ratings are separated or a boundary collapses. With at least two active subjects, check **Fit subject scale-usage variation** to fit hierarchical subject intercepts, or uncheck it to preview pooled aggregate MLE with an independence note. Install an optional sampler and choose **Run ratings model** to fit the Bayesian aggregate or hierarchical model. Once fitted, results, CSV exports, and reproducible code stay tied to the last completed run when inputs change.
+
+Both views show the plain-English interpretation, product locations with the ±δ band around zero, product summary, pairwise contrasts, and category boundaries aligned by exact `(left | right)` category cut even when MLE drops empty categories. JAR and relative scales also plot the expected category profile at ideal or reference. Bayesian multi-product fits add the probability-best (or closest-to-ideal) bar chart, pairwise superiority heatmap, convergence diagnostics, and between-subject SD when hierarchical. Open **Details** for ideal/reference proportions, subject scale-usage shifts, observed vs. predicted probabilities, the active data table, three CSV downloads, and runnable Python or R code. See the [ordered-category ratings guide](ratings.md) for model details.
 
 ## Analyze a ranking study
 

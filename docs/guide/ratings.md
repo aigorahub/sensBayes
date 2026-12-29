@@ -1,10 +1,10 @@
-# Ordered-Category Ratings
+# Ordered-category ratings
 
-Use `ratings_mle()`, `ratings_bayes()`, and `hierarchical_ratings_bayes()` to place products evaluated on ordered rating scales—such as 5- or 9-point hedonic acceptance, intensity, Just-About-Right (JAR), and Relative-to-Reference scales—onto the shared Thurstonian $d'$ scale (Thurstone 1927; Torgerson 1958; Christensen, Lee & Brockhoff 2011, 2012; Ennis, Rousseau & Ennis 2014).
+Use `ratings_mle()`, `ratings_bayes()`, and `hierarchical_ratings_bayes()` to place products evaluated on ordered rating scales (such as 5- or 9-point hedonic acceptance, intensity, Just-About-Right (JAR), and Relative-to-Reference scales) onto the shared Thurstonian $d'$ scale (Thurstone 1927; Torgerson 1958; Christensen, Lee & Brockhoff 2011, 2012; Ennis, Rousseau & Ennis 2014).
 
-This completes the discrimination → ratings → ranking workflow on one common perceptual metric and accepts both hard observations and weighted probabilistic rating distributions (`soft_pmfs`, such as semantic similarity rating distributions).
+This connects discrimination, ratings, and ranking on one perceptual metric and accepts both hard observations and weighted probabilistic rating distributions (`soft_pmfs`, such as semantic similarity rating distributions).
 
-## Standard Ordered-Category Scales (`scale_type="standard"`)
+## Standard ordered-category scales (`scale_type="standard"`)
 
 For products $i = 1, \dots, P$ ($P \ge 2$) rated across ordered categories $c = 1, \dots, K$ ($K \ge 2$), each evaluation is modeled as a latent draw $X_i \sim \mathcal{N}(\delta_i, 1)$ partitioned by strictly ordered boundaries $-\infty = \tau_0 < \tau_1 < \dots < \tau_{K-1} < \tau_K = +\infty$:
 
@@ -54,7 +54,7 @@ $$P(Y_i = c \mid \delta_i, \tau) = \Phi(\tau_c - \delta_i) - \Phi(\tau_{c-1} - \
     plot(bayes)
     ```
 
-## Just-About-Right (JAR) & Relative Scales (`scale_type="jar"` / `"relative"`)
+## Just-About-Right (JAR) and relative scales (`scale_type="jar"` / `"relative"`)
 
 On an odd-category JAR or Relative-to-Reference scale with $K = 2m + 1$ ($K \ge 3$) ordered categories centered at the middle category ("Just About Right" / "Same as Reference"), each evaluation compares the perceived product $X_i \sim \mathcal{N}(\delta_i, 1)$ against the panelist's internal ideal or reference $X_0 \sim \mathcal{N}(0, 1)$. The perceived difference $D_i = X_i - X_0 \sim \mathcal{N}(\delta_i, 2)$ has variance $2$ (standard deviation $\sqrt{2}$), partitioned by $2m$ symmetric boundaries around zero:
 
@@ -65,8 +65,8 @@ with $0 < \tau_1 < \dots < \tau_m$, giving category probabilities:
 $$P(Y_i = c \mid \delta_i, \tau) = \Phi\!\left(\frac{b_c - \delta_i}{\sqrt{2}}\right) - \Phi\!\left(\frac{b_{c-1} - \delta_i}{\sqrt{2}}\right)$$
 
 - **Anchoring**: The middle category anchors ideal/reference at $\delta = 0$, so even a single product ($P = 1$) is fully identified. Leave `reference` unset (`None` / `NULL`).
-- **Ideal proportions**: `ideal_proportions` reports the predicted category probabilities at $\delta = 0$, $p_{\text{ideal}, c} = \Phi(b_c/\sqrt{2}) - \Phi(b_{c-1}/\sqrt{2})$, which are symmetric around the middle category.
-- **Exact connection to 2-AC**: When $P = 1$ and $K = 3$, both the likelihood and the default priors ($\delta_1 \sim \mathcal{N}(0, \sigma_d^2)$, $\tau_1 \sim \text{HalfNormal}(\sigma_\tau)$) match `discrim_bayes(..., method="twoac")` with a signed Normal $d'$ prior identically.
+- **Ideal proportions**: `ideal_proportions` reports the predicted category probabilities at $\delta = 0$, $p_{\text{ideal}, c} = \Phi(b_c/\sqrt{2}) - \Phi(b_{c-1}/\sqrt{2})$ in aggregate models (or population-marginal $\Phi(b_c/\sqrt{2 + \tau_{\text{subject}}^2}) - \Phi(b_{c-1}/\sqrt{2 + \tau_{\text{subject}}^2})$ per draw in hierarchical models), which are symmetric around the middle category.
+- **Exact connection to 2-AC**: When $P = 1$ and $K = 3$, the likelihood and default prior families ($\delta_1 \sim \mathcal{N}(0, \sigma_d^2)$, $\tau_1 \sim \text{HalfNormal}(\sigma_\tau)$) match `discrim_bayes(..., method="twoac")` with a signed Normal $d'$ prior (noting that `discrim_bayes` integrates over its default finite grid bounds `[-8, 8]` and `(1e-6, 5]` while `ratings_bayes` samples the unbounded priors directly).
 - **Preserved scale structure**: Empty categories are never dropped on JAR/relative scales so odd category symmetry is preserved. In `ratings_bayes(..., scale_type="jar")`, `prob_best` reports the posterior probability that each product is **closest to ideal** ($|\delta_i| = \min_j |\delta_j|$).
 
 === "Python"
@@ -97,7 +97,7 @@ $$P(Y_i = c \mid \delta_i, \tau) = \Phi\!\left(\frac{b_c - \delta_i}{\sqrt{2}}\r
     bayes$ideal_proportions
     ```
 
-## Input Formats & Weighted `soft_pmfs`
+## Input formats and weighted `soft_pmfs`
 
 Both `ratings_mle()` and `ratings_bayes()` accept:
 
@@ -137,7 +137,7 @@ Both `ratings_mle()` and `ratings_bayes()` accept:
 
 Whenever active `soft_pmfs` or non-unit `weights` are present, `is_weighted_likelihood` is `True` (`TRUE`). Always compare weighted fits against human-only data (`weight = 0`) as a sensitivity check. In `ratings_mle()`, weighted fits emit a note and omit frequentist p-values, AIC, BIC, and omnibus tests.
 
-## Frequentist Diagnostics vs. Bayesian Regularization
+## Frequentist diagnostics and Bayesian regularization
 
 `ratings_mle()` uses exact analytical gradients, exact observed Fisher information Hessians, and convex recession-cone checks to diagnose non-regular datasets before reporting Wald intervals:
 
@@ -146,13 +146,13 @@ Whenever active `soft_pmfs` or non-unit `weights` are present, `is_weighted_like
 - **Zero-variance interior products**: A product rated entirely in a single interior category (when another product spans both sides of that category) has a unique finite interior MLE and converges cleanly.
 - **Bayesian inference**: `ratings_bayes()` puts permutation-invariant Helmert priors $z \sim \mathcal{N}(0, \sigma_d^2 / 2 \, I_{P-1})$ (default $\sigma_d = 2.5$, giving every pairwise contrast SD $2.5$) on standard locations, $\delta_i \sim \mathcal{N}(0, \sigma_d^2)$ on JAR/relative locations, ordered $\mathcal{N}(0, 2)$ priors on standard boundaries, and positive-ordered $\text{HalfNormal}(2)$ priors on JAR/relative half-boundaries. Separated, zero-variance, and empty-category tables yield finite credible intervals (always inspect `diagnostics` and increase `target_accept` / `adapt_delta` if extreme separation causes any divergent transitions).
 
-## Hierarchical Panelist Scale Usage (`hierarchical_ratings_bayes()`)
+## Hierarchical panelist scale usage (`hierarchical_ratings_bayes()`)
 
 Individual panelists often differ systematically in how high or low they use a rating scale. `hierarchical_ratings_bayes()` models subject-level random intercepts (scale-usage shifts) via a non-centered parameterization:
 
 $$X_{s,i} \sim \mathcal{N}(\delta_i + u_s, \; \sigma^2), \qquad u_s = \tau_{\text{subject}} z_{\text{subject}, s}, \qquad \tau_{\text{subject}} \sim \text{HalfNormal}(\sigma_{\text{subject}}), \quad z_{\text{subject}, s} \sim \mathcal{N}(0, 1)$$
 
-Passing individual-level ratings with `subject_id` (requiring at least two active subjects) returns population `product_summary`, `boundary_summary`, `pairwise_summary`, `tau_subject_summary`, `subject_summary`, and full convergence diagnostics across PyMC (`nutpie`), native NumPyro, and CmdStan (`cmdstanr`).
+Passing individual-level ratings with `subject_id` (requiring at least two active subjects) returns population `product_summary`, `boundary_summary`, `pairwise_summary`, population-marginal `predicted_probs` and (for JAR/relative scales) population-marginal `ideal_proportions` (integrating over a random panelist's scale-usage shift via $\sqrt{\sigma^2 + \tau_{\text{subject}}^2}$ per draw so predictions compare directly to pooled observations), `tau_subject_summary`, `subject_summary`, and full convergence diagnostics across PyMC (`nutpie`), native NumPyro, and CmdStan (`cmdstanr`).
 
 === "Python"
 

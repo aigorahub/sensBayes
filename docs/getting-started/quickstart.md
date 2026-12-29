@@ -1,8 +1,8 @@
-# Quick Start
+# Quick start
 
 This guide walks through the core `sensBayes` workflows in both **Python** and **R**.
 
-## 1. Exact Bayesian Inference for 1D Protocols (Tier 1)
+## 1. Exact Bayesian inference for 1D protocols (Tier 1)
 
 Suppose a triangle test yields `18` correct identifications out of `30` trials. `discrim_bayes()` computes the exact posterior over $d'$ via mode-centered adaptive Gauss-Legendre quadrature under the default sensory prior $d' \sim \text{HalfNormal}(1.5)$ on $[0, 8]$.
 
@@ -39,7 +39,7 @@ Suppose a triangle test yields `18` correct identifications out of `30` trials. 
     plot(fit, rope = 1.0)
     ```
 
-## 2. Exact Inference for 2D Protocols (A-not-A, Same-Different, 2-AC)
+## 2. Exact inference for 2D protocols (A-not-A, Same-Different, 2-AC)
 
 For two-parameter protocols with sensitivity $d'$ and decision criterion $\tau$, `discrim_bayes()` integrates out $\tau$ conditionally along the posterior ridge $\hat{\tau}(d')$ at every quadrature node and returns the exact marginal posterior for $d'$ along with posterior moments for $\tau$.
 
@@ -96,7 +96,7 @@ For two-parameter protocols with sensitivity $d'$ and decision criterion $\tau$,
     summary(twoac_fit)
     ```
 
-## 3. Custom Priors
+## 3. Custom priors
 
 Both languages provide matching prior constructors (`HalfNormal`, `Normal`, `TruncatedNormal`, `Uniform`).
 
@@ -130,9 +130,9 @@ Both languages provide matching prior constructors (`HalfNormal`, `Normal`, `Tru
     summary(fit)
     ```
 
-## 4. Bayesian Assurance Sample-Size Planning (Python)
+## 4. Bayesian assurance sample-size planning (Python)
 
-`assurance()` computes exact discrete Bayesian assurance — the predictive probability of meeting a posterior decision criterion — or finds the smallest sample size $n$ achieving `target_assurance`, without running MCMC:
+`assurance()` computes exact discrete Bayesian assurance (the predictive probability of meeting a posterior decision criterion) or finds the smallest sample size $n$ achieving `target_assurance`, without running MCMC:
 
 ```python
 from sensbayes import Prior, assurance
@@ -150,7 +150,7 @@ plan = assurance(
 print(f"n = {plan.sample_size}, assurance = {plan.assurance:.3f}, k range = {plan.critical_k_range}")
 ```
 
-## 5. Hierarchical Panelist Models (Tier 2)
+## 5. Hierarchical panelist models (Tier 2)
 
 When panelists complete replicated trials, `hierarchical_discrim()` fits the non-centered hierarchical Thurstonian model across **PyMC 6** (`nutpie` or `numpyro`), **native NumPyro** (JAX `float64`), or **Stan** (`cmdstanr`).
 
@@ -212,9 +212,9 @@ When panelists complete replicated trials, `hierarchical_discrim()` fits the non
     prob_similar(hfit_chance, delta = 0.5)
     ```
 
-## Next Steps
+## Next steps
 
-- [Protocols & Surrogates](../guide/protocols.md) — Mathematical details of all 9 protocols and Chebyshev surrogates
-- [Tier 1 Exact Inference & Assurance](../guide/tier1.md) — Quadrature accuracy, priors, ROPE decisions, and assurance planning
-- [Tier 2 Hierarchical Models](../guide/hierarchical.md) — Multi-level panelist/session/batch/product-pair modeling and diagnostics
-- [Modeling Conventions](../guide/conventions.md) — Key semantic rules for `A-not-A`, `2-AC`, and `dprime_pop`
+- [Protocols and surrogates](../guide/protocols.md): mathematical details of all 9 protocols and Chebyshev surrogates
+- [Tier 1 exact inference and assurance](../guide/tier1.md): quadrature accuracy, priors, ROPE decisions, and assurance planning
+- [Tier 2 hierarchical models](../guide/hierarchical.md): multi-level panelist, session, batch, and product-pair modeling and diagnostics
+- [Modeling conventions](../guide/conventions.md): semantic rules for `A-not-A`, `2-AC`, and `dprime_pop`

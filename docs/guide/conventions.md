@@ -1,8 +1,8 @@
-# Modeling Conventions
+# Modeling conventions
 
 This page documents the exact parameterization and argument conventions used throughout `sensBayes` in both Python and R so you can interpret results unambiguously and avoid subtle pitfalls.
 
-## `A-not-A` Argument Semantics
+## `A-not-A` argument semantics
 
 Both Python `sensbayes.discrim_bayes(..., method="anota")` and R `sensBayes::discrim_bayes(..., method = "AnotA")` follow authoritative **`sensR::AnotA(x1, n1, x2, n2)`** semantics:
 
@@ -18,7 +18,7 @@ $$P(\text{"A"} \mid A) = \Phi(d' - \tau), \qquad P(\text{"A"} \mid \text{not-}A)
 
     In R, `sensBayes::discrim_bayes(..., method = "AnotA")` accepts either `x1, n1, x2, n2` (matching `sensR::AnotA`) or the explicit aliases `hits, n_a, false_alarms, n_not_a`.
 
-## `2-AC` Response Ordering and Signed $d'$
+## `2-AC` response ordering and signed $d'$
 
 For the 2-AC protocol (`method="twoac"` / `"2-AC"` / `"twoAC"`), counts are passed in the same order as `sensR::twoAC`:
 
@@ -34,7 +34,7 @@ Default integration bounds on $d'$ adapt automatically to the sign of `dprime_pr
 - If `dprime_prior` is non-negative (such as the default `HalfNormal(1.5)`), `dprime_bounds` defaults to `[0, 8]`.
 - If `dprime_prior` is unconstrained (such as `Prior.normal(0.0, 1.5)` / `prior_normal(0, 1.5)`), `dprime_bounds` defaults to `[-8, 8]`, allowing signed bidirectional preference inference.
 
-## Hierarchical Scale Semantics and `softplus` Floor
+## Hierarchical scale semantics and `softplus` floor
 
 In Tier 2 `hierarchical_discrim()` (identical across PyMC, NumPyro, and Stan):
 
@@ -48,12 +48,12 @@ Keep these three distinctions in mind when reading hierarchical summaries and RO
 
 `prob_similar(delta)` and `prob_different(delta)` warn when the threshold is at or below the target's lower bound. For `delta = 0` on `dprime_pop`, the difference probability is structurally 1, even under the default Normal prior.
 
-## Summary of Default Priors and Bounds
+## Summary of default priors and bounds
 
 | Model / Protocol | Parameter | Default Prior | Default Integration Bounds |
 | --- | --- | --- | --- |
-| Tier 1 — all 1D protocols | $d'$ | $\text{HalfNormal}(1.5)$ | $[0, 8]$ |
-| Tier 1 — `A-not-A` | $d'$, $\tau$ | $d' \sim \text{HalfNormal}(1.5)$, $\tau \sim \text{Normal}(0, 2)$ | $d' \in [0, 8]$ (or $[-8, 8]$ with a signed prior), $\tau \in [-5, 5]$ |
-| Tier 1 — `same-different` | $d'$, $\tau$ | $d' \sim \text{HalfNormal}(1.5)$, $\tau \sim \text{HalfNormal}(2)$ | $d' \in [0, 8]$, $\tau \in (10^{-6}, 5]$ |
-| Tier 1 — `2-AC` | $d'$, $\tau$ | $d' \sim \text{HalfNormal}(1.5)$, $\tau \sim \text{HalfNormal}(2)$ | $d' \in [0, 8]$ (or $[-8, 8]$ if unconstrained), $\tau \in (10^{-6}, 5]$ |
-| Tier 2 — `hierarchical_discrim` | $\mu_{d'}$, $\sigma_{d'}$, $\sigma_g$ | $\mu_{d'} \sim \text{Normal}(0, 1.5)$, $\sigma_{d'}, \sigma_g \sim \text{HalfNormal}(0.5)$ | MCMC (unbounded / positive) |
+| Tier 1: all 1D protocols | $d'$ | $\text{HalfNormal}(1.5)$ | $[0, 8]$ |
+| Tier 1: `A-not-A` | $d'$, $\tau$ | $d' \sim \text{HalfNormal}(1.5)$, $\tau \sim \text{Normal}(0, 2)$ | $d' \in [0, 8]$ (or $[-8, 8]$ with a signed prior), $\tau \in [-5, 5]$ |
+| Tier 1: `same-different` | $d'$, $\tau$ | $d' \sim \text{HalfNormal}(1.5)$, $\tau \sim \text{HalfNormal}(2)$ | $d' \in [0, 8]$, $\tau \in (10^{-6}, 5]$ |
+| Tier 1: `2-AC` | $d'$, $\tau$ | $d' \sim \text{HalfNormal}(1.5)$, $\tau \sim \text{HalfNormal}(2)$ | $d' \in [0, 8]$ (or $[-8, 8]$ if unconstrained), $\tau \in (10^{-6}, 5]$ |
+| Tier 2: `hierarchical_discrim` | $\mu_{d'}$, $\sigma_{d'}$, $\sigma_g$ | $\mu_{d'} \sim \text{Normal}(0, 1.5)$, $\sigma_{d'}, \sigma_g \sim \text{HalfNormal}(0.5)$ | MCMC (unbounded / positive) |

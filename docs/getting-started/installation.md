@@ -1,6 +1,6 @@
 # Installation
 
-`sensBayes` provides standalone Python (`sensbayes` 0.3.0) and R (`sensBayes` 0.3.0) packages from the same repository (`aigorahub/sensBayes`).
+`sensBayes` provides standalone Python (`sensbayes` 0.3.1) and R (`sensBayes` 0.3.1) packages from the same repository (`aigorahub/sensBayes`).
 
 ## Requirements
 
@@ -9,11 +9,11 @@
 - **R (`sensBayes`):** R `>=4.1.0` with CRAN packages `jsonlite` and `posterior`.
   Optional Tier 2 Stan backend: `cmdstanr` + CmdStan. Optional plotting backend: `ggplot2`.
 
-!!! tip "Zero-MCMC Tier 1 & Lazy Backend Imports"
-    - In Python, `import sensbayes` **never** imports `pymc`, `pytensor`, `nutpie`, `numpyro`, `jax`, or `arviz` — even when Tier 2 extras are installed. Tier 1 (`discrim_bayes`, `assurance`, `psi`, `log1m_psi`) works immediately with zero MCMC dependencies.
-    - In R, Tier 1 (`discrim_bayes`, `psi`, `log1m_psi`, `hdi`, `prob_similar`, `prob_different`, `plot`) installs and runs in pure base R with **no C++ compiler required**. `cmdstanr` is in `Suggests`. The package checks for it when running hierarchical discrimination or Tier 2 ranking. In Shiny, those checks happen on the **Panel** and **Ranking** tabs when a sampler is needed.
+!!! tip "Zero-MCMC Tier 1 and lazy backend imports"
+    - In Python, `import sensbayes` **never** imports `pymc`, `pytensor`, `nutpie`, `numpyro`, `jax`, or `arviz`, even when Tier 2 extras are installed. Tier 1 (`discrim_bayes`, `assurance`, `psi`, `log1m_psi`) works immediately with zero MCMC dependencies.
+    - In R, Tier 1 (`discrim_bayes`, `psi`, `log1m_psi`, `hdi`, `prob_similar`, `prob_different`, `plot`) installs and runs in pure base R with **no C++ compiler required**. `cmdstanr` is in `Suggests`. The package checks for it when running hierarchical discrimination, Bayesian ratings, or Tier 2 ranking. In Shiny, those checks happen on the **Panel**, **Ratings**, and **Ranking** tabs when a sampler is needed.
 
-## Clone the Repository
+## Clone the repository
 
 ```bash
 git clone https://github.com/aigorahub/sensBayes.git
@@ -22,7 +22,7 @@ cd sensBayes
 
 ## Install in Python
 
-Install directly from GitHub or from a local checkout (version 0.3.0):
+Install directly from GitHub or from a local checkout (version 0.3.1):
 
 === "GitHub (pip)"
 
@@ -58,7 +58,7 @@ Install directly from GitHub or from a local checkout (version 0.3.0):
 
 Once published on PyPI, replace the GitHub URL with `sensbayes` (e.g., `pip install sensbayes`, `pip install "sensbayes[dashboard]"`, `pip install "sensbayes[bayes]"`).
 
-### Verify Python Installation
+### Verify Python installation
 
 ```python
 import sensbayes
@@ -90,7 +90,7 @@ install.packages(
 cmdstanr::install_cmdstan(cores = 2)
 ```
 
-### Verify R Installation
+### Verify R installation
 
 ```r
 library(sensBayes)
@@ -121,6 +121,6 @@ sensBayes::run_app()
 See [Interactive dashboards](../guide/dashboards.md) for the optional sampling
 dependencies and launch arguments.
 
-## Next Steps
+## Next steps
 
 Continue to the [Quick Start](quickstart.md) guide for side-by-side Python and R examples covering 1D/2D protocols, custom priors, Bayesian assurance, and hierarchical panelist models.

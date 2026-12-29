@@ -45,9 +45,7 @@ def shared_test_cases() -> dict:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
-# =============================================================================
 # Lazy-Import Isolation WITH [bayes] Extras Installed
-# =============================================================================
 
 
 @pytest.mark.bayes_pymc
@@ -77,9 +75,7 @@ def test_lazy_import_isolation_with_bayes_extras_installed() -> None:
     assert "LAZY_WITH_EXTRAS_OK" in proc.stdout
 
 
-# =============================================================================
 # Autodiff Gradient Continuity Across d'=8 (PyTensor & JAX)
-# =============================================================================
 
 
 @pytest.mark.bayes_pymc
@@ -328,9 +324,7 @@ def test_pymc_numpyro_uses_public_pm_sample_and_supports_chains_gt_devices() -> 
     gc.collect()
 
 
-# =============================================================================
 # Fast Smoke Tests (2 x 300/400): API, ArviZ 1.x, Extra Effects, Normal mu_prior
-# =============================================================================
 
 
 @pytest.mark.bayes_pymc
@@ -491,9 +485,7 @@ def test_extra_random_effects_and_unconstrained_mu_prior(
     gc.collect()
 
 
-# =============================================================================
 # Full 4 x 2,000 Convergence, 3-SD Recovery & Combined-MCSE Parity
-# =============================================================================
 
 
 @pytest.mark.slow

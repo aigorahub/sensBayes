@@ -1,13 +1,30 @@
-# sensBayes 0.3.0
+# sensBayes 0.3.1
 
 * Initial CRAN release.
+* Added the **Ratings** tab to the local 'Shiny' dashboard (`run_app()`),
+  bringing full seven-workflow parity (hedonic and JAR/relative presets, wide
+  and long CSV upload, automatic aggregate MLE preview, on-demand Bayesian and
+  hierarchical subject-effect 'Stan' fits, plots, CSV exports, and runnable R
+  code).
+* Hierarchical ratings `predicted_probs` and `ideal_proportions` now use
+  population-marginal scale `sqrt(sigma^2 + tau_subject^2)` per draw, and
+  JAR/relative baseline labels guarantee uniqueness when product names collide
+  with `"Ideal"` or `"Ideal (0)"` (or `"Reference"` / `"Reference (0)"`).
+* Improved `ratings_mle()` likelihood-ratio stability via centered cell
+  deviances for extreme counts and rejected simultaneous `count`/`counts` or
+  `weight`/`weights` columns in long data.
+
+# sensBayes 0.3.0
+
+* Pre-CRAN GitHub release.
 * Exact mode-centered adaptive Gauss-Legendre quadrature (`discrim_bayes()`)
   in pure base R for six one-dimensional forced-choice protocols (`twoAFC`,
   `threeAFC`, `duotrio`, `triangle`, `tetrad`, `hexad`) and three
   two-dimensional criterion protocols (`AnotA`, `samediff`, `twoAC`),
   including equal-covariance multidimensional discrimination (`dim = 2, 3`)
   for `tetrad`, `triangle`, `duotrio`, and `samediff`.
-* Shared degree-32 Chebyshev psychometric surrogates (`psi()`, `log1m_psi()`,
+* Shared degree-32 Chebyshev psychometric surrogates for `dim = 1` and
+  degree-56 log-failure surrogates for `dim = 2, 3` (`psi()`, `log1m_psi()`,
   `get_surrogate_spec()`, `p_guess()`, `normalize_protocol()`) with
   C1-smooth exponential tails.
 * Prior constructors (`prior_half_normal()`, `prior_normal()`,
@@ -26,5 +43,6 @@
   datasets (`ennis2013_table3()`, `mckeon_gifts()`).
 * S3 posterior methods (`summary()`, `print()`, `plot()`, `hdi()`,
   `prob_different()`, `prob_similar()`), optional Tier 2 hierarchical 'Stan'
-  modeling (`hierarchical_discrim()`, `hierarchical_ranking_bayes()`) via
-  'cmdstanr', and an optional local 'Shiny' dashboard (`run_app()`).
+  modeling (`hierarchical_discrim()`, `hierarchical_ranking_bayes()`,
+  `hierarchical_ratings_bayes()`) via 'cmdstanr', and an optional local 'Shiny'
+  dashboard (`run_app()`).

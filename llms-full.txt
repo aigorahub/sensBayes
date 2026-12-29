@@ -5,7 +5,7 @@ The examples use invented counts. Set the action standard before applying them t
 
 ## Installation
 
-To explore all six workflows in a browser with non-confidential data before installing, open https://sensbayes.aigora.ai.
+To explore all seven workflows in a browser with non-confidential data before installing, open https://sensbayes.aigora.ai.
 
 Python 3.12 and 3.13 are tested. Choose the dashboard extra if you want the local UI.
 
@@ -45,6 +45,7 @@ R requires 4.1 or newer. Install `cmdstanr` from
 | Label each sample A or Not-A | `anota` | `hits, n_a, false_alarms, n_not_a` |
 | Call each pair same or different | `samediff` | `data` in order ss, ds, sd, dd |
 | Choose A, no preference, or B | `twoac` | `data` in order A, no preference, B |
+| Rate products on an ordered or JAR/relative scale | `ratings_mle`, `ratings_bayes`, `hierarchical_ratings_bayes` | `counts` or `data`/`product`+`rating`, `scale_type`, optional `soft_pmfs` |
 | Rank every presented product | `ranking_bayes`, `ranking_mle` | `rankings, counts, order` |
 
 For forced choice, use integer counts with a positive total and
@@ -57,7 +58,7 @@ in the input when the analysis needs subject-level variation.
 - In same-different, the first letter is the response and the second is truth.
   `ss` means same on a same pair, `ds` different on a same pair,
   `sd` same on a different pair, and `dd` different on a different pair.
-  Python additionally accepts `nsamesame, ndiffsame, nsamediff, ndiffdiff`.
+  Python also accepts `nsamesame, ndiffsame, nsamediff, ndiffdiff`.
   In R use `data=c(ss, ds, sd, dd)`.
 - For 2-AC, use `data=[n_a, n_no_pref, n_b]` in Python and
   `data=c(n_a, n_no_pref, n_b)` in R. Keep the middle count. Positive d-prime
@@ -67,57 +68,17 @@ in the input when the analysis needs subject-level variation.
 
 ## Model and reporting choices
 
-Use Tier 1 for unreplicated discrimination and two- or three-product aggregate
-rankings under equal dependency. For repeated forced-choice tests with panelist
-variation, use `hierarchical_discrim`. Three criterion protocols use Tier 1.
-For subject-level rankings, use `hierarchical_ranking_bayes`. Aggregate ranking
-with free dependency or more than three products also uses Tier 2.
-Check R-hat, bulk and tail effective sample size, and divergences on Tier 2.
-Investigate R-hat above 1.01, bulk or tail ESS below 100 per chain,
-or any divergence. Flag unavailable diagnostics.
+Use Tier 1 for unreplicated discrimination and two- or three-product aggregate rankings under equal dependency. Use `hierarchical_discrim` for repeated forced-choice tests with panelist variation, `hierarchical_ranking_bayes` for subject-level rankings, and `hierarchical_ratings_bayes` for subject scale-usage shifts. Three criterion protocols use Tier 1; aggregate ranking with free dependency or more than three products uses Tier 2. Check R-hat (<= 1.01), bulk and tail ESS (>= 100 per chain), and divergences (0) on Tier 2; flag unavailable diagnostics.
 
-Set the smallest actionable difference, `delta`, before looking at results.
-Report both posterior decision probabilities at that same threshold alongside
-the classical exact test when applicable. A nonsignificant p-value leaves
-parity unresolved. Separate a credible interval for the fitted posterior from a confidence
-interval for a frequentist procedure. On signed scales, `prob_similar` gives
-the directional P(d' < delta). Practical similarity is P(|d'| < delta)
-and practical difference is P(|d'| > delta). Use `interpret()` to report both.
-The default hierarchical discrimination summaries concern population-median
-d-prime. The latent `mu_dprime` is on a different scale.
+Set the smallest actionable difference (`delta`) before looking at results. Report both posterior decision probabilities at `delta` alongside exact frequentist tests when applicable; a nonsignificant p-value leaves parity unresolved. Separate credible intervals from frequentist confidence intervals. On signed scales, `prob_similar` gives directional P(d' < delta), while practical similarity is P(|d'| < delta) and practical difference is P(|d'| > delta) (`interpret()` reports both). Hierarchical discrimination defaults to population-median `dprime_pop`, whereas latent `mu_dprime` is on the pre-softplus scale.
 
-Use historical borrowing only for internal R&D decisions. Borrowed evidence
-must never stand alone for regulatory claim substantiation. Confirm the old
-studies are comparable, check conflict against the new result, calculate prior
-effective sample size in the new protocol, and retain a current-data-only fit.
-The robust component has its own weight. Historical weight is one minus that
-weight. Its posterior weight can move when the new data disagree. A large
-Bayes factor for the broad component flags potential conflict. A weight change
-and a prior-size estimate answer different questions.
+Use historical borrowing only for internal R&D decisions, never standalone for regulatory claim substantiation. Verify comparability, check conflict against the new result, compute prior effective sample size in the new protocol, and retain a current-data-only fit. The robust component carries weight `robust_weight` (historical weight `1 - robust_weight`) and adapts when new data disagree; a large conflict Bayes factor flags prior-data conflict.
 
-Rankings are complete for the displayed set. An incomplete block contains
-fewer products than the study overall and still ranks every presented product.
-Use `order="high_to_low"` to enter best-to-worst rankings. Default
-`order="low_to_high"` lists worst-to-best. `dependency="equal"` fixes thresholds
-and supports mixed block sizes. `dependency="free"` learns thresholds and
-requires the same active block size, at least three, throughout. Blocks of up
-to 12 items can be normalized. Full sampling was benchmarked through eight.
-A named `reference` sets that product at zero. The default is the first product.
-Use `reference="mean"` to center unless a product is literally named mean.
+Rankings are complete for each displayed block (incomplete blocks contain fewer products than the study overall). Default `order="low_to_high"` runs worst-to-best (`order="high_to_low"` runs best-to-worst). `dependency="equal"` fixes thresholds across mixed block sizes; `dependency="free"` learns thresholds for one uniform block size `>= 3`. Blocks up to 12 items normalize exactly (full sampling benchmarked through 8). `reference` defaults to the first product (`reference="mean"` centers unless a product is named `mean`).
 
-Compare `ranking_bayes` with `ranking_mle` for aggregate human data. On separated
-or disconnected data, the fitted posterior can depend strongly on priors.
-A disconnected comparison graph leaves offsets between components unidentified
-by the data. Free dependency suppresses the omnibus equal-location p-value.
-Both ranking functions accept `soft_pmfs`. In Python, each dictionary has
-`items`, a `probs` dictionary keyed by permutation tuples, optional `weight`,
-and `subject_id` for hierarchical fits. In R, use a list with `items`,
-`permutations`, `probs`, and the same optional fields. Each distribution sums
-to one. Hard counts multiply hard row weights. Zero weight drops the record.
-Always compare weight zero with positive weights and report how conclusions
-change. Weighted pseudo-likelihood results do not support ordinary evidence
-comparisons across weighting schemes. The MLE suppresses p-values for weighted
-results.
+Compare `ratings_bayes` with `ratings_mle` on standard and JAR/relative scales (`scale_type="jar"` or `"relative"`). JAR/relative scales require odd `K >= 3` categories, `reference=None`, and explicit `n_categories`/`categories` on long data; `hierarchical_ratings_bayes` adds non-centered subject scale-usage intercepts and population-marginal `predicted_probs`.
+
+Compare `ranking_bayes` with `ranking_mle` for aggregate human data. Separated or disconnected data rely on priors; free dependency suppresses the omnibus equal-location p-value. Both ranking and ratings accept `soft_pmfs` (always compare weight 0 against positive weights; weighted pseudo-likelihoods suppress frequentist MLE p-values).
 
 ## Python signatures
 
@@ -157,6 +118,20 @@ hierarchical_ranking_bayes(rankings=None, *, subject_id=None, counts=None, weigh
 ranking_mle(rankings=None, *, counts=None, weights=None, soft_pmfs=None,
             products=None, reference=None, dependency="equal", order="low_to_high",
             delta=None, conf_level=0.95)
+ratings_mle(counts=None, *, data=None, product=None, rating=None, weights=None,
+            soft_pmfs=None, products=None, categories=None, n_categories=None,
+            reference=None, scale_type="standard", delta=None, conf_level=0.95)
+ratings_bayes(counts=None, *, data=None, product=None, rating=None, weights=None,
+              soft_pmfs=None, products=None, categories=None, n_categories=None,
+              reference=None, scale_type="standard", dprime_prior=None, tau_prior=None,
+              delta=None, hdi_prob=0.95, backend="auto", sampler=None, chains=4,
+              tune=1000, draws=2000, target_accept=0.95, random_seed=None, cores=None)
+hierarchical_ratings_bayes(data=None, *, product=None, rating=None, subject_id=None,
+                           weights=None, soft_pmfs=None, products=None, categories=None,
+                           n_categories=None, reference=None, scale_type="standard",
+                           mu_prior=None, tau_prior=None, sigma_prior=None, delta=None,
+                           hdi_prob=0.95, backend="auto", sampler=None, chains=4, tune=1000,
+                           draws=2000, target_accept=0.95, random_seed=None, cores=None)
 interpret(result, delta=None, prob=None)
 HalfNormal(scale=1.5)
 Normal(loc=0.0, scale=2.0)
@@ -221,6 +196,20 @@ hierarchical_ranking_bayes(rankings=NULL, subject_id=NULL, counts=NULL, weights=
 ranking_mle(rankings=NULL, counts=NULL, weights=NULL, soft_pmfs=NULL, products=NULL,
             reference=NULL, dependency=c("equal", "free"), order=c("low_to_high", "high_to_low"),
             delta=NULL, conf_level=0.95)
+ratings_mle(counts=NULL, data=NULL, product=NULL, rating=NULL, weights=NULL, soft_pmfs=NULL,
+            products=NULL, categories=NULL, n_categories=NULL, reference=NULL,
+            scale_type=c("standard", "jar", "relative"), delta=NULL, conf_level=0.95)
+ratings_bayes(counts=NULL, data=NULL, product=NULL, rating=NULL, weights=NULL, soft_pmfs=NULL,
+              products=NULL, categories=NULL, n_categories=NULL, reference=NULL,
+              scale_type=c("standard", "jar", "relative"), dprime_prior=NULL, tau_prior=NULL,
+              delta=NULL, hdi_prob=.95, iter_warmup=1000L, iter_sampling=2000L, chains=4L,
+              parallel_chains=NULL, adapt_delta=.95, seed=NULL, refresh=0L)
+hierarchical_ratings_bayes(data=NULL, product=NULL, rating=NULL, subject_id=NULL, weights=NULL,
+                           soft_pmfs=NULL, products=NULL, categories=NULL, n_categories=NULL,
+                           reference=NULL, scale_type=c("standard", "jar", "relative"),
+                           mu_prior=NULL, tau_prior=NULL, sigma_prior=NULL, delta=NULL,
+                           hdi_prob=.95, iter_warmup=1000L, iter_sampling=2000L, chains=4L,
+                           parallel_chains=NULL, adapt_delta=.95, seed=NULL, refresh=0L)
 interpret(x, ...)
 prior_half_normal(scale=1.5)
 prior_normal(loc=0, scale=2.0)
@@ -428,5 +417,6 @@ for (weight in c(0, .25, 1)) {
 - [Guide to AI assistants](https://aigorahub.github.io/sensBayes/guide/ai-assistants/)
 - [Python API](https://aigorahub.github.io/sensBayes/api/python/)
 - [R API](https://aigorahub.github.io/sensBayes/api/r/)
+- [Ordered-category ratings guide](https://aigorahub.github.io/sensBayes/guide/ratings/)
 - [Ranking guide](https://aigorahub.github.io/sensBayes/guide/ranking/)
 - [Historical priors and assurance](https://aigorahub.github.io/sensBayes/guide/historical-priors/)

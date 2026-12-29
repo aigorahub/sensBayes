@@ -1,9 +1,10 @@
 # sensbayes
 
 Bayesian Thurstonian models for sensory discrimination, historical borrowing,
-and ranking in Python. Fit individual studies with adaptive quadrature,
-compare Bayesian and frequentist ranking models, or run hierarchical panelist
-models with PyMC or NumPyro.
+ordered-category ratings, and ranking in Python. Fit individual studies with
+adaptive quadrature, analyze standard or Just-About-Right (JAR) rating scales,
+compare Bayesian and frequentist models, or run hierarchical panelist models
+with PyMC or NumPyro.
 
 ## Start with your study
 
@@ -40,7 +41,8 @@ pip install "sensbayes[bayes] @ git+https://github.com/aigorahub/sensBayes.git#s
 Core installation supports exact quadrature across one- and multidimensional
 discrimination protocols (`dim = 1, 2, 3` for Tetrad, Triangle, Duo-Trio, and
 Same-Different), posterior summaries, historical meta-analytic-predictive (MAP)
-borrowing, ranking, and Bayesian sample-size planning.
+borrowing, ordered-category ratings MLE, ranking, and Bayesian sample-size
+planning.
 [Protocol rules and multidimensional models](https://aigorahub.github.io/sensBayes/guide/protocols/#equal-covariance-sensory-dimensions)
 
 ```python
@@ -49,10 +51,30 @@ from sensbayes import discrim_bayes
 fit = discrim_bayes(18, 30, method="triangle")
 print(fit.summary())
 
-# Equal-covariance multidimensional discrimination (dim = 2 or 3)
 fit_2d = discrim_bayes(20, 30, method="tetrad", dim=2)
 print(fit_2d.summary())
 ```
+
+## Ordered-category ratings
+
+```python
+from sensbayes import ratings_bayes, ratings_mle
+
+counts = [[2, 4, 3, 5, 8, 5, 7], [4, 5, 3, 2, 3, 1, 3]]
+mle = ratings_mle(counts, products=["Ref", "Test"], delta=0.5)
+print(mle.product_summary)
+
+jar_mle = ratings_mle([10, 15, 20, 25, 18], scale_type="jar", delta=0.5)
+print(jar_mle.ideal_proportions)
+```
+
+`ratings_mle()` runs with zero MCMC dependencies on standard ordered scales and
+Just-About-Right (`scale_type="jar"`) or Relative-to-Reference
+(`scale_type="relative"`) scales, with exact analytical gradients, observed
+Fisher information, and separation diagnostics. Use `ratings_bayes()` for
+Bayesian inference and `hierarchical_ratings_bayes()` for panelist scale-usage
+intercepts, including weighted `soft_pmfs`.
+[Ordered-category ratings guide](https://aigorahub.github.io/sensBayes/guide/ratings/)
 
 ## Bayesian ranking
 
@@ -80,7 +102,9 @@ sensbayes-dashboard
 
 Open **Compare** to see exact frequentist tests and a confidence interval alongside the Bayesian estimate and the chance that d′ exceeds your threshold. The five presets range from all correct to below chance. **Details** includes code that reproduces both columns.
 
-Use **A-not-A and similar** for A-not-A, same-different, or 2-AC counts. In **Priors and protocols**, choose **Use past tests** to compare an updated fit with one based on the new test alone. **Sample size** compares exact Frequentist power and Bayesian assurance. Add the `bayes` extra to run hierarchical fits from **Panel** or Tier 2 in **Ranking**.
+Use **A-not-A and similar** for A-not-A, same-different, or 2-AC counts. In **Priors and protocols**, choose **Use past tests** to compare an updated fit with one based on the new test alone. **Sample size** compares exact Frequentist power and Bayesian assurance. Add the `bayes` extra to run hierarchical fits from **Panel**, Bayesian models in **Ratings**, or Tier 2 in **Ranking**.
+
+**Ratings** covers standard ordered, Just-About-Right (JAR), and Relative-to-Reference scales with five presets and a paste or upload editor for wide (`product,<cat1>,...`) or long (`product,rating[,count,weight,subject_id]`) CSVs. Aggregate studies preview the frequentist MLE with no sampler installed; install `sensbayes[bayes]` and choose **Run ratings model** for Bayesian aggregate or hierarchical subject scale-usage fits. [Dashboard guide and CSV limits](https://aigorahub.github.io/sensBayes/guide/dashboards/#analyze-a-ratings-study)
 
 **Ranking** has five presets and a paste or upload editor for
 `ranking,count[,weight,subject_id]` CSVs. It automatically fits

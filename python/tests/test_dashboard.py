@@ -2309,3 +2309,706 @@ def test_apptest_panel_ids_are_literal_and_display_has_no_negative_zero(monkeypa
         r"\`p2\`",
     ]
     assert h.parse_hierarchical_csv(csv)["panelist_id"].tolist() == ["*p_one*", "`p2`"]
+
+
+def _mock_ratings_bayes_fit(
+    products=("Ref", "Test"),
+    categories=("1", "2", "3", "4", "5"),
+    scale_type="standard",
+    reference="Ref",
+    hierarchical=False,
+    include_ideal=False,
+):
+    from sensbayes import BayesRatingsResult
+
+    n_prod = len(products)
+    n_cat = len(categories)
+    prod_df = pd.DataFrame(
+        {
+            "product": list(products),
+            "rating_mean": [3.0 + 0.5 * i for i in range(n_prod)],
+            "mean": [
+                0.0 if (scale_type == "standard" and i == 0) else 0.4 * (i + 1)
+                for i in range(n_prod)
+            ],
+            "sd": [
+                0.0 if (scale_type == "standard" and i == 0) else 0.25
+                for i in range(n_prod)
+            ],
+            "median": [
+                0.0 if (scale_type == "standard" and i == 0) else 0.4 * (i + 1)
+                for i in range(n_prod)
+            ],
+            "hdi_low": [
+                0.0 if (scale_type == "standard" and i == 0) else 0.4 * (i + 1) - 0.5
+                for i in range(n_prod)
+            ],
+            "hdi_high": [
+                0.0 if (scale_type == "standard" and i == 0) else 0.4 * (i + 1) + 0.5
+                for i in range(n_prod)
+            ],
+            "prob_best": [1.0 / n_prod] * n_prod,
+        }
+    )
+    bound_df = pd.DataFrame(
+        {
+            "boundary": [f"tau_{k + 1}" for k in range(n_cat - 1)],
+            "mean": [-1.2 + 0.8 * k for k in range(n_cat - 1)],
+            "sd": [0.15] * (n_cat - 1),
+            "median": [-1.2 + 0.8 * k for k in range(n_cat - 1)],
+            "hdi_low": [-1.5 + 0.8 * k for k in range(n_cat - 1)],
+            "hdi_high": [-0.9 + 0.8 * k for k in range(n_cat - 1)],
+        }
+    )
+    pair_rows = []
+    if scale_type in ("jar", "relative"):
+        root = "Ideal" if scale_type == "jar" else "Reference"
+        base = root
+        if base in products:
+            base = f"{root} (0)"
+        suffix = 2
+        while base in products:
+            base = f"{root} (0, {suffix})"
+            suffix += 1
+        for i, p in enumerate(products):
+            pair_rows.append(
+                {
+                    "product_a": p,
+                    "product_b": base,
+                    "mean": 0.2 * (i + 1),
+                    "sd": 0.2,
+                    "median": 0.2 * (i + 1),
+                    "hdi_low": -0.2 + 0.2 * i,
+                    "hdi_high": 0.6 + 0.2 * i,
+                    "prob_greater": 0.91 if i == 0 else 0.12,
+                    "prob_similar": 0.45,
+                    "prob_different": 0.55,
+                }
+            )
+    for i in range(n_prod):
+        for j in range(i + 1, n_prod):
+            pair_rows.append(
+                {
+                    "product_a": products[i],
+                    "product_b": products[j],
+                    "mean": -0.35,
+                    "sd": 0.2,
+                    "median": -0.35,
+                    "hdi_low": -0.75,
+                    "hdi_high": 0.05,
+                    "prob_greater": 0.22,
+                    "prob_similar": 0.65,
+                    "prob_different": 0.35,
+                }
+            )
+    pred_rows = [
+        {
+            "product": p,
+            "category": c,
+            "observed_prob": 1.0 / n_cat,
+            "predicted_prob": 1.0 / n_cat,
+        }
+        for p in products
+        for c in categories
+    ]
+    ideal_df = (
+        pd.DataFrame(
+            {
+                "category": list(categories),
+                "mean": [1.0 / n_cat] * n_cat,
+                "sd": [0.02] * n_cat,
+                "median": [1.0 / n_cat] * n_cat,
+                "hdi_low": [max(0.0, 1.0 / n_cat - 0.05)] * n_cat,
+                "hdi_high": [min(1.0, 1.0 / n_cat + 0.05)] * n_cat,
+            }
+        )
+        if include_ideal or scale_type in ("jar", "relative")
+        else None
+    )
+    tau_subj_df = (
+        pd.DataFrame(
+            {
+                "mean": [0.62],
+                "sd": [0.14],
+                "median": [0.60],
+                "hdi_low": [0.36],
+                "hdi_high": [0.91],
+            }
+        )
+        if hierarchical
+        else None
+    )
+    subj_df = (
+        pd.DataFrame(
+            {
+                "subject_id": ["01", "NA"],
+                "mean": [-0.3, 0.3],
+                "sd": [0.2, 0.2],
+                "median": [-0.3, 0.3],
+                "hdi_low": [-0.7, -0.1],
+                "hdi_high": [0.1, 0.7],
+            }
+        )
+        if hierarchical
+        else None
+    )
+    return BayesRatingsResult(
+        products=tuple(products),
+        categories=tuple(categories),
+        scale_type=scale_type,
+        reference=reference,
+        engine="numpyro",
+        sampler=None,
+        is_hierarchical=hierarchical,
+        is_weighted_likelihood=False,
+        product_summary=prod_df,
+        boundary_summary=bound_df,
+        pairwise_summary=pd.DataFrame(pair_rows),
+        predicted_probs=pd.DataFrame(pred_rows),
+        ideal_proportions=ideal_df,
+        tau_subject_summary=tau_subj_df,
+        subject_summary=subj_df,
+        diagnostics={
+            "divergences": 0,
+            "max_rhat": 1.003,
+            "min_ess_bulk": 850,
+            "min_ess_tail": 780,
+            "n_chains": 4,
+        },
+        hdi_prob=0.95,
+    )
+
+
+def test_ratings_presets_and_cross_language_hierarchy_fixture():
+    presets = h.ratings_presets()
+    assert list(presets) == [
+        "7-point hedonic (2 products)",
+        "9-point hedonic (4 products)",
+        "5-point JAR sweetness (single product)",
+        "5-point JAR sweetness (3 formulations)",
+        "Panelist scale usage (hierarchical)",
+    ]
+    assert presets["7-point hedonic (2 products)"].products == ("Ref", "Test")
+    assert presets["7-point hedonic (2 products)"].effective_trials == 55
+    assert presets["9-point hedonic (4 products)"].n_categories == 9
+    assert presets["5-point JAR sweetness (single product)"].products == ("Product 1",)
+    assert presets["5-point JAR sweetness (single product)"].categories == (
+        "Much too low",
+        "Slightly too low",
+        "Just about right",
+        "Slightly too high",
+        "Much too high",
+    )
+    assert presets["5-point JAR sweetness (3 formulations)"].products == (
+        "Low Sugar",
+        "Target",
+        "High Sugar",
+    )
+    hier = presets["Panelist scale usage (hierarchical)"]
+    assert hier.format == "long"
+    assert hier.products == ("A", "B", "C")
+    assert hier.n_categories == 5
+    assert hier.subjects == tuple(f"S{i:02d}" for i in range(1, 13))
+    assert len(hier.rows) == 108
+    # Pin exact floor-division rows shared with R.
+    assert hier.rows[:6] == (
+        ("A", 1, 1, 1.0, "S01"),
+        ("A", 1, 1, 1.0, "S01"),
+        ("A", 1, 1, 1.0, "S01"),
+        ("B", 2, 1, 1.0, "S01"),
+        ("B", 2, 1, 1.0, "S01"),
+        ("B", 2, 1, 1.0, "S01"),
+    )
+    assert hier.rows[-3:] == (
+        ("C", 4, 1, 1.0, "S12"),
+        ("C", 5, 1, 1.0, "S12"),
+        ("C", 5, 1, 1.0, "S12"),
+    )
+    for name in list(presets)[:4]:
+        scale = h.RATINGS_PRESET_SCALES[name]
+        mle, _ = h.cached_ratings_mle(presets[name], h.RatingsOptions(scale_type=scale))
+        assert mle.converged, name
+
+
+def test_ratings_csv_wide_long_blank_lines_and_preview_collisions():
+    wide_csv = (
+        "\ufeffproduct,Product,5,4,3\r\n"
+        "\r\n"
+        '"=1+1",2,4,5,3\r\n'
+        "\r\n"
+        '"O\'Neil <script>",4,3,2,5\r\n'
+        "\r\n"
+    )
+    wide = h.parse_ratings_csv(wide_csv, scale_type="standard")
+    assert wide.format == "wide"
+    assert wide.products == ("=1+1", "O'Neil <script>")
+    assert wide.categories == ("Product", "5", "4", "3")
+    preview = wide.preview()
+    assert list(preview.columns) == ["Product", "Product", "5", "4", "3"]
+    assert preview.iloc[0].tolist() == ["=1+1", 2, 4, 5, 3]
+    html_table = preview.to_html(index=False, escape=True)
+    assert html_table.count("<th>Product</th>") == 2
+    assert "<td>=1+1</td>" in html_table
+    assert "O'Neil &lt;script&gt;" in html_table
+
+    long_csv = (
+        "\ufeffproduct,rating,count,weight,subject_id\n"
+        "\n"
+        "A,1,2,0.5,01\n"
+        "A,3,1,1,1\n"
+        "B,2,3,1,NA\n"
+        "B,5,0,1,S0\n"
+        "B,4,2,1,01\n\n"
+    )
+    assert h.is_long_ratings_csv(long_csv)
+    assert not h.is_long_ratings_csv(wide_csv)
+    long_std = h.parse_ratings_csv(long_csv, scale_type="standard")
+    assert long_std.format == "long"
+    assert long_std.n_categories == 4
+    assert long_std.subjects == ("01", "1", "NA")
+    long_jar = h.parse_ratings_csv(long_csv, scale_type="jar", n_categories=5)
+    assert long_jar.n_categories == 5
+
+
+@pytest.mark.parametrize(
+    "source,scale,k",
+    [
+        (b"product,1,2\nA,1,2\x00\nB,2,1", "standard", None),
+        (b"product,1,2\nA,1,2\xff\nB,2,1", "standard", None),
+        ("x" * 512_001, "standard", None),
+        ("\nproduct,1,2\nA,1,2\nB,2,1", "standard", None),
+        ("\ufeff\ufeffproduct,1,2\nA,1,2\nB,2,1", "standard", None),
+        ('product,1,2\n"A"x,1,2\nB,2,1', "standard", None),
+        ('product,"1\n2",3\nA,1,2\nB,2,1', "standard", None),
+        ('product,1,2\n"A\nB",1,2\nC,2,1', "standard", None),
+        ("product,1,1\nA,1,2\nB,2,1", "standard", None),
+        ("product,1,2\nA,1,2\nA,2,1", "standard", None),
+        ("product,1,2\nA,0,0\nB,2,1", "standard", None),
+        ("product,1,2\nA,1,2", "standard", None),
+        ("product,1,2,3,4\nA,1,2,3,4\nB,4,3,2,1", "jar", None),
+        ("product,rating\nA,0\nB,2", "standard", None),
+        ("product,rating\nA,6\nB,2", "standard", 5),
+        ("product,rating\nA,1\nB,3", "jar", None),
+        ("product,rating\nA,1\nB,3", "jar", 4),
+        ("product,rating,extra\nA,1,x\nB,2,y", "standard", None),
+        ("product,rating,weight\nA,1,1e-999\nB,2,1", "standard", None),
+        ("product,rating,count\nA,1,1e0\nB,2,1", "standard", None),
+        ("product,rating,count\nA,1,2147483648\nB,2,1", "standard", None),
+        (
+            "product,rating\n" + "A,1\nB,2\n" * 1001,
+            "standard",
+            2,
+        ),
+        (
+            "product,1,2\n" + "".join(f"P{i},1,2\n" for i in range(13)),
+            "standard",
+            None,
+        ),
+        (
+            "product,rating,subject_id\n"
+            + "".join(f"A,1,S{i}\n" for i in range(201))
+            + "B,2,S0\n",
+            "standard",
+            2,
+        ),
+    ],
+)
+def test_ratings_csv_rejects_invalid_inputs(source, scale, k):
+    with pytest.raises(ValueError):
+        h.parse_ratings_csv(source, scale_type=scale, n_categories=k)
+
+
+def test_ratings_reference_mean_and_solver_zero_dust():
+    from dataclasses import replace
+
+    first_mean = h.parse_ratings_csv("product,1,2,3\nmean,2,5,3\nTest,4,3,3\n")
+    assert "center:mean" not in h.ratings_reference_choices(first_mean.products)
+    opts = h.RatingsOptions(scale_type="standard", reference_key="item:0")
+    mle, _ = h.cached_ratings_mle(first_mean, opts)
+    assert mle.converged
+    assert mle.reference == "mean"
+    assert h.format_ratings_reference(mle.reference, "standard", mle.products) == "mean"
+
+    second_mean = h.parse_ratings_csv("product,1,2,3\nRef,4,3,3\nmean,2,5,3\n")
+    opts2 = h.RatingsOptions(scale_type="standard", reference_key="item:1")
+    mle2, _ = h.cached_ratings_mle(second_mean, opts2)
+    assert mle2.converged
+    assert mle2.reference == "mean"
+    assert (
+        h.format_ratings_reference(mle2.reference, "standard", mle2.products) == "mean"
+    )
+
+    normal_data = h.ratings_presets()["7-point hedonic (2 products)"]
+    opts_cen = h.RatingsOptions(scale_type="standard", reference_key="center:mean")
+    mle_cen, _ = h.cached_ratings_mle(normal_data, opts_cen)
+    assert (
+        h.format_ratings_reference(mle_cen.reference, "standard", mle_cen.products)
+        == "Mean (zero-sum)"
+    )
+
+    # Zero-dust clamping on product/pairwise/boundary display and export.
+    dust_mle = replace(
+        mle,
+        product_summary=mle.product_summary.assign(estimate=[-1e-15, 5e-14]),
+    )
+    exported = h.ratings_product_export(None, dust_mle, 0.95)
+    assert exported["mle_estimate"].tolist() == [0.0, 0.0]
+    assert not np.signbit(exported["mle_estimate"]).any()
+    displayed = h.ratings_product_table(None, dust_mle, 0.95)
+    assert displayed["MLE d′"].tolist() == ["0.00", "0.00"]
+
+
+@pytest.mark.parametrize(
+    ("csv_text", "expected_rows"),
+    [
+        # Bottom empty category ("1" dropped)
+        (
+            "product,1,2,3,4,5\nRef,0,5,8,6,4\nTest,0,8,7,5,3\n",
+            [
+                ("tau_1 (1 | 2)", "—"),
+                ("tau_2 (2 | 3)", "finite"),
+                ("tau_3 (3 | 4)", "finite"),
+                ("tau_4 (4 | 5)", "finite"),
+            ],
+        ),
+        # Top empty category ("5" dropped)
+        (
+            "product,1,2,3,4,5\nRef,4,6,8,5,0\nTest,6,7,5,4,0\n",
+            [
+                ("tau_1 (1 | 2)", "finite"),
+                ("tau_2 (2 | 3)", "finite"),
+                ("tau_3 (3 | 4)", "finite"),
+                ("tau_4 (4 | 5)", "—"),
+            ],
+        ),
+        # Interior empty category ("3" dropped -> merged cut "MLE (2 | 4)" appended)
+        (
+            "product,1,2,3,4,5\nRef,4,7,0,6,5\nTest,7,6,0,5,3\n",
+            [
+                ("tau_1 (1 | 2)", "finite"),
+                ("tau_2 (2 | 3)", "—"),
+                ("tau_3 (3 | 4)", "—"),
+                ("tau_4 (4 | 5)", "finite"),
+                ("MLE (2 | 4)", "finite"),
+            ],
+        ),
+    ],
+)
+def test_ratings_boundary_alignment_across_empty_category_drops(
+    csv_text, expected_rows
+):
+    data = h.parse_ratings_csv(csv_text, scale_type="standard")
+    mle, _ = h.cached_ratings_mle(data, h.RatingsOptions(scale_type="standard"))
+    assert mle.converged
+    bayes = _mock_ratings_bayes_fit(
+        products=("Ref", "Test"),
+        categories=("1", "2", "3", "4", "5"),
+        scale_type="standard",
+        reference="Ref",
+    )
+    table = h.ratings_boundary_table(bayes, mle, 0.95)
+    assert list(table["Boundary"]) == [label for label, _ in expected_rows]
+    for idx, (_, kind) in enumerate(expected_rows):
+        val = table.iloc[idx]["MLE"]
+        if kind == "—":
+            assert val == "—"
+        else:
+            assert val != "—"
+    if len(expected_rows) == 5:
+        assert table.iloc[4]["Bayes mean"] == "—"
+
+
+def test_ratings_jar_ideal_collision_matrix_and_pairwise_matching():
+    csv_text = "product,1,2,3,4,5\nIdeal,5,12,20,10,4\nIdeal (0),3,8,22,14,6\n"
+    data = h.parse_ratings_csv(csv_text, scale_type="jar")
+    mle, _ = h.cached_ratings_mle(data, h.RatingsOptions(scale_type="jar"))
+    assert mle.converged
+    bayes = _mock_ratings_bayes_fit(
+        products=("Ideal", "Ideal (0)"),
+        categories=("1", "2", "3", "4", "5"),
+        scale_type="jar",
+        reference="ideal",
+    )
+    mat = h.ratings_superiority_matrix(bayes)
+    assert mat is not None
+    assert mat.loc["Ideal", "Ideal"] == 0.5
+    assert mat.loc["Ideal (0)", "Ideal (0)"] == 0.5
+    # Must reflect the product-vs-product row (0.22), NOT baseline row (0.91).
+    assert mat.loc["Ideal", "Ideal (0)"] == pytest.approx(0.22)
+    assert mat.loc["Ideal (0)", "Ideal"] == pytest.approx(0.78)
+
+    paired = h.ratings_pairwise_export(bayes, mle, 0.95)
+    assert len(paired) == 3
+    # Baseline and product-pair rows for ("Ideal", "Ideal (0)") stay distinct.
+    assert paired.iloc[0]["mle_estimate"] == pytest.approx(
+        mle.pairwise_summary.iloc[0]["estimate"]
+    )
+    assert paired.iloc[2]["mle_estimate"] == pytest.approx(
+        mle.pairwise_summary.iloc[2]["estimate"]
+    )
+    assert paired.iloc[0]["mle_estimate"] != pytest.approx(
+        paired.iloc[2]["mle_estimate"]
+    )
+
+
+def test_ratings_plots_and_executable_snippets_preserve_product_names(capsys):
+    presets = h.ratings_presets()
+    jar1 = presets["5-point JAR sweetness (single product)"]
+    opts_jar = h.RatingsOptions(scale_type="jar")
+    mle_jar, _ = h.cached_ratings_mle(jar1, opts_jar)
+    assert mle_jar.converged
+    code_jar = h.generate_ratings_code(jar1, opts_jar, {}, mle_only=True)
+    assert "products=['Product 1']" in code_jar
+    scope: dict = {}
+    exec(code_jar, scope)
+    capsys.readouterr()
+    assert scope["mle"].products == ("Product 1",)
+    pd.testing.assert_frame_equal(scope["mle"].product_summary, mle_jar.product_summary)
+    pd.testing.assert_frame_equal(
+        scope["mle"].ideal_proportions, mle_jar.ideal_proportions
+    )
+
+    hostile = h.parse_ratings_csv(
+        'product,rating,subject_id\n"=1+1",1,01\n"=1+1",3,NA\n'
+        '"O\'Neil <script>",2,01\n"O\'Neil <script>",4,NA\n',
+        scale_type="standard",
+        n_categories=4,
+    )
+    opts_std = h.RatingsOptions(scale_type="standard")
+    mle_h, _ = h.cached_ratings_mle(hostile, opts_std)
+    code_h = h.generate_ratings_code(hostile, opts_std, {}, mle_only=True)
+    scope_h: dict = {}
+    exec(code_h, scope_h)
+    capsys.readouterr()
+    pd.testing.assert_frame_equal(scope_h["mle"].product_summary, mle_h.product_summary)
+    assert "'=1+1" in h.sanitize_csv_for_download(
+        h.ratings_product_export(None, mle_h, 0.95)
+    )
+
+    bayes_code = h.generate_ratings_code(
+        jar1,
+        opts_jar,
+        {
+            "backend": "numpyro",
+            "chains": 2,
+            "tune": 100,
+            "draws": 100,
+            "random_seed": 42,
+        },
+        comparison=True,
+    )
+    ast.parse(bayes_code)
+    assert "Prior.half_normal" in bayes_code and "ratings_mle(" in bayes_code
+
+    hier_data = presets["Panelist scale usage (hierarchical)"]
+    hier_code = h.generate_ratings_code(
+        hier_data,
+        h.RatingsOptions(scale_type="standard", hierarchical=True),
+        {
+            "backend": "numpyro",
+            "chains": 2,
+            "tune": 100,
+            "draws": 100,
+            "random_seed": 42,
+        },
+    )
+    ast.parse(hier_code)
+    assert (
+        "hierarchical_ratings_bayes(" in hier_code and "ratings_mle(" not in hier_code
+    )
+
+    bayes_fit = _mock_ratings_bayes_fit(
+        products=("=1+1", "O'Neil <script>"),
+        categories=(
+            "Much too low",
+            "Slightly too low",
+            "Just about right",
+            "Slightly too high",
+            "Much too high",
+        ),
+        scale_type="jar",
+        reference="ideal",
+        hierarchical=True,
+    )
+    forest = h.make_ratings_forest_figure(bayes_fit, None, 0.5, 0.95)
+    assert "&lt;script&gt;" in str(forest.layout.yaxis.ticktext)
+    assert h.make_ratings_prob_best_figure(bayes_fit).data
+    assert h.make_ratings_ideal_figure(bayes_fit, None).data
+    assert h.make_ratings_ideal_figure(None, mle_jar).data
+    sup = h.make_ratings_superiority_figure(bayes_fit)
+    assert sup is not None and sup.data
+
+
+def test_apptest_ratings_mle_presets_jar_and_separation(monkeypatch):
+    app_test = pytest.importorskip("streamlit.testing.v1").AppTest
+    monkeypatch.setattr(h, "available_mcmc_backends", dict)
+    app = app_test.from_file(str(APP), default_timeout=60).run()
+    assert not app.exception
+    assert [t.label for t in app.tabs] == [
+        "Compare",
+        "A-not-A and similar",
+        "Priors and protocols",
+        "Sample size",
+        "Panel",
+        "Ratings",
+        "Ranking",
+    ]
+    rat = app.tabs[-2]
+    assert any("ratings_mle(" in c.value for c in rat.code)
+    assert any(
+        "Install a sampler to fit the Bayesian ratings model." in m.value
+        for m in rat.markdown
+    )
+    assert len(rat.get("download_button")) == 3
+
+    app.selectbox(key="rat-preset").set_value(
+        "5-point JAR sweetness (single product)"
+    ).run()
+    rat = app.tabs[-2]
+    assert not app.exception
+    assert any("Expected category profile at ideal" in m.value for m in rat.markdown)
+    assert any("products=['Product 1']" in c.value for c in rat.code)
+
+    app.selectbox(key="rat-preset").set_value(
+        "Panelist scale usage (hierarchical)"
+    ).run()
+    rat = app.tabs[-2]
+    assert app.checkbox(key="rat-hierarchical").value
+    assert any("applies to aggregate ratings" in c.value for c in rat.caption)
+    app.checkbox(key="rat-hierarchical").uncheck().run()
+    rat = app.tabs[-2]
+    assert any("repeated ratings" in c.value for c in rat.caption)
+    assert any("ratings_mle(" in c.value for c in rat.code)
+
+    # Separated data with hostile label shows escaped warning and no charts/downloads.
+    app.selectbox(key="rat-preset").set_value("Your data").run()
+    app.text_area(key="rat-paste").set_value(
+        "product,1,2,3\nRef,10,0,0\n<script>,0,0,10\n"
+    ).run()
+    rat = app.tabs[-2]
+    assert not app.exception
+    assert any(r"\<script\>" in w.value for w in rat.warning)
+    assert not rat.get("plotly_chart") and not rat.get("download_button")
+
+    # Dropped-category warning still renders when MLE fails due to separation.
+    app.text_area(key="rat-paste").set_value(
+        "product,1,2,3,4,5\nA,0,5,3,0,0\nB,0,0,3,4,2\n"
+    ).run()
+    rat = app.tabs[-2]
+    assert any("Dropped empty rating categories" in w.value for w in rat.warning)
+    assert any("separated" in w.value for w in rat.warning)
+
+
+def test_apptest_ratings_bayesian_snapshot_and_hierarchical(monkeypatch):
+    app_test = pytest.importorskip("streamlit.testing.v1").AppTest
+    monkeypatch.setattr(
+        h, "available_mcmc_backends", lambda: {"NumPyro": ("numpyro", None)}
+    )
+    state: dict = {"calls": 0, "error": None}
+
+    def fake_fit(data, opts, sampling):
+        state["calls"] += 1
+        if state["error"] is not None:
+            raise state["error"]
+        return (
+            _mock_ratings_bayes_fit(
+                products=data.products,
+                categories=data.categories,
+                scale_type=opts.scale_type,
+                reference="ideal" if opts.scale_type == "jar" else data.products[0],
+                hierarchical=opts.hierarchical,
+            ),
+            ("mock bayes warning",),
+        )
+
+    monkeypatch.setattr(h, "fit_ratings", fake_fit)
+    app = app_test.from_file(str(APP), default_timeout=60).run()
+    app.button(key="rat-run").click().run()
+    rat = app.tabs[-2]
+    assert state["calls"] == 1
+    assert not app.exception
+    assert any("mock bayes warning" in w.value for w in rat.warning)
+    assert any("Chance each product is best" in m.value for m in rat.markdown)
+    assert any("Chance row product rates higher" in m.value for m in rat.markdown)
+    paired_code = rat.code[-1].value
+    assert "ratings_bayes(" in paired_code and "ratings_mle(" in paired_code
+
+    app.checkbox(key="rat-compare").uncheck().run()
+    assert "ratings_mle(" not in app.tabs[-2].code[-1].value
+    assert not any("Inputs changed" in w.value for w in app.tabs[-2].warning)
+
+    app.checkbox(key="rat-compare").check().run()
+    app.number_input(key="rat-draws").set_value(20).run()
+    assert app.tabs[-2].code[-1].value == paired_code
+    assert any("Inputs changed" in w.value for w in app.tabs[-2].warning)
+
+    # Clearing delta or selecting an invalid scale keeps the last Bayesian fit visible.
+    app.number_input(key="rat-delta").set_value(None).run()
+    assert not app.exception
+    assert app.tabs[-2].error
+    assert app.tabs[-2].code[-1].value == paired_code
+    assert any("Inputs changed" in w.value for w in app.tabs[-2].warning)
+    app.number_input(key="rat-delta").set_value(0.5).run()
+    app.selectbox(key="rat-preset").set_value(
+        "5-point JAR sweetness (single product)"
+    ).run()
+    app.selectbox(key="rat-scale").set_value("standard").run()
+    assert app.tabs[-2].error
+    assert app.tabs[-2].code[-1].value == paired_code
+    app.selectbox(key="rat-preset").set_value("7-point hedonic (2 products)").run()
+
+    state["error"] = RuntimeError("Sampler <script> failed")
+    app.button(key="rat-run").click().run()
+    assert app.tabs[-2].code[-1].value == paired_code
+    assert any(r"\<script\>" in e.value for e in app.tabs[-2].error)
+
+    state["error"] = None
+    app.selectbox(key="rat-preset").set_value(
+        "Panelist scale usage (hierarchical)"
+    ).run()
+    app.button(key="rat-run").click().run()
+    rat = app.tabs[-2]
+    assert any("Between-subject scale-usage SD" in m.value for m in rat.markdown)
+    assert any("Subject scale-usage shifts" in m.value for m in rat.markdown)
+    assert any(
+        "population-marginal predicted category probabilities" in m.value
+        for m in rat.markdown
+    )
+    assert "hierarchical_ratings_bayes(" in rat.code[-1].value
+    assert "ratings_mle(" not in rat.code[-1].value
+
+
+def test_ratings_small_and_near_unit_weights_preview_and_codegen():
+    small_csv = (
+        "product,rating,weight\nA,1,0.00001\nA,2,0.00001\nB,1,0.00001\nB,2,0.00001\n"
+    )
+    small = h.parse_ratings_csv(small_csv, scale_type="standard")
+    raw_prev = small.preview()
+    assert raw_prev.iloc[0, 1] == pytest.approx(1e-5)
+    assert raw_prev.iloc[1, 2] == pytest.approx(1e-5)
+    disp = h.format_ratings_preview(small)
+    assert disp.iloc[0, 1] == "1e-05"
+    assert disp.iloc[1, 2] == "1e-05"
+
+    near_unit_csv = (
+        "product,rating,weight\nA,1,1.0000000000000002\nA,2,1\nB,1,1\nB,2,1\n"
+    )
+    near_unit = h.parse_ratings_csv(near_unit_csv, scale_type="standard")
+    opts = h.RatingsOptions(scale_type="standard")
+    mle, _ = h.cached_ratings_mle(near_unit, opts)
+    assert mle.is_weighted_likelihood is True
+    code = h.generate_ratings_code(near_unit, opts, {}, mle_only=True)
+    ns: dict[str, object] = {}
+    with pytest.warns(UserWarning, match="pseudo-likelihood"):
+        exec(code, ns)
+    assert ns["data"]["weight"].tolist() == near_unit.frame()["weight"].tolist()
+    assert ns["mle"].is_weighted_likelihood is True
+
+    assert (
+        h.format_ratings_reference("ideal", "jar", ("Ideal", "Ideal (0)"))
+        == "Theoretical ideal at d′ = 0"
+    )
+    assert (
+        h.format_ratings_reference("reference", "relative", ("Reference",))
+        == "Theoretical reference at d′ = 0"
+    )

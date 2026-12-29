@@ -1684,3 +1684,476 @@ test_that("uploaded Panel session IDs are preselected just as in Streamlit", {
     expect_identical(selected, "session_id")
   })
 })
+
+dashboard_mock_ratings_fit <- function(products = c("Ref", "Test"),
+                                       categories = as.character(1:5),
+                                       scale_type = "standard",
+                                       reference = "Ref",
+                                       hierarchical = FALSE,
+                                       include_ideal = FALSE) {
+  n_prod <- length(products)
+  n_cat <- length(categories)
+  means <- ifelse(scale_type == "standard" & seq_len(n_prod) == 1L, 0, 0.4 * seq_len(n_prod))
+  sds <- ifelse(scale_type == "standard" & seq_len(n_prod) == 1L, 0, 0.25)
+  prod_df <- data.frame(
+    product = products,
+    rating_mean = 3 + 0.5 * (seq_len(n_prod) - 1L),
+    mean = means, sd = sds, median = means,
+    hdi_low = ifelse(sds == 0, 0, means - 0.5),
+    hdi_high = ifelse(sds == 0, 0, means + 0.5),
+    prob_best = rep(1 / n_prod, n_prod),
+    stringsAsFactors = FALSE
+  )
+  k_b <- n_cat - 1L
+  b_means <- -1.2 + 0.8 * (seq_len(k_b) - 1L)
+  bound_df <- data.frame(
+    boundary = paste0("tau_", seq_len(k_b)),
+    mean = b_means, sd = rep(0.15, k_b), median = b_means,
+    hdi_low = b_means - 0.3, hdi_high = b_means + 0.3,
+    stringsAsFactors = FALSE
+  )
+  pair_rows <- list()
+  if (scale_type %in% c("jar", "relative")) {
+    root <- if (scale_type == "jar") "Ideal" else "Reference"
+    base <- root
+    if (base %in% products) base <- paste0(root, " (0)")
+    suffix <- 2L
+    while (base %in% products) {
+      base <- sprintf("%s (0, %d)", root, suffix)
+      suffix <- suffix + 1L
+    }
+    for (i in seq_len(n_prod)) {
+      pair_rows[[length(pair_rows) + 1L]] <- data.frame(
+        product_a = products[i], product_b = base,
+        mean = 0.2 * i, sd = 0.2, median = 0.2 * i,
+        hdi_low = -0.2 + 0.2 * (i - 1L), hdi_high = 0.6 + 0.2 * (i - 1L),
+        prob_greater = if (i == 1L) 0.91 else 0.12,
+        prob_similar = 0.45, prob_different = 0.55,
+        stringsAsFactors = FALSE
+      )
+    }
+  }
+  if (n_prod >= 2L) {
+    cm <- utils::combn(n_prod, 2L)
+    for (col in seq_len(ncol(cm))) {
+      pair_rows[[length(pair_rows) + 1L]] <- data.frame(
+        product_a = products[cm[1L, col]], product_b = products[cm[2L, col]],
+        mean = -0.35, sd = 0.2, median = -0.35,
+        hdi_low = -0.75, hdi_high = 0.05,
+        prob_greater = 0.22, prob_similar = 0.65, prob_different = 0.35,
+        stringsAsFactors = FALSE
+      )
+    }
+  }
+  pred_df <- data.frame(
+    product = rep(products, each = n_cat),
+    category = rep(categories, times = n_prod),
+    observed_prob = rep(1 / n_cat, n_prod * n_cat),
+    predicted_prob = rep(1 / n_cat, n_prod * n_cat),
+    stringsAsFactors = FALSE
+  )
+  ideal_df <- if (include_ideal || scale_type %in% c("jar", "relative")) {
+    data.frame(
+      category = categories,
+      mean = rep(1 / n_cat, n_cat), sd = rep(0.02, n_cat), median = rep(1 / n_cat, n_cat),
+      hdi_low = rep(max(0, 1 / n_cat - 0.05), n_cat),
+      hdi_high = rep(min(1, 1 / n_cat + 0.05), n_cat),
+      stringsAsFactors = FALSE
+    )
+  } else NULL
+  tau_subj <- if (hierarchical) {
+    data.frame(mean = 0.62, sd = 0.14, median = 0.60, hdi_low = 0.36, hdi_high = 0.91)
+  } else NULL
+  subj_df <- if (hierarchical) {
+    data.frame(
+      subject_id = c("01", "NA"), mean = c(-0.3, 0.3), sd = c(0.2, 0.2),
+      median = c(-0.3, 0.3), hdi_low = c(-0.7, -0.1), hdi_high = c(0.1, 0.7),
+      stringsAsFactors = FALSE
+    )
+  } else NULL
+  structure(list(
+    products = products, categories = categories, scale_type = scale_type,
+    reference = reference, engine = "cmdstan", sampler = NULL,
+    is_hierarchical = hierarchical, is_weighted_likelihood = FALSE,
+    product_summary = prod_df, boundary_summary = bound_df,
+    pairwise_summary = do.call(rbind, pair_rows),
+    predicted_probs = pred_df, ideal_proportions = ideal_df,
+    tau_subject_summary = tau_subj, subject_summary = subj_df,
+    diagnostics = list(divergences = 0L, max_rhat = 1.003,
+                       min_ess_bulk = 850, min_ess_tail = 780, n_chains = 4L),
+    hdi_prob = 0.95, has_soft_ratings = FALSE, has_non_unit_weights = FALSE,
+    unobserved_products = character()
+  ), class = "sensbayes_ratings_fit")
+}
+
+test_that("Ratings presets match Python exactly and aggregate MLE presets converge", {
+  h <- dashboard_test_env()
+  presets <- h$dashboard_ratings_presets()
+  expect_identical(names(presets), c(
+    "7-point hedonic (2 products)",
+    "9-point hedonic (4 products)",
+    "5-point JAR sweetness (single product)",
+    "5-point JAR sweetness (3 formulations)",
+    "Panelist scale usage (hierarchical)"
+  ))
+  expect_identical(presets[["7-point hedonic (2 products)"]]$products, c("Ref", "Test"))
+  expect_equal(presets[["7-point hedonic (2 products)"]]$effective_trials, 55)
+  expect_identical(presets[["5-point JAR sweetness (single product)"]]$products, "Product 1")
+  expect_identical(presets[["5-point JAR sweetness (single product)"]]$categories, c(
+    "Much too low", "Slightly too low", "Just about right",
+    "Slightly too high", "Much too high"
+  ))
+  hier <- presets[["Panelist scale usage (hierarchical)"]]
+  expect_identical(hier$format, "long")
+  expect_identical(hier$products, c("A", "B", "C"))
+  expect_identical(hier$n_categories, 5L)
+  expect_identical(hier$subjects, sprintf("S%02d", 1:12))
+  expect_identical(nrow(hier$frame), 108L)
+  # Match Python floor-division values on first 6 and last 3 rows.
+  expect_identical(hier$frame$rating[1:6], c(1L, 1L, 1L, 2L, 2L, 2L))
+  expect_identical(hier$frame$product[1:6], c("A", "A", "A", "B", "B", "B"))
+  expect_identical(hier$frame$subject_id[1:6], rep("S01", 6L))
+  expect_identical(hier$frame$rating[106:108], c(4L, 5L, 5L))
+  expect_identical(hier$frame$subject_id[106:108], rep("S12", 3L))
+  for (name in names(presets)[1:4]) {
+    scale <- unname(h$dashboard_ratings_preset_scales[name])
+    mle <- h$dashboard_fit_ratings_mle(presets[[name]], h$dashboard_ratings_options(scale_type = scale))
+    expect_true(mle$converged, info = name)
+  }
+})
+
+test_that("Ratings CSV handles wide, long, blank lines, collisions, and strict rejections", {
+  h <- dashboard_test_env()
+  wide_csv <- paste0(
+    "\ufeffproduct,Product,5,4,3\r\n",
+    "\r\n",
+    '"=1+1",2,4,5,3\r\n',
+    "\r\n",
+    '"O\'Neil <script>",4,3,2,5\r\n',
+    "\r\n"
+  )
+  wide <- h$dashboard_parse_ratings_csv(wide_csv, scale_type = "standard")
+  expect_identical(wide$format, "wide")
+  expect_identical(wide$products, c("=1+1", "O'Neil <script>"))
+  expect_identical(wide$categories, c("Product", "5", "4", "3"))
+  prev <- h$dashboard_ratings_preview(wide)
+  expect_identical(names(prev), c("Product", "Product", "5", "4", "3"))
+  expect_identical(prev[[1L]][1L], "=1+1")
+  expect_identical(prev[[2L]][1L], "2")
+
+  long_csv <- paste0(
+    "\ufeffproduct,rating,count,weight,subject_id\n",
+    "\n",
+    "A,1,2,0.5,01\nA,3,1,1,1\nB,2,3,1,NA\nB,5,0,1,S0\nB,4,2,1,01\n\n"
+  )
+  expect_true(h$dashboard_is_long_ratings_csv(long_csv))
+  expect_false(h$dashboard_is_long_ratings_csv(wide_csv))
+  long_std <- h$dashboard_parse_ratings_csv(long_csv, scale_type = "standard")
+  expect_identical(long_std$n_categories, 4L)
+  expect_identical(long_std$subjects, c("01", "1", "NA"))
+  long_jar <- h$dashboard_parse_ratings_csv(long_csv, scale_type = "jar", n_categories = 5L)
+  expect_identical(long_jar$n_categories, 5L)
+
+  # Unicode NBSP trimming matches Python, and large/weighted previews do not overflow or over-round.
+  nbsp_long <- "product\u00a0,rating,count,weight,subject_id\nA,1,2147483647,1,01\u00a0\nA\u00a0,1,2147483647,1,01\nB,2,1,1234.55,02\n"
+  parsed_nbsp <- h$dashboard_parse_ratings_csv(nbsp_long, scale_type = "standard")
+  expect_identical(parsed_nbsp$products, c("A", "B"))
+  expect_identical(parsed_nbsp$subjects, c("01", "02"))
+  prev_nbsp <- h$dashboard_ratings_preview(parsed_nbsp)
+  expect_identical(prev_nbsp[["1"]][1L], "4294967294")
+  expect_identical(prev_nbsp[["2"]][2L], "1234.55")
+  expect_error(
+    h$dashboard_parse_ratings_csv("product,1,2\nA,1,2\nA\u00a0,2,1\n"),
+    "duplicate product"
+  )
+
+  invalid <- list(
+    list(c(charToRaw("product,1,2\nA,1,2"), as.raw(0), charToRaw("\nB,2,1")), "standard", NULL),
+    list(strrep("x", 512001L), "standard", NULL),
+    list("\nproduct,1,2\nA,1,2\nB,2,1", "standard", NULL),
+    list("\ufeff\ufeffproduct,1,2\nA,1,2\nB,2,1", "standard", NULL),
+    list('product,1,2\n"A"x,1,2\nB,2,1', "standard", NULL),
+    list('product,"1\n2",3\nA,1,2\nB,2,1', "standard", NULL),
+    list('product,1,2\n"A\nB",1,2\nC,2,1', "standard", NULL),
+    list("product,1,1\nA,1,2\nB,2,1", "standard", NULL),
+    list("product,1,2\nA,1,2\nA,2,1", "standard", NULL),
+    list("product,1,2\nA,0,0\nB,2,1", "standard", NULL),
+    list("product,1,2\nA,1,2", "standard", NULL),
+    list("product,1,2,3,4\nA,1,2,3,4\nB,4,3,2,1", "jar", NULL),
+    list("product,rating\nA,0\nB,2", "standard", NULL),
+    list("product,rating\nA,6\nB,2", "standard", 5L),
+    list("product,rating\nA,1\nB,3", "jar", NULL),
+    list("product,rating\nA,1\nB,3", "jar", 4L),
+    list("product,rating,extra\nA,1,x\nB,2,y", "standard", NULL),
+    list("product,rating,weight\nA,1,1e-999\nB,2,1", "standard", NULL),
+    list("product,rating,count\nA,1,1e0\nB,2,1", "standard", NULL),
+    list("product,rating,count\nA,1,2147483648\nB,2,1", "standard", NULL),
+    list(paste0("product,rating\n", strrep("A,1\nB,2\n", 1001L)), "standard", 2L),
+    list(paste0("product,1,2\n", paste(sprintf("P%d,1,2", 1:13), collapse = "\n")), "standard", NULL),
+    list(paste0("product,rating,subject_id\n",
+                paste(sprintf("A,1,S%d", 1:201), collapse = "\n"), "\nB,2,S1\n"), "standard", 2L)
+  )
+  for (case in invalid) {
+    expect_error(h$dashboard_parse_ratings_csv(case[[1L]], case[[2L]], case[[3L]]))
+  }
+})
+
+test_that("Ratings reference 'mean', zero-dust clamping, boundary alignment, and Ideal collision work", {
+  h <- dashboard_test_env()
+  first_mean <- h$dashboard_parse_ratings_csv("product,1,2,3\nmean,2,5,3\nTest,4,3,3\n")
+  expect_false("center:mean" %in% names(h$dashboard_ratings_reference_choices(first_mean$products)))
+  mle1 <- h$dashboard_fit_ratings_mle(first_mean, h$dashboard_ratings_options(reference_key = "item:0"))
+  expect_true(mle1$converged)
+  expect_identical(h$dashboard_format_ratings_reference(mle1$reference, "standard", mle1$products), "mean")
+
+  second_mean <- h$dashboard_parse_ratings_csv("product,1,2,3\nRef,4,3,3\nmean,2,5,3\n")
+  mle2 <- h$dashboard_fit_ratings_mle(second_mean, h$dashboard_ratings_options(reference_key = "item:1"))
+  expect_true(mle2$converged)
+  expect_identical(h$dashboard_format_ratings_reference(mle2$reference, "standard", mle2$products), "mean")
+
+  dust <- mle1
+  dust$product_summary$estimate <- c(-1e-15, 5e-14)
+  exp_prod <- h$dashboard_ratings_product_export(NULL, dust, 0.95)
+  expect_identical(exp_prod$mle_estimate, c(0, 0))
+  expect_identical(1 / exp_prod$mle_estimate, c(Inf, Inf))
+  expect_identical(h$dashboard_ratings_product_table(NULL, dust, 0.95)[["MLE d′"]], c("0.00", "0.00"))
+
+  # Empty-category boundary alignment: bottom, top, and interior drops.
+  bayes <- dashboard_mock_ratings_fit(
+    products = c("Ref", "Test"), categories = as.character(1:5),
+    scale_type = "standard", reference = "Ref"
+  )
+  cases <- list(
+    list("product,1,2,3,4,5\nRef,0,5,8,6,4\nTest,0,8,7,5,3\n",
+         c("tau_1 (1 | 2)", "tau_2 (2 | 3)", "tau_3 (3 | 4)", "tau_4 (4 | 5)"),
+         c(TRUE, FALSE, FALSE, FALSE)),
+    list("product,1,2,3,4,5\nRef,4,6,8,5,0\nTest,6,7,5,4,0\n",
+         c("tau_1 (1 | 2)", "tau_2 (2 | 3)", "tau_3 (3 | 4)", "tau_4 (4 | 5)"),
+         c(FALSE, FALSE, FALSE, TRUE)),
+    list("product,1,2,3,4,5\nRef,4,7,0,6,5\nTest,7,6,0,5,3\n",
+         c("tau_1 (1 | 2)", "tau_2 (2 | 3)", "tau_3 (3 | 4)", "tau_4 (4 | 5)", "MLE (2 | 4)"),
+         c(FALSE, TRUE, TRUE, FALSE, FALSE))
+  )
+  for (case in cases) {
+    d <- h$dashboard_parse_ratings_csv(case[[1L]])
+    m <- suppressWarnings(h$dashboard_fit_ratings_mle(d, h$dashboard_ratings_options()))
+    expect_true(m$converged)
+    tab <- h$dashboard_ratings_boundary_table(bayes, m, 0.95)
+    expect_identical(tab$Boundary, case[[2L]])
+    expect_identical(tab$MLE == "—", case[[3L]])
+    if (length(case[[2L]]) == 5L) expect_identical(tab[["Bayes mean"]][5L], "—")
+  }
+
+  # JAR products literally named "Ideal" and "Ideal (0)".
+  jar_col <- h$dashboard_parse_ratings_csv(
+    "product,1,2,3,4,5\nIdeal,5,12,20,10,4\nIdeal (0),3,8,22,14,6\n",
+    scale_type = "jar"
+  )
+  mle_jar <- h$dashboard_fit_ratings_mle(jar_col, h$dashboard_ratings_options(scale_type = "jar"))
+  bayes_jar <- dashboard_mock_ratings_fit(
+    products = c("Ideal", "Ideal (0)"), categories = as.character(1:5),
+    scale_type = "jar", reference = "ideal"
+  )
+  mat <- h$dashboard_ratings_superiority_matrix(bayes_jar)
+  expect_identical(unname(diag(mat)), c(0.5, 0.5))
+  expect_equal(mat["Ideal", "Ideal (0)"], 0.22)
+  expect_equal(mat["Ideal (0)", "Ideal"], 0.78)
+  paired <- h$dashboard_ratings_pairwise_export(bayes_jar, mle_jar, 0.95)
+  expect_identical(nrow(paired), 3L)
+  expect_equal(paired$mle_estimate[1L], mle_jar$pairwise_summary$estimate[1L])
+  expect_equal(paired$mle_estimate[3L], mle_jar$pairwise_summary$estimate[3L])
+  expect_false(isTRUE(all.equal(paired$mle_estimate[1L], paired$mle_estimate[3L])))
+})
+
+test_that("Ratings generated R code executes and plots render in ggplot2 and base R", {
+  h <- dashboard_test_env()
+  presets <- h$dashboard_ratings_presets()
+  jar1 <- presets[["5-point JAR sweetness (single product)"]]
+  opts_jar <- h$dashboard_ratings_options(scale_type = "jar")
+  mle_jar <- h$dashboard_fit_ratings_mle(jar1, opts_jar)
+  code_jar <- h$dashboard_ratings_code(jar1, opts_jar, mle_only = TRUE)
+  expect_match(code_jar, 'products = "Product 1"', fixed = TRUE)
+  ctx <- new.env(parent = globalenv())
+  invisible(capture.output(eval(parse(text = code_jar), envir = ctx)))
+  expect_identical(ctx$mle$products, "Product 1")
+  expect_equal(ctx$mle$product_summary, mle_jar$product_summary)
+  expect_equal(ctx$mle$ideal_proportions, mle_jar$ideal_proportions)
+
+  hostile <- h$dashboard_parse_ratings_csv(
+    'product,rating,subject_id\n"=1+1",1,01\n"=1+1",3,NA\n"O\'Neil <script>",2,01\n"O\'Neil <script>",4,NA\n',
+    scale_type = "standard", n_categories = 4L
+  )
+  opts_std <- h$dashboard_ratings_options()
+  mle_h <- h$dashboard_fit_ratings_mle(hostile, opts_std)
+  code_h <- h$dashboard_ratings_code(hostile, opts_std, mle_only = TRUE)
+  ctx_h <- new.env(parent = globalenv())
+  invisible(capture.output(eval(parse(text = code_h), envir = ctx_h)))
+  expect_equal(ctx_h$mle$product_summary, mle_h$product_summary)
+  clean <- h$dashboard_sanitize_csv(h$dashboard_ratings_product_export(NULL, mle_h, 0.95))
+  expect_true("'=1+1" %in% clean$product)
+
+  bayes_code <- h$dashboard_ratings_code(jar1, opts_jar, list(chains = 2L, iter_warmup = 50L, iter_sampling = 50L),
+                                         comparison = TRUE)
+  expect_no_error(parse(text = bayes_code))
+  expect_match(bayes_code, "prior_half_normal", fixed = TRUE)
+  expect_match(bayes_code, "ratings_mle", fixed = TRUE)
+
+  hier <- presets[["Panelist scale usage (hierarchical)"]]
+  hier_code <- h$dashboard_ratings_code(hier, h$dashboard_ratings_options(hierarchical = TRUE),
+                                        list(chains = 2L, iter_warmup = 50L, iter_sampling = 50L))
+  expect_no_error(parse(text = hier_code))
+  expect_match(hier_code, "hierarchical_ratings_bayes", fixed = TRUE)
+  expect_false(grepl("ratings_mle", hier_code, fixed = TRUE))
+
+  bayes_fit <- dashboard_mock_ratings_fit(
+    products = c("=1+1", "O'Neil <script>"),
+    categories = h$dashboard_ratings_jar_cats,
+    scale_type = "jar", reference = "ideal", hierarchical = TRUE
+  )
+  dev <- dashboard_open_device()
+  on.exit(dashboard_close_device(dev), add = TRUE)
+  for (disable_gg in c(FALSE, TRUE)) {
+    if (!disable_gg && !requireNamespace("ggplot2", quietly = TRUE)) next
+    old <- options(sensBayes.dashboard_disable_ggplot2 = disable_gg)
+    expect_no_error(h$dashboard_plot_ratings_forest(bayes_fit, NULL, 0.5, 0.95))
+    expect_no_error(h$dashboard_plot_ratings_forest(NULL, mle_jar, 0.5, 0.95))
+    expect_no_error(h$dashboard_plot_ratings_prob_best(bayes_fit))
+    expect_no_error(h$dashboard_plot_ratings_ideal(bayes_fit, NULL))
+    expect_no_error(h$dashboard_plot_ratings_ideal(NULL, mle_jar))
+    sup <- h$dashboard_plot_ratings_superiority(bayes_fit)
+    if (disable_gg) expect_gte(min(sup$contrast), 4.58)
+    options(old)
+  }
+})
+
+test_that("Ratings testServer runs standalone MLE, handles JAR/separation, and freezes Bayesian snapshots", {
+  skip_on_cran()
+  skip_if_not_installed("shiny")
+  skip_if_not_installed("bslib")
+  app <- new.env(parent = globalenv())
+  sys.source(system.file("shiny", "app.R", package = "sensBayes", mustWork = TRUE), envir = app)
+  ui_html <- as.character(app$ui)
+  expect_lt(regexpr(">Ratings<", ui_html, fixed = TRUE)[1L],
+            regexpr(">Ranking<", ui_html, fixed = TRUE)[1L])
+
+  mock <- new.env()
+  mock$available <- FALSE
+  mock$fail <- FALSE
+  mock$calls <- 0L
+  app$dashboard_cmdstan_status <- function(...) list(available = FALSE, message = "Mock")
+  app$dashboard_ranking_cmdstan_status <- function(...) mock$available
+  app$dashboard_fit_ratings <- function(data, options, sampling) {
+    mock$calls <- mock$calls + 1L
+    if (mock$fail) stop("sampler <script> failed")
+    warning("mock ratings warning")
+    dashboard_mock_ratings_fit(
+      products = data$products, categories = data$categories,
+      scale_type = options$scale_type,
+      reference = if (options$scale_type == "jar") "ideal" else data$products[1L],
+      hierarchical = options$hierarchical
+    )
+  }
+
+  shiny::testServer(app$server, {
+    session$setInputs(rat_dataset = "7-point hedonic (2 products)", rat_scale = "standard",
+                      rat_delta = 0.5, rat_level = 0.95, rat_compare_mle = TRUE)
+    expect_true(rat_mle()$converged)
+    expect_null(rat_result())
+    expect_match(as.character(output$rat_backend_prompt$html), "Install CmdStan", fixed = TRUE)
+    expect_match(output$rat_code, "ratings_mle", fixed = TRUE)
+    expect_false(grepl("ratings_bayes", output$rat_code, fixed = TRUE))
+
+    session$setInputs(rat_dataset = "5-point JAR sweetness (single product)", rat_scale = "jar")
+    expect_true(rat_mle()$converged)
+    expect_true(output$rat_show_ideal)
+    expect_match(output$rat_code, 'products = "Product 1"', fixed = TRUE)
+
+    session$setInputs(rat_dataset = "Panelist scale usage (hierarchical)", rat_scale = "standard")
+    expect_true(rat_hierarchical())
+    expect_false(rat_can_compare())
+    expect_null(rat_mle())
+    expect_match(as.character(output$rat_model_note$html), "applies to aggregate ratings", fixed = TRUE)
+    session$setInputs(rat_hierarchical = FALSE, rat_hierarchy_choice = FALSE)
+    expect_true(rat_mle()$converged)
+    expect_match(as.character(output$rat_model_note$html), "repeated ratings", fixed = TRUE)
+
+    session$setInputs(rat_dataset = "Your data", rat_source = "paste",
+                      rat_paste = "product,1,2,3\nRef,10,0,0\n<script>,0,0,10\n",
+                      rat_scale = "standard")
+    expect_false(rat_mle()$converged)
+    notice <- as.character(output$rat_mle_notice_top$html)
+    expect_match(notice, "&lt;script&gt;", fixed = TRUE)
+    expect_false(grepl("<script>", notice, fixed = TRUE))
+
+    # Collision-free active data HTML with category literally named "Product"
+    session$setInputs(rat_paste = "product,Product,5,4,3\nRef,2,4,5,3\nTest,4,3,2,5\n")
+    expect_true(rat_mle()$converged)
+    used_html <- as.character(output$rat_used_data$html)
+    expect_equal(length(gregexpr("<th>Product</th>", used_html, fixed = TRUE)[[1L]]), 2L)
+
+    # Bayesian snapshot lifecycle
+    mock$available <- TRUE
+    session$setInputs(rat_dataset = "7-point hedonic (2 products)", rat_scale = "standard",
+                      rat_draws = 100L, rat_run = 1L)
+    expect_identical(mock$calls, 1L)
+    expect_true(output$rat_show_prob_best)
+    expect_true(output$rat_show_superiority)
+    paired_code <- output$rat_code
+    expect_match(paired_code, "ratings_bayes", fixed = TRUE)
+    expect_match(paired_code, "ratings_mle", fixed = TRUE)
+    session$setInputs(rat_compare_mle = FALSE)
+    expect_false(rat_result()$stale)
+    expect_false(grepl("ratings_mle", output$rat_code, fixed = TRUE))
+    session$setInputs(rat_compare_mle = TRUE, rat_draws = 200L)
+    expect_true(rat_result()$stale)
+    expect_identical(output$rat_code, paired_code)
+    mock$fail <- TRUE
+    session$setInputs(rat_run = 2L)
+    expect_match(as.character(output$rat_messages$html), "&lt;script&gt;", fixed = TRUE)
+    expect_identical(output$rat_code, paired_code)
+
+    mock$fail <- FALSE
+    session$setInputs(rat_dataset = "Panelist scale usage (hierarchical)", rat_scale = "standard",
+                      rat_hierarchical = TRUE, rat_hierarchy_choice = TRUE, rat_run = 3L)
+    expect_true(rat_result()$fit$is_hierarchical)
+    expect_match(as.character(output$rat_predicted_heading$html),
+                 "population-marginal predicted category probabilities", fixed = TRUE)
+    expect_match(output$rat_code, "hierarchical_ratings_bayes", fixed = TRUE)
+    expect_false(grepl("ratings_mle", output$rat_code, fixed = TRUE))
+  })
+})
+
+test_that("Ratings preview preserves small positive weights and codegen preserves digits17 weights", {
+  h <- dashboard_test_env()
+  small_csv <- "product,rating,weight\nA,1,0.00001\nA,2,0.00001\nB,1,0.00001\nB,2,0.00001\n"
+  small <- h$dashboard_parse_ratings_csv(small_csv, scale_type = "standard")
+  expect_equal(unname(small$active_matrix[1L, 1L]), 1e-5)
+  prev <- h$dashboard_ratings_preview(small)
+  expect_identical(prev[["1"]][1L], "1e-05")
+  expect_identical(prev[["2"]][2L], "1e-05")
+
+  near_unit_csv <- "product,rating,weight\nA,1,1.0000000000000002\nA,2,1\nB,1,1\nB,2,1\n"
+  near_unit <- h$dashboard_parse_ratings_csv(near_unit_csv, scale_type = "standard")
+  opts <- h$dashboard_ratings_options(scale_type = "standard")
+  mle <- NULL
+  expect_warning(mle <- h$dashboard_fit_ratings_mle(near_unit, opts), "pseudo-likelihood")
+  expect_true(mle$is_weighted_likelihood)
+  code <- h$dashboard_ratings_code(near_unit, opts, mle_only = TRUE)
+  ctx <- new.env(parent = globalenv())
+  expect_warning(
+    invisible(capture.output(eval(parse(text = code), envir = ctx))),
+    "pseudo-likelihood"
+  )
+  expect_identical(ctx$data$weight, near_unit$frame$weight)
+  expect_true(ctx$mle$is_weighted_likelihood)
+  expect_identical(h$dashboard_code_value(0.1), "0.1")
+
+  expect_identical(
+    h$dashboard_format_ratings_reference("ideal", "jar", c("Ideal", "Ideal (0)")),
+    "Theoretical ideal at d′ = 0"
+  )
+  expect_identical(
+    h$dashboard_format_ratings_reference("reference", "relative", c("Reference")),
+    "Theoretical reference at d′ = 0"
+  )
+})

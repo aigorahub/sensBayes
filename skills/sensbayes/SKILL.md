@@ -1,6 +1,6 @@
 ---
 name: sensbayes
-description: Route sensory experiments to sensBayes in Python or R and explain discrimination, ranking, historical borrowing, and study-planning results to applied scientists.
+description: Route sensory experiments to sensBayes in Python or R and explain discrimination, ordered-category ratings, ranking, historical borrowing, and study-planning results to applied scientists.
 ---
 
 # Sensory analysis with sensBayes
@@ -22,6 +22,7 @@ Use `discrim_bayes` with the same `method` strings in Python and R. For forced c
 | Called each sample A or Not-A | `anota` | `hits, n_a, false_alarms, n_not_a` | Same names, or `x1, n1, x2, n2` |
 | Called each pair same or different | `samediff` | `data=[ss, ds, sd, dd]` or named counts below | `data=c(ss, ds, sd, dd)` |
 | Chose A, no preference, or B | `twoac` | `data=[n_a, n_no_pref, n_b]` | `data=c(n_a, n_no_pref, n_b)` |
+| Rated products on an ordered or JAR/relative scale | `ratings_mle`, `ratings_bayes`, `hierarchical_ratings_bayes` | `counts` or `data` / `product, rating`, `scale_type` | `counts` or `data` / `product, rating`, `scale_type` |
 | Ordered every product in a presented set | `ranking_bayes` and `ranking_mle` | `rankings, counts, order` | `rankings, counts, order` |
 
 An A-not-A false alarm is an A response to a Not-A sample. In same-different, the response comes first. The Python named counts in vector order are `nsamesame, ndiffsame, nsamediff, ndiffdiff`.
@@ -48,6 +49,8 @@ Report both posterior probabilities and the classical exact results where the fo
 Use historical borrowing only for internal R&D decisions. Borrowed evidence must never stand alone for regulatory claim substantiation. Check product, panel, and protocol comparability, then report conflict and prior effective sample size. Retain a fit using the new study alone. For a mixed-protocol history, compute prior effective size for the protocol of the planned test.
 
 Pair aggregate `ranking_bayes` with `ranking_mle` on the same human data. If the MLE fails, state the status. With `soft_pmfs`, always run the human-only case at weight zero and at least one positive weight. Report what changes. Keep soft forecasts out of trial counts, and describe weighted likelihoods as pseudo-likelihoods. Free dependency requires a common block size of at least three, and suppresses the omnibus equal-location p-value.
+
+Pair `ratings_bayes` with `ratings_mle` on standard ordered scales and JAR/relative scales (`scale_type="jar"` or `"relative"`). For JAR/relative scales, use odd `K >= 3` categories, pass `n_categories` or `categories` on long data, and leave `reference` unset so the middle category anchors ideal/reference at 0 with difference variance 2. Use `ratings_bayes` when MLE reports separation or boundary collapse, use `hierarchical_ratings_bayes` when repeated subjects vary in scale usage, and compare `soft_pmfs` against human-only ratings (`weight=0`).
 
 For every Tier 2 fit, inspect R-hat, bulk and tail effective sample sizes, and divergences before interpreting estimates. Investigate R-hat above 1.01, bulk or tail ESS below 100 per chain, or any divergence. When diagnostics are unavailable, say so.
 
@@ -187,6 +190,26 @@ for (n in 10:60) {
   }
 }
 if (chance < .8) message("The target was not reached in this scan.")
+```
+
+### Compare ratings on standard and JAR scales
+
+```python
+from sensbayes import ratings_bayes, ratings_mle
+
+counts = [[2, 4, 3, 5, 8, 5, 7], [4, 5, 3, 2, 3, 1, 3]]
+print(ratings_mle(counts, products=["Ref", "Test"], delta=0.5).interpret())
+print(ratings_bayes(counts, products=["Ref", "Test"], delta=0.5).interpret())
+print(ratings_mle([10, 15, 20, 25, 18], scale_type="jar", delta=0.5).ideal_proportions)
+```
+
+```r
+library(sensBayes)
+
+counts <- matrix(c(2, 4, 3, 5, 8, 5, 7, 4, 5, 3, 2, 3, 1, 3), nrow = 2, byrow = TRUE)
+cat(interpret(ratings_mle(counts, products = c("Ref", "Test"), delta = 0.5)), "\n")
+cat(interpret(ratings_bayes(counts, products = c("Ref", "Test"), delta = 0.5)), "\n")
+ratings_mle(c(10, 15, 20, 25, 18), scale_type = "jar", delta = 0.5)$ideal_proportions
 ```
 
 ### Compare rankings and sweep soft weights
