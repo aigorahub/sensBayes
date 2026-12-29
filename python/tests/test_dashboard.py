@@ -855,6 +855,16 @@ def test_other_verbatim_takeaways():
     )
 
 
+def _wcag_contrast(fg: str, bg: str) -> float:
+    def lum(hex_color: str) -> float:
+        rgb = [int(hex_color[i : i + 2], 16) / 255 for i in (1, 3, 5)]
+        lin = [c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4 for c in rgb]
+        return 0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2]
+
+    hi, lo = sorted((lum(fg), lum(bg)), reverse=True)
+    return (hi + 0.05) / (lo + 0.05)
+
+
 def test_compare_plot_and_executed_snippet():
     options = dict(
         correct=10, total=10, method="triangle", dprime_prior=Prior.uniform(0, 1)
@@ -888,6 +898,12 @@ def test_compare_plot_and_executed_snippet():
     lane = next(
         trace.y[0] for trace in below.data if trace.name == "Frequentist interval"
     )
+    freq_label = next(
+        a for a in below.layout.annotations if a.text == "Frequentist interval"
+    )
+    assert freq_label.font.color == h.MUTED
+    assert _wcag_contrast(freq_label.font.color, h.PAGE) >= 4.5
+    assert _wcag_contrast(label.font.color, h.PAGE) >= 4.5
     assert peak < label.y < lane
     assert figure.layout.font.size >= 12
     payload = figure.to_json()

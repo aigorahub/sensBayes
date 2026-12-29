@@ -706,6 +706,7 @@ dashboard_cmdstan_status <- function() {
 dashboard_accent <- "#A34A38"
 dashboard_accent_pale <- "#F1DDD7"
 dashboard_slate <- "#6B7B72"
+dashboard_muted <- "#566660"
 dashboard_marker <- "#344840"
 dashboard_ink <- "#1A2721"
 dashboard_page <- "#F7F6F2"
@@ -715,12 +716,12 @@ dashboard_series_colours <- c(dashboard_accent, dashboard_slate, dashboard_ink,
 dashboard_plot_theme <- function() {
   ggplot2::theme_minimal(base_size = 15) +
     ggplot2::theme(text = ggplot2::element_text(colour = dashboard_ink),
-                   axis.text = ggplot2::element_text(colour = "#566660"),
+                   axis.text = ggplot2::element_text(colour = dashboard_muted),
                    panel.grid.major = ggplot2::element_line(colour = "#E4DFD3", linewidth = 0.4),
                    panel.grid.minor = ggplot2::element_blank(),
                    plot.background = ggplot2::element_rect(fill = dashboard_page, colour = NA),
                    legend.position = "bottom",
-                   plot.caption = ggplot2::element_text(size = 12, colour = "#566660"))
+                   plot.caption = ggplot2::element_text(size = 12, colour = dashboard_muted))
 }
 
 dashboard_density_band <- function(d, pdf, delta) {
@@ -779,7 +780,7 @@ dashboard_plot_density <- function(d, pdf, xlim, name, delta = NULL,
     if (!is.null(interval)) {
       figure <- figure + ggplot2::annotate(
         "text", x = xlim[1L] + 0.015 * diff(xlim), y = lane, label = "Frequentist interval",
-        hjust = 0, vjust = -0.7, colour = dashboard_slate, size = 4.3)
+        hjust = 0, vjust = -0.7, colour = dashboard_muted, size = 4.3)
     }
     if (!is.null(prior)) figure <- figure + ggplot2::labs(caption = "Prior (dashed)")
     print(figure)
@@ -809,7 +810,7 @@ dashboard_plot_density <- function(d, pdf, xlim, name, delta = NULL,
       graphics::points(interval["estimate"], lane, pch = 19, col = dashboard_slate, xpd = TRUE)
     }
     graphics::text(xlim[1L] + 0.015 * diff(xlim), lane, "Frequentist interval",
-                   adj = c(0, -0.7), col = dashboard_slate)
+                   adj = c(0, -0.7), col = dashboard_muted)
   }
   if (!is.null(prior)) {
     graphics::legend("right", "Prior (dashed)", col = dashboard_slate, lty = 2, bty = "n")

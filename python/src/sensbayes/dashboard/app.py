@@ -809,7 +809,7 @@ def _assurance() -> None:
                     "Required certainty", 0.01, 0.999, 0.95, key="assurance-threshold"
                 )
             )
-    update = st.button("Update sample size", key="assurance-compute", type="primary")
+    update = st.button("Calculate sample size", key="assurance-compute", type="primary")
     results = st.container()
     with st.expander("Details"):
         design_prior = st.checkbox("Design prior", key="assurance-design")

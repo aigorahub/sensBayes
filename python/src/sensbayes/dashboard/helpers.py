@@ -95,6 +95,7 @@ COMPARE_PRESETS = {
 ACCENT = "#A34A38"
 ACCENT_PALE = "#F1DDD7"
 GREY = "#6B7B72"
+MUTED = "#566660"
 THRESHOLD = "#344840"
 INK = "#1A2721"
 PAGE = "#F7F6F2"
@@ -1277,10 +1278,10 @@ def make_compare_figure(
             y=lane,
             text="→",
             showarrow=False,
-            font=dict(color=GREY, size=21),
+            font=dict(color=MUTED, size=21),
         )
     for label, y, color, yshift in (
-        ("Frequentist interval", lane, GREY, 7),
+        ("Frequentist interval", lane, MUTED, 7),
         ("Bayesian density", peak * 1.045, ACCENT, 2),
     ):
         figure.add_annotation(

@@ -648,9 +648,18 @@ test_that("Compare snippet and chart reproduce both methods on a shared axis", {
     expect_equal(segment$x, finite$lower)
     expect_equal(segment$xend, finite$upper)
     expect_identical(chart$coordinates$clip, "off")
-    expect_true(any(vapply(ggplot2::ggplot_build(chart)$data, function(layer) {
+    freq_layers <- Filter(function(layer) {
       "label" %in% names(layer) && "Frequentist interval" %in% layer$label
-    }, logical(1))))
+    }, ggplot2::ggplot_build(chart)$data)
+    expect_length(freq_layers, 1L)
+    expect_identical(toupper(freq_layers[[1L]]$colour[1L]), toupper(h$dashboard_muted))
+    hex_lum <- function(hex) {
+      srgb <- as.numeric(grDevices::col2rgb(hex)) / 255
+      lin <- ifelse(srgb <= 0.04045, srgb / 12.92, ((srgb + 0.055) / 1.055)^2.4)
+      sum(lin * c(0.2126, 0.7152, 0.0722))
+    }
+    contrast <- (hex_lum(h$dashboard_page) + 0.05) / (hex_lum(h$dashboard_muted) + 0.05)
+    expect_gte(contrast, 4.5)
     expect_gte(chart$theme$text$size, 12)
     expect_s3_class(h$dashboard_plot_contour(list(d = 1:3, tau = 1:3,
       density = matrix((1:9) / 9, 3)))$layers[[1L]]$geom, "GeomContour")
