@@ -26,5 +26,7 @@
   datasets (`ennis2013_table3()`, `mckeon_gifts()`).
 * S3 posterior methods (`summary()`, `print()`, `plot()`, `hdi()`,
   `prob_different()`, `prob_similar()`), optional Tier 2 hierarchical 'Stan'
-  modeling (`hierarchical_discrim()`, `hierarchical_ranking_bayes()`) via
-  'cmdstanr', and an optional local 'Shiny' dashboard (`run_app()`).
+  modeling (`hierarchical_discrim()`, `hierarchical_ranking_bayes()`,
+  `hierarchical_ratings_bayes()`) via 'cmdstanr', and an optional local 'Shiny'
+  dashboard (`run_app()`) with seven workflows including ordered-category and
+  JAR/relative **Ratings**.

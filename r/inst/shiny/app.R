@@ -42,7 +42,90 @@ takeaway <- function(id) tags$div(class = "dashboard-takeaway", textOutput(id))
 preset_names <- names(dashboard_compare_presets())
 preset_ids <- c("small", "clear", "large", "all", "below")
 
+rat_presets <- dashboard_ratings_presets()
 rank_presets <- dashboard_ranking_presets()
+
+ratings_panel <- function() bslib::nav_panel("Ratings",
+  fields(
+    selectInput("rat_dataset", "Dataset", c(names(rat_presets), "Your data")),
+    selectInput("rat_scale", "Scale type", dashboard_ratings_scales),
+    numericInput("rat_delta", "Smallest d′ that matters", 0.5, min = 0.01, step = 0.01),
+    numericInput("rat_level", "Interval level", 0.95, min = 0.50, max = 0.99, step = 0.01)
+  ),
+  conditionalPanel("input.rat_dataset === 'Your data'",
+    radioButtons("rat_source", "CSV source", c("Paste" = "paste", "Upload" = "file"), inline = TRUE),
+    tags$p(class = "text-muted",
+           "Paste wide counts (product,1,2,3,4,5) or long rows (product,rating[,count,weight,subject_id])."),
+    conditionalPanel("input.rat_source === 'paste'",
+      textAreaInput("rat_paste", "Paste ratings CSV", dashboard_ratings_sample, rows = 6,
+                    width = "100%"), textOutput("rat_sample_badge")),
+    conditionalPanel("input.rat_source === 'file'",
+      fileInput("rat_upload", "Upload ratings CSV", accept = ".csv")),
+    conditionalPanel("output.rat_is_long",
+      numericInput("rat_k", "Scale points (K)", 5, min = 2, max = 11, step = 1))
+  ),
+  conditionalPanel("input.rat_scale === 'standard'",
+    selectInput("rat_reference", "Reference product", choices = c("Ref" = "item:0")),
+    textOutput("rat_reference_note")),
+  conditionalPanel("input.rat_scale !== 'standard'",
+    uiOutput("rat_anchor_note")),
+  conditionalPanel("output.rat_has_subjects",
+    checkboxInput("rat_hierarchical", "Fit subject scale-usage variation")),
+  conditionalPanel("output.rat_can_compare",
+    checkboxInput("rat_compare_mle", "Compare with frequentist MLE", value = TRUE)),
+  tags$details(class = "panel-sampling", tags$summary("Priors"), fields(
+    numericInput("rat_prior_sd", "Location prior SD", 2.5, min = 0.01, step = 0.1),
+    numericInput("rat_tau_sd", "Boundary prior SD", 2.0, min = 0.01, step = 0.1),
+    conditionalPanel("output.rat_has_subjects && input.rat_hierarchical",
+      numericInput("rat_sigma", "Subject SD prior scale", 0.5, min = 0.01, step = 0.1))
+  )),
+  uiOutput("rat_model_note"), uiOutput("rat_messages"),
+  uiOutput("rat_mle_notice_top"),
+  uiOutput("rat_backend_prompt"),
+  tags$details(class = "panel-sampling", tags$summary("Sampling"), fields(
+    numericInput("rat_chains", "Chains", 4, min = 1, max = 8),
+    numericInput("rat_warmup", "Warmup draws", 1000, min = 0, max = 5000),
+    numericInput("rat_draws", "Draws per chain", 1000, min = 2, max = 5000),
+    numericInput("rat_seed", "Seed", 42, min = 0, max = 2147483647))),
+  conditionalPanel("output.rat_can_sample",
+    actionButton("rat_run", "Run ratings model", class = "btn-primary")),
+  uiOutput("rat_preview_standalone"),
+  conditionalPanel("output.rat_has_fit", takeaway("rat_takeaway")),
+  uiOutput("rat_mle_notice"),
+  conditionalPanel("output.rat_has_fit",
+    uiOutput("rat_meta_caption"),
+    uiOutput("rat_diagnostics"),
+    uiOutput("rat_forest_heading"), uiOutput("rat_forest_ui"),
+    conditionalPanel("output.rat_show_prob_best",
+      uiOutput("rat_prob_best_heading"), uiOutput("rat_prob_best_ui")),
+    conditionalPanel("output.rat_show_ideal",
+      uiOutput("rat_ideal_heading"), uiOutput("rat_ideal_ui")),
+    conditionalPanel("output.rat_show_superiority",
+      tags$h4("Chance row product rates higher than column product"),
+      uiOutput("rat_superiority_ui")),
+    tags$h4("Product summary"), tags$div(class = "dashboard-table", tableOutput("rat_summary")),
+    uiOutput("rat_pairs_heading"), uiOutput("rat_lrt_caption"),
+    tags$div(class = "dashboard-table", tableOutput("rat_pairs")),
+    tags$h4("Category boundaries (τ)"), tags$div(class = "dashboard-table", tableOutput("rat_boundaries")),
+    uiOutput("rat_tau_subject")
+  ),
+  details(
+    conditionalPanel("output.rat_has_fit",
+      uiOutput("rat_ideal_table_heading"),
+      tags$div(class = "dashboard-table", tableOutput("rat_ideal_table")),
+      uiOutput("rat_subject_heading"),
+      tags$div(class = "dashboard-table", tableOutput("rat_subjects")),
+      tags$h4("Observed vs. predicted category probabilities"),
+      tags$div(class = "dashboard-table", tableOutput("rat_predicted")),
+      tags$h4("Active data"),
+      uiOutput("rat_used_data"),
+      downloadButton("rat_products_csv", "Download product summary"),
+      downloadButton("rat_pairs_csv", "Download pairwise contrasts"),
+      downloadButton("rat_boundaries_csv", "Download category boundaries"),
+      verbatimTextOutput("rat_code")
+    )
+  )
+)
 
 ranking_panel <- function() bslib::nav_panel("Ranking",
   fields(
@@ -128,6 +211,9 @@ ui <- bslib::page_navbar(
       if (event.isTrusted && event.target.id === 'rank_hierarchical') {
         Shiny.setInputValue('rank_hierarchy_choice', event.target.checked, {priority: 'event'});
       }
+      if (event.isTrusted && event.target.id === 'rat_hierarchical') {
+        Shiny.setInputValue('rat_hierarchy_choice', event.target.checked, {priority: 'event'});
+      }
     });
     Shiny.addCustomMessageHandler('history-editor-valid', function(valid) {
       const editor = document.getElementById('history-editor');
@@ -160,11 +246,13 @@ ui <- bslib::page_navbar(
     .panel-install { white-space: pre-wrap; overflow-wrap: anywhere; }
     .panel-sampling { padding-bottom: .85rem; }
     .dashboard-table { overflow-x: auto; }
-    #rank_pairs :is(th, td) { white-space: nowrap; }
-    #rank_pairs :is(th, td):first-child {
+    #rank_pairs :is(th, td), #rat_pairs :is(th, td) { white-space: nowrap; }
+    #rank_pairs :is(th, td):first-child, #rat_pairs :is(th, td):first-child {
       position: sticky; left: 0; z-index: 1; background: white;
     }
-    :is(#rank_forest, #rank_heatmap) img { max-width: 100%; object-fit: contain; }
+    :is(#rank_forest, #rank_heatmap, #rat_forest, #rat_prob_best, #rat_ideal, #rat_superiority) img {
+      max-width: 100%; object-fit: contain;
+    }
     .history-table table, .size-comparison-table table { width: 100%; }
     .history-table td, .history-table th, .size-comparison-table td,
     .size-comparison-table th { overflow-wrap: anywhere; }
@@ -175,10 +263,10 @@ ui <- bslib::page_navbar(
       outline: 2px solid #1f6270 !important; outline-offset: 2px;
     }
     @media (max-width: 700px) {
-      :is(#rank_dataset, #rank_reference) + .selectize-control .selectize-input {
+      :is(#rank_dataset, #rank_reference, #rat_dataset, #rat_reference) + .selectize-control .selectize-input {
         padding-right: 2rem;
       }
-      :is(#rank_dataset, #rank_reference) + .selectize-control .selectize-input .item {
+      :is(#rank_dataset, #rank_reference, #rat_dataset, #rat_reference) + .selectize-control .selectize-input .item {
         max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
       }
       .dashboard-fields { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 0 8px; }
@@ -200,19 +288,19 @@ ui <- bslib::page_navbar(
       #assurance_criterion + .selectize-control .selectize-input { font-size: .88rem; }
     }
     @media (max-width: 640px) {
-      #rank_takeaway { overflow-wrap: anywhere; }
-      #rank_pairs :is(th, td) { font-size: .75rem; padding: .25rem .2rem; }
-      #rank_pairs :is(th, td):first-child {
+      #rank_takeaway, #rat_takeaway { overflow-wrap: anywhere; }
+      :is(#rank_pairs, #rat_pairs) :is(th, td) { font-size: .75rem; padding: .25rem .2rem; }
+      :is(#rank_pairs, #rat_pairs) :is(th, td):first-child {
         box-sizing: border-box; min-width: 76px; max-width: 76px;
         white-space: normal; overflow-wrap: anywhere;
       }
     }
     @media (max-width: 520px) {
-      :is(#rank_summary, #rank_tau_summary) table { width: 100%; }
-      :is(#rank_summary, #rank_tau_summary) :is(th, td) {
+      :is(#rank_summary, #rank_tau_summary, #rat_summary, #rat_tau_subject_table) table { width: 100%; }
+      :is(#rank_summary, #rank_tau_summary, #rat_summary, #rat_tau_subject_table) :is(th, td) {
         font-size: .8rem; padding: .27rem .25rem;
       }
-      #rank_summary :is(th, td):first-child { overflow-wrap: anywhere; }
+      :is(#rank_summary, #rat_summary) :is(th, td):first-child { overflow-wrap: anywhere; }
       :is(.history-table, .compare-priors-table) table { width: 100% !important; }
       :is(.history-table, .compare-priors-table) :is(th, td) {
         font-size: .78rem; padding: .28rem .19rem; overflow-wrap: normal;
@@ -386,6 +474,7 @@ ui <- bslib::page_navbar(
               tags$div(class = "dashboard-table", tableOutput("tier2_summary")),
               downloadButton("tier2_csv", "Download panel summary"), verbatimTextOutput("tier2_code")))
   ),
+  ratings_panel(),
   ranking_panel()
 )
 
@@ -417,6 +506,17 @@ dashboard_messages <- function(result, extra = character()) {
   severity <- if (is.null(result$value)) "danger" else "warning"
   tagList(lapply(result$messages, alert, severity = severity),
           lapply(extra, alert, severity = "warning"))
+}
+
+dashboard_html_table <- function(data) {
+  if (is.null(data) || !nrow(data)) return(NULL)
+  cols <- names(data)
+  header <- tags$thead(tags$tr(lapply(cols, tags$th)))
+  body <- tags$tbody(lapply(seq_len(nrow(data)), function(i) {
+    tags$tr(lapply(seq_along(data), function(j) tags$td(as.character(data[[j]][i]))))
+  }))
+  tags$div(class = "dashboard-table",
+           tags$table(class = "table shiny-table table-spacing-s", header, body))
 }
 
 dashboard_display_table <- function(data) {
@@ -1423,7 +1523,7 @@ server <- function(input, output, session) {
     if (!identical(snap$params$tier, 2L) || is.null(snap$fit)) return(NULL)
     d <- snap$fit$diagnostics
     show <- function(number, digits) if (is.null(number) || !is.finite(number)) "—" else formatC(number, digits = digits, format = "f")
-    fields(tags$div(tags$strong("Divergences"), tags$p(show(d$divergences, 0))),
+    fields(tags$div(tags$strong("Divergences"), tags$p(show(d$divergences %||% d$num_divergent, 0))),
            tags$div(tags$strong("Max R̂"), tags$p(show(d$max_rhat, 4))),
            tags$div(tags$strong("Min bulk ESS"), tags$p(show(d$min_ess_bulk, 0))),
            tags$div(tags$strong("Min tail ESS"), tags$p(show(d$min_ess_tail, 0))))
@@ -1497,6 +1597,566 @@ server <- function(input, output, session) {
     standalone <- is.null(snapshot$fit)
     req(!standalone || isTRUE(mle$converged))
     dashboard_ranking_code(params$data, params$options, snapshot$settings, params$preset,
+                           comparison = !is.null(mle), mle_only = standalone)
+  })
+
+  rat_preset <- reactive(req(input$rat_dataset))
+  rat_paste_edited <- reactiveVal(FALSE)
+  observeEvent(input$rat_paste, {
+    if (!identical(input$rat_paste, dashboard_ratings_sample)) rat_paste_edited(TRUE)
+  })
+  rat_sample_data <- reactive(
+    identical(rat_preset(), "Your data") && identical(input$rat_source, "paste") && !rat_paste_edited()
+  )
+  output$rat_sample_badge <- renderText(if (rat_sample_data()) "Your data (sample data)")
+  rat_raw_source <- reactive({
+    if (!identical(rat_preset(), "Your data")) return(NULL)
+    if (identical(input$rat_source, "file")) {
+      upload <- input$rat_upload
+      if (is.null(upload)) return(NULL)
+      if (isTRUE(upload$size > dashboard_ratings_csv_max_bytes)) {
+        return(structure(list(error = "Ratings CSV must be at most 500 KB."), class = "rat_upload_err"))
+      }
+      return(readBin(upload$datapath, "raw", n = dashboard_ratings_csv_max_bytes + 1L))
+    }
+    input$rat_paste %||% dashboard_ratings_sample
+  })
+  rat_is_long <- reactive({
+    src <- rat_raw_source()
+    !inherits(src, "rat_upload_err") && dashboard_is_long_ratings_csv(src)
+  })
+  output$rat_is_long <- function(...) rat_is_long()
+  outputOptions(output, "rat_is_long", suspendWhenHidden = FALSE)
+
+  rat_user_settings <- reactiveVal(NULL)
+  rat_user_reference <- reactiveVal(NULL)
+  rat_user_hierarchy <- reactiveVal(NULL)
+  rat_previous <- reactiveVal(NULL)
+  rat_reference_state <- reactiveVal(list(preset = NULL, products = NULL, key = "item:0"))
+  rat_hierarchy_override <- reactiveVal(NULL)
+  rat_saved_fields <- c("rat_scale", "rat_delta", "rat_level", "rat_k",
+                        "rat_prior_sd", "rat_tau_sd", "rat_sigma")
+  rat_selected_reference <- reactive({
+    state <- rat_reference_state()
+    key <- input$rat_reference
+    if (is.null(key) || (isTRUE(state$pending) && identical(key, state$previous))) state$key else key
+  })
+  observeEvent(input$rat_reference, {
+    state <- rat_reference_state()
+    if (isTRUE(state$pending) && identical(input$rat_reference, state$key)) {
+      state$pending <- FALSE
+      rat_reference_state(state)
+    }
+  })
+  observeEvent(rat_preset(), {
+    preset <- rat_preset()
+    if (identical(rat_previous(), "Your data")) {
+      rat_user_settings(stats::setNames(lapply(rat_saved_fields, function(key) input[[key]]),
+                                        rat_saved_fields))
+      rat_user_reference(list(products = rat_reference_state()$products, key = rat_selected_reference()))
+      rat_user_hierarchy(rat_hierarchy_override())
+    }
+    default_scale <- unname(dashboard_ratings_preset_scales[preset])
+    if (is.na(default_scale)) default_scale <- "standard"
+    defaults <- list(rat_scale = default_scale, rat_delta = 0.5, rat_level = 0.95,
+                     rat_k = 5L, rat_prior_sd = 2.5, rat_tau_sd = 2.0, rat_sigma = 0.5)
+    saved <- if (identical(preset, "Your data")) rat_user_settings() else NULL
+    settings <- utils::modifyList(defaults, Filter(Negate(is.null), saved %||% list()))
+    rat_previous(preset)
+    rat_hierarchy_override(if (identical(preset, "Your data")) rat_user_hierarchy() else NULL)
+    updateSelectInput(session, "rat_scale", selected = settings$rat_scale)
+    for (key in c("rat_delta", "rat_level", "rat_k", "rat_prior_sd", "rat_tau_sd", "rat_sigma")) {
+      updateNumericInput(session, key, value = settings[[key]])
+    }
+  }, priority = 10)
+
+  rat_scale_active <- reactive({
+    preset <- rat_preset()
+    default_scale <- unname(dashboard_ratings_preset_scales[preset])
+    if (is.na(default_scale)) default_scale <- "standard"
+    input$rat_scale %||% default_scale
+  })
+
+  rat_data <- reactive(dashboard_capture(function() {
+    preset <- rat_preset()
+    scale_type <- rat_scale_active()
+    if (!identical(preset, "Your data")) {
+      d <- rat_presets[[preset]]
+      dashboard_validate_ratings_scale(d, scale_type)
+      return(d)
+    }
+    src <- rat_raw_source()
+    if (inherits(src, "rat_upload_err")) stop(src$error, call. = FALSE)
+    if (is.null(src)) stop("Upload a CSV or switch to Paste.", call. = FALSE)
+    n_cat <- NULL
+    if (dashboard_is_long_ratings_csv(src)) {
+      raw_k <- input$rat_k
+      if (is.null(raw_k) && !"rat_k" %in% names(input)) raw_k <- 5L
+      if (is.null(raw_k) || is.na(raw_k)) {
+        if (scale_type %in% c("jar", "relative")) {
+          stop("Enter an odd whole number of scale points (3 to 11).", call. = FALSE)
+        }
+      } else {
+        n_cat <- raw_k
+      }
+    }
+    dashboard_parse_ratings_csv(src, scale_type = scale_type, n_categories = n_cat)
+  }))
+
+  observeEvent(list(rat_preset(), rat_data()$value$products), {
+    preset <- rat_preset()
+    products <- rat_data()$value$products
+    if (is.null(products)) return()
+    old <- rat_reference_state()
+    if (identical(old$preset, preset) && identical(old$products, products)) return()
+    source <- if (identical(old$preset, preset)) {
+      list(products = old$products, key = rat_selected_reference())
+    } else if (identical(preset, "Your data")) rat_user_reference() else NULL
+    key <- source$key %||% "item:0"
+    if (!is.null(source$products) && startsWith(key, "item:")) {
+      i <- as.integer(sub("item:", "", key, fixed = TRUE)) + 1L
+      index <- match(source$products[i], products)
+      key <- if (is.na(index)) "item:0" else paste0("item:", index - 1L)
+    }
+    choices <- dashboard_ratings_reference_choices(products)
+    if (!key %in% names(choices)) key <- "item:0"
+    previous <- input$rat_reference
+    rat_reference_state(list(preset = preset, products = products, key = key,
+                             previous = previous, pending = !identical(previous, key)))
+    updateSelectInput(session, "rat_reference", choices = stats::setNames(names(choices), choices),
+                      selected = key)
+  })
+
+  rat_hierarchical <- reactive({
+    subjects <- rat_data()$value$subjects
+    if (length(subjects) < 2L) return(FALSE)
+    preset <- rat_preset()
+    rat_hierarchy_override() %||% (identical(preset, "Panelist scale usage (hierarchical)") ||
+      (identical(preset, "Your data") && length(subjects) >= 2L))
+  })
+  observeEvent(input$rat_hierarchy_choice, {
+    if (length(rat_data()$value$subjects) >= 2L) {
+      rat_hierarchy_override(isTRUE(input$rat_hierarchy_choice))
+    }
+  })
+  observeEvent(rat_hierarchical(), {
+    updateCheckboxInput(session, "rat_hierarchical", value = rat_hierarchical())
+  })
+  output$rat_has_subjects <- function(...) length(rat_data()$value$subjects) >= 2L
+  outputOptions(output, "rat_has_subjects", suspendWhenHidden = FALSE)
+  output$rat_reference_note <- renderText({
+    if ("mean" %in% rat_data()$value$products) {
+      "Zero-sum centering is unavailable when a product is named mean."
+    }
+  })
+  output$rat_anchor_note <- renderUI({
+    scale <- rat_scale_active()
+    if (!scale %in% c("jar", "relative")) return(NULL)
+    anchor <- if (identical(scale, "jar")) "ideal" else "reference"
+    tags$p(class = "text-muted",
+           sprintf("The middle category anchors %s at d′ = 0 with symmetric boundaries.", anchor))
+  })
+
+  rat_request <- reactive({
+    request <- dashboard_capture(function() {
+      data <- rat_data()$value
+      if (is.null(data)) return(NULL)
+      preset <- rat_preset()
+      scale_type <- rat_scale_active()
+      reference <- if (scale_type %in% c("jar", "relative")) "item:0" else rat_selected_reference()
+      if (!scale_type %in% c("jar", "relative") &&
+          !reference %in% names(dashboard_ratings_reference_choices(data$products))) {
+        reference <- "item:0"
+      }
+      hierarchical <- rat_hierarchical()
+      options <- dashboard_ratings_options(
+        scale_type = scale_type,
+        reference_key = reference,
+        prior_sd = input$rat_prior_sd %||% 2.5,
+        tau_sd = input$rat_tau_sd %||% 2.0,
+        delta = input$rat_delta %||% 0.5,
+        level = input$rat_level %||% 0.95,
+        hierarchical = hierarchical,
+        sigma = if (hierarchical) input$rat_sigma %||% 0.5 else 0.5
+      )
+      dashboard_ratings_mle_arguments(data, options)
+      list(preset = preset, data = data, options = options)
+    })
+    params <- request$value
+    if (is.null(params)) return(request)
+    validated <- dashboard_capture(function() {
+      dashboard_ratings_arguments(params$data, params$options)
+    })
+    request$bayes_ok <- !is.null(validated$value)
+    request$messages <- c(request$messages, validated$messages)
+    request
+  })
+
+  rat_sampling <- reactive({
+    read_control <- function(id, default, label, lower, upper) {
+      value <- input[[id]]
+      if (is.null(value) && !id %in% names(input)) value <- default
+      dashboard_sampling_value(value, label, lower, upper)
+    }
+    list(chains = read_control("rat_chains", 4L, "Chains", 1L, 8L),
+         iter_warmup = read_control("rat_warmup", 1000L, "Warmup draws", 0L, 5000L),
+         iter_sampling = read_control("rat_draws", 1000L, "Draws per chain", 2L, 5000L),
+         seed = read_control("rat_seed", 42L, "Seed", 0L, .Machine$integer.max))
+  })
+  rat_sampling_validation <- reactive(dashboard_capture(rat_sampling))
+
+  rat_can_sample <- reactive({
+    isTRUE(rat_request()$bayes_ok) &&
+      !is.null(rat_sampling_validation()$value) &&
+      dashboard_ranking_cmdstan_status()
+  })
+  output$rat_can_sample <- function(...) rat_can_sample()
+  outputOptions(output, "rat_can_sample", suspendWhenHidden = FALSE)
+  output$rat_backend_prompt <- renderUI({
+    if (!isTRUE(rat_request()$bayes_ok) || is.null(rat_sampling_validation()$value) || rat_can_sample()) {
+      return(NULL)
+    }
+    tagList(tags$p("Install CmdStan to fit the Bayesian ratings model."),
+            tags$pre(class = "panel-install", paste(c(
+              if (!requireNamespace("cmdstanr", quietly = TRUE))
+                'install.packages("cmdstanr", repos = c("https://stan-dev.r-universe.dev", getOption("repos")))',
+              "cmdstanr::install_cmdstan(cores = 2)"
+            ), collapse = "\n")))
+  })
+
+  rat_snapshot <- reactiveVal(NULL)
+  rat_run_messages <- reactiveVal(list(value = NULL, messages = character()))
+  observeEvent(input$rat_run, {
+    params <- rat_request()$value
+    if (is.null(params) || !rat_can_sample()) return(invisible(NULL))
+    settings <- rat_sampling_validation()$value
+    result <- dashboard_capture(function() {
+      withProgress(message = "Sampling the ratings model", value = 0, {
+        fit <- dashboard_fit_ratings(params$data, params$options, settings)
+        list(params = params, settings = settings, fit = fit)
+      })
+    })
+    rat_run_messages(c(result, list(params = params, settings = settings)))
+    if (!is.null(result$value)) {
+      rat_snapshot(c(result$value, list(messages = result$messages)))
+    }
+  })
+
+  rat_result <- reactive({
+    snapshot <- rat_snapshot()
+    if (is.null(snapshot)) return(NULL)
+    params <- rat_request()$value
+    current <- rat_sampling_validation()$value
+    failed <- rat_run_messages()
+    run_failed <- identical(failed$params, params) && identical(failed$settings, current) &&
+      is.null(failed$value) && length(failed$messages) > 0L
+    snapshot$stale <- !identical(params, snapshot$params) || !identical(current, snapshot$settings) ||
+      run_failed || !isTRUE(rat_request()$bayes_ok)
+    snapshot
+  })
+
+  rat_display_params <- reactive(rat_result()$params %||% rat_request()$value)
+  rat_can_compare <- reactive({
+    params <- rat_display_params()
+    !is.null(params) && !isTRUE(params$options$hierarchical)
+  })
+  output$rat_can_compare <- function(...) rat_can_compare()
+  outputOptions(output, "rat_can_compare", suspendWhenHidden = FALSE)
+
+  rat_mle_cache <- dashboard_history_cache(function(key) {
+    withProgress(message = "Computing frequentist MLE", value = 0, {
+      dashboard_capture(function() dashboard_fit_ratings_mle(key$data, key$options))
+    })
+  })
+  rat_mle_result <- reactive({
+    params <- rat_display_params()
+    if (is.null(params) || isTRUE(params$options$hierarchical) ||
+        !isTRUE(input$rat_compare_mle %||% TRUE)) return(NULL)
+    rat_mle_cache(dashboard_ratings_mle_key(params$data, params$options))
+  })
+  rat_mle <- reactive(rat_mle_result()$value)
+  output$rat_has_fit <- function(...) !is.null(rat_result()$fit) || isTRUE(rat_mle()$converged)
+  outputOptions(output, "rat_has_fit", suspendWhenHidden = FALSE)
+
+  output$rat_show_prob_best <- function(...) {
+    fit <- rat_result()$fit
+    !is.null(fit) && length(fit$products) >= 2L
+  }
+  outputOptions(output, "rat_show_prob_best", suspendWhenHidden = FALSE)
+  output$rat_show_ideal <- function(...) {
+    fit <- rat_result()$fit
+    mle <- rat_mle()
+    main <- fit %||% if (isTRUE(mle$converged)) mle else NULL
+    !is.null(main) && main$scale_type %in% c("jar", "relative") && !is.null(main$ideal_proportions)
+  }
+  outputOptions(output, "rat_show_ideal", suspendWhenHidden = FALSE)
+  output$rat_show_superiority <- function(...) {
+    fit <- rat_result()$fit
+    !is.null(fit) && length(fit$products) >= 2L
+  }
+  outputOptions(output, "rat_show_superiority", suspendWhenHidden = FALSE)
+
+  output$rat_model_note <- renderUI({
+    params <- rat_display_params()
+    if (is.null(params)) return(NULL)
+    note <- if (isTRUE(params$options$hierarchical)) {
+      if (isTRUE(rat_request()$value$options$hierarchical)) dashboard_ratings_aggregate_note else
+        paste("The last fit includes subject scale-usage variation.", "Run an aggregate model to compare.")
+    } else if (length(params$data$subjects) > 0L) dashboard_ratings_pooling_note
+    if (!is.null(note)) tags$p(class = "text-muted", note)
+  })
+
+  output$rat_messages <- renderUI({
+    snapshot <- rat_result()
+    request <- rat_request()
+    params <- request$value
+    validation <- rat_sampling_validation()
+    run <- rat_run_messages()
+    if (!identical(run$params, params) || !identical(run$settings, validation$value) ||
+        !is.null(run$value)) run <- list()
+    if (identical(request$bayes_ok, FALSE)) request$value <- NULL
+    tagList(dashboard_messages(rat_data()), dashboard_messages(request),
+            dashboard_messages(validation), dashboard_messages(run),
+            dashboard_messages(list(value = snapshot$fit, messages = snapshot$messages %||% character()),
+              if (isTRUE(snapshot$stale)) "Inputs changed. These results and downloads show the last fit."))
+  })
+
+  rat_mle_feedback <- reactive({
+    mle <- rat_mle_result()
+    if (is.null(mle)) return(NULL)
+    status <- if (identical(mle$value$converged, FALSE)) mle$value$status_message
+    dashboard_messages(mle, status)
+  })
+  output$rat_mle_notice_top <- renderUI({
+    if (is.null(rat_result()$fit)) rat_mle_feedback()
+  })
+  output$rat_mle_notice <- renderUI({
+    if (!is.null(rat_result()$fit)) rat_mle_feedback()
+  })
+
+  output$rat_preview_standalone <- renderUI({
+    if (!is.null(rat_result()$fit) || isTRUE(rat_mle()$converged)) return(NULL)
+    data <- rat_request()$value$data
+    if (is.null(data)) return(NULL)
+    caption <- sprintf("%d products · %d categories · %s effective observations",
+                       length(data$products), data$n_categories,
+                       format(data$effective_trials, digits = 6))
+    if (length(data$subjects) > 0L) {
+      caption <- paste0(caption, sprintf(" · %d subjects", length(data$subjects)))
+    }
+    tagList(tags$p(class = "text-muted", caption),
+            dashboard_html_table(dashboard_ratings_preview(data)))
+  })
+
+  rat_takeaway <- reactive({
+    snap <- rat_result()
+    if (!is.null(snap$fit)) return(dashboard_ratings_takeaway(snap$fit))
+    mle <- rat_mle()
+    req(isTRUE(mle$converged))
+    dashboard_ratings_takeaway(mle)
+  })
+  output$rat_takeaway <- renderText(rat_takeaway())
+
+  output$rat_meta_caption <- renderUI({
+    fit <- rat_result()$fit
+    mle <- rat_mle()
+    main <- fit %||% if (isTRUE(mle$converged)) mle else NULL
+    params <- rat_display_params()
+    if (is.null(main) || is.null(params)) return(NULL)
+    scale <- main$scale_type
+    ref_heading <- if (scale %in% c("jar", "relative")) "Anchor" else "Reference"
+    ref_text <- dashboard_format_ratings_reference(main$reference, scale, main$products)
+    tags$p(class = "text-muted", sprintf(
+      "%s · %d products · %d categories · %s: %s · %s interval",
+      dashboard_ratings_scale_names[[scale]], length(main$products),
+      length(main$categories), ref_heading, ref_text,
+      dashboard_fmt_level(params$options$level)
+    ))
+  })
+
+  output$rat_diagnostics <- renderUI({
+    snap <- rat_result()
+    if (is.null(snap$fit)) return(NULL)
+    d <- snap$fit$diagnostics
+    show <- function(number, digits) {
+      if (is.null(number) || !is.finite(number)) "—" else formatC(number, digits = digits, format = "f")
+    }
+    fields(tags$div(tags$strong("Divergences"), tags$p(show(d$divergences %||% d$num_divergent, 0))),
+           tags$div(tags$strong("Max R̂"), tags$p(show(d$max_rhat, 4))),
+           tags$div(tags$strong("Min bulk ESS"), tags$p(show(d$min_ess_bulk, 0))),
+           tags$div(tags$strong("Min tail ESS"), tags$p(show(d$min_ess_tail, 0))))
+  })
+
+  output$rat_forest_heading <- renderUI({
+    main <- rat_result()$fit %||% rat_mle()
+    if (is.null(main)) return(NULL)
+    title <- if (identical(main$scale_type, "jar")) {
+      "Deviation from ideal (d′)"
+    } else if (identical(main$scale_type, "relative")) {
+      "Deviation from reference (d′)"
+    } else {
+      "Product locations (d′)"
+    }
+    tags$h4(title)
+  })
+  output$rat_forest_ui <- renderUI({
+    products <- req(rat_display_params())$data$products
+    plotOutput("rat_forest", height = paste0(dashboard_ratings_forest_height(length(products)), "px"))
+  })
+  output$rat_forest <- renderPlot({
+    fit <- rat_result()$fit
+    mle <- rat_mle()
+    req(!is.null(fit) || isTRUE(mle$converged))
+    opts <- req(rat_display_params())$options
+    dashboard_plot_ratings_forest(fit, mle, opts$delta, opts$level)
+  }, alt = rat_takeaway, execOnResize = TRUE)
+
+  output$rat_prob_best_heading <- renderUI({
+    fit <- rat_result()$fit
+    if (is.null(fit) || length(fit$products) < 2L) return(NULL)
+    tags$h4(if (identical(fit$scale_type, "jar")) {
+      "Chance each product is closest to ideal"
+    } else {
+      "Chance each product is best"
+    })
+  })
+  output$rat_prob_best_ui <- renderUI({
+    fit <- req(rat_result()$fit)
+    plotOutput("rat_prob_best", height = paste0(dashboard_ratings_bar_height(length(fit$products)), "px"))
+  })
+  output$rat_prob_best <- renderPlot(
+    dashboard_plot_ratings_prob_best(req(rat_result()$fit)),
+    alt = rat_takeaway, execOnResize = TRUE
+  )
+
+  output$rat_ideal_heading <- renderUI({
+    main <- rat_result()$fit %||% rat_mle()
+    if (is.null(main) || !main$scale_type %in% c("jar", "relative")) return(NULL)
+    tags$h4(if (identical(main$scale_type, "jar")) {
+      "Expected category profile at ideal"
+    } else {
+      "Expected category profile at reference"
+    })
+  })
+  output$rat_ideal_ui <- renderUI({
+    plotOutput("rat_ideal", height = "300px")
+  })
+  output$rat_ideal <- renderPlot({
+    fit <- rat_result()$fit
+    mle <- rat_mle()
+    req(!is.null(fit) || isTRUE(mle$converged))
+    dashboard_plot_ratings_ideal(fit, mle)
+  }, alt = rat_takeaway, execOnResize = TRUE)
+
+  output$rat_superiority_ui <- renderUI({
+    fit <- req(rat_result()$fit)
+    plotOutput("rat_superiority", height = paste0(dashboard_ratings_heatmap_height(length(fit$products)), "px"))
+  })
+  output$rat_superiority <- renderPlot(
+    dashboard_plot_ratings_superiority(req(rat_result()$fit)),
+    alt = rat_takeaway, execOnResize = TRUE
+  )
+
+  output$rat_summary <- renderTable({
+    fit <- rat_result()$fit
+    mle <- rat_mle()
+    req(!is.null(fit) || isTRUE(mle$converged))
+    dashboard_ratings_product_table(fit, mle, req(rat_display_params())$options$level)
+  })
+  output$rat_pairs_heading <- renderUI({
+    fit <- rat_result()$fit
+    mle <- rat_mle()
+    main <- fit %||% if (isTRUE(mle$converged)) mle else NULL
+    if (is.null(main) || !nrow(main$pairwise_summary)) return(NULL)
+    tags$h4("Pairwise contrasts")
+  })
+  output$rat_lrt_caption <- renderUI({
+    text <- dashboard_ratings_mle_caption(rat_mle())
+    if (nzchar(text)) tags$p(class = "text-muted", text)
+  })
+  output$rat_pairs <- renderTable({
+    fit <- rat_result()$fit
+    mle <- rat_mle()
+    req(!is.null(fit) || isTRUE(mle$converged))
+    dashboard_ratings_pairwise_table(fit, mle, req(rat_display_params())$options$level)
+  })
+  output$rat_boundaries <- renderTable({
+    fit <- rat_result()$fit
+    mle <- rat_mle()
+    req(!is.null(fit) || isTRUE(mle$converged))
+    dashboard_ratings_boundary_table(fit, mle, req(rat_display_params())$options$level)
+  })
+  output$rat_tau_subject <- renderUI({
+    if (is.null(rat_result()$fit$tau_subject_summary)) return(NULL)
+    tagList(tags$h4("Between-subject scale-usage SD"),
+            tags$div(class = "dashboard-table", tableOutput("rat_tau_subject_table")))
+  })
+  output$rat_tau_subject_table <- renderTable({
+    snap <- rat_result()
+    dashboard_ranking_tau_table(req(snap$fit$tau_subject_summary), snap$params$options$level)
+  })
+  output$rat_ideal_table_heading <- renderUI({
+    main <- rat_result()$fit %||% if (isTRUE(rat_mle()$converged)) rat_mle() else NULL
+    if (is.null(main) || !main$scale_type %in% c("jar", "relative") || is.null(main$ideal_proportions)) {
+      return(NULL)
+    }
+    tags$h4(if (identical(main$scale_type, "jar")) "Ideal category proportions" else "Reference category proportions")
+  })
+  output$rat_ideal_table <- renderTable({
+    fit <- rat_result()$fit
+    mle <- rat_mle()
+    req(!is.null(fit) || isTRUE(mle$converged))
+    dashboard_ratings_ideal_table(fit, mle, req(rat_display_params())$options$level)
+  })
+  output$rat_subject_heading <- renderUI({
+    if (!is.null(rat_result()$fit$subject_summary)) tags$h4("Subject scale-usage shifts")
+  })
+  output$rat_subjects <- renderTable({
+    snap <- rat_result()
+    dashboard_ratings_subject_table(req(snap$fit), snap$params$options$level)
+  })
+  output$rat_predicted <- renderTable({
+    fit <- rat_result()$fit
+    mle <- rat_mle()
+    req(!is.null(fit) || isTRUE(mle$converged))
+    dashboard_ratings_predicted_table(fit, mle)
+  })
+  output$rat_used_data <- renderUI({
+    data <- req(rat_display_params())$data
+    caption <- sprintf("%d products · %d categories · %s effective observations",
+                       length(data$products), data$n_categories,
+                       format(data$effective_trials, digits = 6))
+    if (length(data$subjects) > 0L) {
+      caption <- paste0(caption, sprintf(" · %d subjects", length(data$subjects)))
+    }
+    tagList(tags$p(class = "text-muted", caption),
+            dashboard_html_table(dashboard_ratings_preview(data)))
+  })
+  output$rat_products_csv <- download("ratings-products", function() {
+    fit <- rat_result()$fit
+    mle <- rat_mle()
+    req(!is.null(fit) || isTRUE(mle$converged))
+    dashboard_ratings_product_export(fit, mle, req(rat_display_params())$options$level)
+  })
+  output$rat_pairs_csv <- download("ratings-pairwise", function() {
+    fit <- rat_result()$fit
+    mle <- rat_mle()
+    req(!is.null(fit) || isTRUE(mle$converged))
+    dashboard_ratings_pairwise_export(fit, mle, req(rat_display_params())$options$level)
+  })
+  output$rat_boundaries_csv <- download("ratings-boundaries", function() {
+    fit <- rat_result()$fit
+    mle <- rat_mle()
+    req(!is.null(fit) || isTRUE(mle$converged))
+    dashboard_ratings_boundary_export(fit, mle, req(rat_display_params())$options$level)
+  })
+  output$rat_code <- renderText({
+    snapshot <- rat_result()
+    params <- req(rat_display_params())
+    mle <- rat_mle()
+    standalone <- is.null(snapshot$fit)
+    req(!standalone || isTRUE(mle$converged))
+    dashboard_ratings_code(params$data, params$options, snapshot$settings %||% list(),
                            comparison = !is.null(mle), mle_only = standalone)
   })
 

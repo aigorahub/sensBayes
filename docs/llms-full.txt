@@ -5,7 +5,7 @@ The examples use invented counts. Set the action standard before applying them t
 
 ## Installation
 
-To explore all six workflows in a browser with non-confidential data before installing, open https://sensbayes.aigora.ai.
+To explore all seven workflows in a browser with non-confidential data before installing, open https://sensbayes.aigora.ai.
 
 Python 3.12 and 3.13 are tested. Choose the dashboard extra if you want the local UI.
 

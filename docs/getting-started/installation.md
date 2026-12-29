@@ -11,7 +11,7 @@
 
 !!! tip "Zero-MCMC Tier 1 & Lazy Backend Imports"
     - In Python, `import sensbayes` **never** imports `pymc`, `pytensor`, `nutpie`, `numpyro`, `jax`, or `arviz` — even when Tier 2 extras are installed. Tier 1 (`discrim_bayes`, `assurance`, `psi`, `log1m_psi`) works immediately with zero MCMC dependencies.
-    - In R, Tier 1 (`discrim_bayes`, `psi`, `log1m_psi`, `hdi`, `prob_similar`, `prob_different`, `plot`) installs and runs in pure base R with **no C++ compiler required**. `cmdstanr` is in `Suggests`. The package checks for it when running hierarchical discrimination or Tier 2 ranking. In Shiny, those checks happen on the **Panel** and **Ranking** tabs when a sampler is needed.
+    - In R, Tier 1 (`discrim_bayes`, `psi`, `log1m_psi`, `hdi`, `prob_similar`, `prob_different`, `plot`) installs and runs in pure base R with **no C++ compiler required**. `cmdstanr` is in `Suggests`. The package checks for it when running hierarchical discrimination, Bayesian ratings, or Tier 2 ranking. In Shiny, those checks happen on the **Panel**, **Ratings**, and **Ranking** tabs when a sampler is needed.
 
 ## Clone the Repository
 

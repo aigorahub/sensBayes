@@ -27,15 +27,21 @@ from scipy import optimize, special, stats
 from sensbayes import (
     BayesDiscrimResult,
     BayesRankingResult,
+    BayesRatingsResult,
     FrequentistRankingResult,
+    FrequentistRatingsResult,
     Prior,
     assurance,
     discrim_bayes,
     ennis2013_table3,
     hierarchical_ranking_bayes,
+    hierarchical_ratings_bayes,
+    interpret,
     mckeon_gifts,
     ranking_bayes,
     ranking_mle,
+    ratings_bayes,
+    ratings_mle,
 )
 from sensbayes.assurance import (
     _build_prior_quadrature,
@@ -76,6 +82,7 @@ TAB_TITLES = (
     "Priors and protocols",
     "Sample size",
     "Panel",
+    "Ratings",
     "Ranking",
 )
 COMPARE_PRESETS = {
@@ -3022,3 +3029,1362 @@ def make_ranking_comparison_figure(
         showlegend=True,
     )
     return figure
+
+
+RATINGS_CSV_MAX_BYTES = 512_000
+RATINGS_SAMPLE_CSV = "product,1,2,3,4,5\nRef,2,4,8,5,3\nTest,1,3,5,7,6\n"
+RATINGS_SCALE_LABELS = {
+    "standard": "Standard ordered scale",
+    "jar": "Just-About-Right (JAR)",
+    "relative": "Relative-to-Reference",
+}
+RATINGS_POOLING_NOTE = (
+    "Pooled MLE standard errors and p-values treat repeated ratings from the same "
+    "subject as independent."
+)
+RATINGS_MLE_AGGREGATE_NOTE = (
+    "Frequentist MLE applies to aggregate ratings models; uncheck "
+    "'Fit subject scale-usage variation' to compare."
+)
+_RATINGS_JAR_5_CATS = (
+    "Much too low",
+    "Slightly too low",
+    "Just about right",
+    "Slightly too high",
+    "Much too high",
+)
+RATINGS_PRESET_SCALES = {
+    "7-point hedonic (2 products)": "standard",
+    "9-point hedonic (4 products)": "standard",
+    "5-point JAR sweetness (single product)": "jar",
+    "5-point JAR sweetness (3 formulations)": "jar",
+    "Panelist scale usage (hierarchical)": "standard",
+}
+
+
+def _hierarchical_ratings_preset_csv() -> str:
+    shifts = (-1, -1, -1, 0, 0, 0, 0, 0, 1, 1, 1, 1)
+    base_profiles = (
+        ("A", (2, 2, 3)),
+        ("B", (3, 3, 4)),
+        ("C", (4, 4, 5)),
+    )
+    lines = ["subject_id,product,rating"]
+    for idx, shift in enumerate(shifts, start=1):
+        sid = f"S{idx:02d}"
+        for prod, reps in base_profiles:
+            for rep_idx, base in enumerate(reps):
+                val = min(5, max(1, base + shift + ((idx + rep_idx) % 3 - 1) // 2))
+                lines.append(f"{sid},{prod},{val}")
+    return "\n".join(lines) + "\n"
+
+
+@dataclass(frozen=True)
+class RatingsData:
+    format: str
+    products: tuple[str, ...]
+    categories: tuple[str, ...]
+    n_categories: int
+    counts: tuple[tuple[int, ...], ...] | None = None
+    rows: tuple[tuple[str, int, int, float, str | None], ...] = ()
+    has_count: bool = False
+    has_weight: bool = False
+    has_subject: bool = False
+    subjects: tuple[str, ...] = ()
+    effective_trials: float = 0.0
+    active_matrix: tuple[tuple[float, ...], ...] = ()
+
+    def frame(self) -> pd.DataFrame:
+        data: dict[str, Any] = {
+            "product": [row[0] for row in self.rows],
+            "rating": [row[1] for row in self.rows],
+        }
+        if self.has_count:
+            data["count"] = [row[2] for row in self.rows]
+        if self.has_weight:
+            data["weight"] = [row[3] for row in self.rows]
+        if self.has_subject:
+            data["subject_id"] = [row[4] for row in self.rows]
+        return pd.DataFrame(data)
+
+    def preview(self) -> pd.DataFrame:
+        def fmt_cell(value: float) -> int | float:
+            nearest = round(value)
+            if abs(value - nearest) < 1e-12:
+                return int(nearest)
+            return round(value, 4)
+
+        table_rows = [
+            [product, *(fmt_cell(val) for val in row)]
+            for product, row in zip(self.products, self.active_matrix, strict=True)
+        ]
+        # Positional rows prevent collision if a category is named "Product".
+        return pd.DataFrame(table_rows, columns=["Product", *self.categories])
+
+
+def _wide_ratings_data(
+    products: tuple[str, ...],
+    categories: tuple[str, ...],
+    counts: Sequence[Sequence[int]],
+) -> RatingsData:
+    counts_tuple = tuple(tuple(int(v) for v in row) for row in counts)
+    active = tuple(tuple(float(v) for v in row) for row in counts_tuple)
+    total = math.fsum(float(v) for row in counts_tuple for v in row)
+    return RatingsData(
+        format="wide",
+        products=products,
+        categories=categories,
+        n_categories=len(categories),
+        counts=counts_tuple,
+        effective_trials=total,
+        active_matrix=active,
+    )
+
+
+def ratings_presets() -> dict[str, RatingsData]:
+    """Return the five shared, deterministic ratings presets."""
+    return {
+        "7-point hedonic (2 products)": _wide_ratings_data(
+            ("Ref", "Test"),
+            tuple(str(i) for i in range(1, 8)),
+            ((2, 4, 3, 5, 8, 5, 7), (4, 5, 3, 2, 3, 1, 3)),
+        ),
+        "9-point hedonic (4 products)": _wide_ratings_data(
+            ("Control", "Blend A", "Blend B", "Blend C"),
+            tuple(str(i) for i in range(1, 10)),
+            (
+                (1, 2, 4, 6, 10, 12, 8, 5, 2),
+                (0, 1, 2, 4, 7, 11, 13, 8, 4),
+                (0, 1, 2, 3, 6, 10, 14, 9, 5),
+                (3, 6, 8, 10, 9, 7, 4, 2, 1),
+            ),
+        ),
+        "5-point JAR sweetness (single product)": _wide_ratings_data(
+            ("Product 1",),
+            _RATINGS_JAR_5_CATS,
+            ((10, 15, 20, 25, 18),),
+        ),
+        "5-point JAR sweetness (3 formulations)": _wide_ratings_data(
+            ("Low Sugar", "Target", "High Sugar"),
+            _RATINGS_JAR_5_CATS,
+            (
+                (18, 22, 16, 4, 0),
+                (3, 12, 30, 12, 3),
+                (1, 5, 15, 24, 15),
+            ),
+        ),
+        "Panelist scale usage (hierarchical)": parse_ratings_csv(
+            _hierarchical_ratings_preset_csv(),
+            scale_type="standard",
+            n_categories=5,
+        ),
+    }
+
+
+def is_long_ratings_csv(source: str | bytes | None) -> bool:
+    """Detect whether a ratings CSV uses long format (contains a rating column)."""
+    if not source:
+        return False
+    raw = source.encode("utf-8") if isinstance(source, str) else source
+    if len(raw) > RATINGS_CSV_MAX_BYTES or b"\0" in raw:
+        return False
+    try:
+        text = raw.decode("utf-8-sig")
+        if '"' in text:
+            _check_csv_quotes(text)
+        header = next(csv.reader(io.StringIO(text, newline=""), strict=True), [])
+    except (UnicodeError, csv.Error, ValueError):
+        return False
+    return any(col.strip() == "rating" for col in header)
+
+
+def _parse_ratings_int(text: str, line: int, label: str) -> int:
+    if "\r" in text or "\n" in text:
+        raise ValueError(f"Line {line}, {label}: enter a single-line whole number.")
+    trimmed = text.strip()
+    digits = trimmed.lstrip("0")
+    if not _RANKING_INT.fullmatch(trimmed) or len(digits) > 10:
+        raise ValueError(f"Line {line}, {label}: enter a nonnegative whole number.")
+    value = int(digits or "0")
+    if value > _INT32_MAX:
+        raise ValueError(f"Line {line}, {label}: value exceeds integer limit.")
+    return value
+
+
+def _parse_ratings_weight(text: str, line: int) -> float:
+    if "\r" in text or "\n" in text:
+        raise ValueError(
+            f"Line {line}, weight: enter a finite nonnegative weight on one line."
+        )
+    trimmed = text.strip()
+    if not _RANKING_DECIMAL.fullmatch(trimmed):
+        raise ValueError(f"Line {line}, weight: enter a finite nonnegative weight.")
+    value = float(trimmed)
+    mantissa = re.split("[eE]", trimmed, maxsplit=1)[0]
+    if (
+        not math.isfinite(value)
+        or value < 0.0
+        or (value == 0.0 and re.search(r"[1-9]", mantissa) is not None)
+    ):
+        raise ValueError(f"Line {line}, weight: enter a finite nonnegative weight.")
+    return value
+
+
+def parse_ratings_csv(
+    source: str | bytes,
+    scale_type: str = "standard",
+    n_categories: int | None = None,
+) -> RatingsData:
+    """Parse and validate wide or long ordered-category ratings CSV."""
+    if scale_type not in RATINGS_SCALE_LABELS:
+        raise ValueError("Choose a valid rating scale type.")
+    if n_categories is not None:
+        if (
+            isinstance(n_categories, bool)
+            or not isinstance(n_categories, Integral)
+            or not 2 <= int(n_categories) <= 11
+        ):
+            raise ValueError("Scale points (K) must be a whole number from 2 to 11.")
+        n_categories = int(n_categories)
+
+    raw = source.encode("utf-8") if isinstance(source, str) else source
+    if len(raw) > RATINGS_CSV_MAX_BYTES:
+        raise ValueError("Ratings CSV must be at most 500 KB.")
+    if b"\0" in raw:
+        raise ValueError("Ratings CSV must not contain NUL bytes.")
+    try:
+        text = raw.decode("utf-8-sig")
+        if '"' in text:
+            _check_csv_quotes(text)
+        raw_rows = list(csv.reader(io.StringIO(text, newline=""), strict=True))
+    except (UnicodeError, csv.Error) as error:
+        raise ValueError("Ratings CSV must be valid UTF-8 CSV.") from error
+
+    if (
+        not raw_rows
+        or not raw_rows[0]
+        or (len(raw_rows[0]) == 1 and raw_rows[0][0] == "")
+    ):
+        raise ValueError("Line 1: enter a ratings CSV header and at least one row.")
+    raw_header = raw_rows[0]
+    if any(len(col) > _RANKING_FIELD_LIMIT for col in raw_header):
+        raise ValueError("Ratings CSV fields must be at most 131,072 characters.")
+    if any("\r" in col or "\n" in col for col in raw_header):
+        raise ValueError("Line 1: column headers must be nonblank single-line names.")
+    header = [col.strip() for col in raw_header]
+    if any(not col for col in header):
+        raise ValueError("Line 1: column headers must be nonblank single-line names.")
+    if len(set(header)) != len(header):
+        raise ValueError("Line 1: duplicate column headers are not allowed.")
+
+    rows = [
+        (idx + 2, cells)
+        for idx, cells in enumerate(raw_rows[1:])
+        if cells and not (len(cells) == 1 and cells[0] == "")
+    ]
+    if not rows:
+        raise ValueError("Enter at least one ratings row.")
+    if len(rows) > 2000:
+        raise ValueError("Ratings CSV must have at most 2,000 rows.")
+
+    is_relative = scale_type in ("jar", "relative")
+
+    if "rating" in header:
+        allowed = {"product", "rating", "count", "weight", "subject_id"}
+        if "product" not in header or set(header) - allowed:
+            raise ValueError(
+                "Line 1: long ratings CSV must use product, rating, and optional "
+                "count, weight, subject_id columns."
+            )
+        p_idx = header.index("product")
+        r_idx = header.index("rating")
+        c_idx = header.index("count") if "count" in header else None
+        w_idx = header.index("weight") if "weight" in header else None
+        s_idx = header.index("subject_id") if "subject_id" in header else None
+
+        records: list[tuple[str, int, int, float, str | None]] = []
+        products_order: list[str] = []
+        products_seen: set[str] = set()
+        subjects_order: list[str] = []
+        subjects_seen: set[str] = set()
+        max_rating = 0
+        masses: list[float] = []
+
+        for line, cells in rows:
+            if len(cells) != len(header):
+                raise ValueError(
+                    f"Line {line}: the column count differs from the headers."
+                )
+            if any(len(cell) > _RANKING_FIELD_LIMIT for cell in cells):
+                raise ValueError(
+                    "Ratings CSV fields must be at most 131,072 characters."
+                )
+            raw_prod = cells[p_idx]
+            if "\r" in raw_prod or "\n" in raw_prod or not raw_prod.strip():
+                raise ValueError(
+                    f"Line {line}, product: enter a product name on one line."
+                )
+            prod = raw_prod.strip()
+            rating_val = _parse_ratings_int(cells[r_idx], line, "rating")
+            if not 1 <= rating_val <= 11:
+                raise ValueError(
+                    f"Line {line}, rating: enter a whole category number from 1 to 11."
+                )
+            cnt = (
+                _parse_ratings_int(cells[c_idx], line, "count")
+                if c_idx is not None
+                else 1
+            )
+            wt = _parse_ratings_weight(cells[w_idx], line) if w_idx is not None else 1.0
+            sid: str | None = None
+            if s_idx is not None:
+                raw_sid = cells[s_idx]
+                if "\r" in raw_sid or "\n" in raw_sid or not raw_sid.strip():
+                    raise ValueError(
+                        f"Line {line}, subject_id: enter a subject ID on one line."
+                    )
+                sid = raw_sid.strip()
+            mass = cnt * wt
+            if not math.isfinite(mass):
+                raise ValueError(f"Line {line}: effective weight overflows.")
+            if mass == 0.0:
+                continue
+            masses.append(mass)
+            if rating_val > max_rating:
+                max_rating = rating_val
+            if prod not in products_seen:
+                products_seen.add(prod)
+                products_order.append(prod)
+            if sid is not None and sid not in subjects_seen:
+                subjects_seen.add(sid)
+                subjects_order.append(sid)
+            records.append((prod, rating_val, cnt, wt, sid))
+
+        try:
+            total_mass = math.fsum(masses)
+        except OverflowError:
+            total_mass = math.inf
+        if not records or not (0.0 < total_mass <= 1e15):
+            raise ValueError("Ratings require positive effective weight up to 1e15.")
+        if len(products_order) > 12:
+            raise ValueError("Use at most 12 rated products.")
+        if len(subjects_order) > 200:
+            raise ValueError("Use at most 200 distinct subjects.")
+        if is_relative:
+            if n_categories is None:
+                raise ValueError(
+                    "Set Scale points (K) explicitly to an odd integer (3 to 11) "
+                    "for long JAR or relative ratings."
+                )
+            k = n_categories
+        else:
+            k = n_categories if n_categories is not None else max_rating
+        if not 2 <= k <= 11:
+            raise ValueError("Use between 2 and 11 ordered categories.")
+        if is_relative and (k < 3 or k % 2 == 0):
+            raise ValueError(
+                "JAR and relative scales require an odd number of categories (3 to 11)."
+            )
+        if max_rating > k:
+            raise ValueError(
+                f"Observed rating {max_rating} exceeds the selected {k}-point scale."
+            )
+        if not is_relative and len(products_order) < 2:
+            raise ValueError("Standard ordered ratings require at least 2 products.")
+
+        mass_by_prod = {prod: [0.0] * k for prod in products_order}
+        for prod, rating_val, cnt, wt, _ in records:
+            mass_by_prod[prod][rating_val - 1] += cnt * wt
+        active_matrix = tuple(tuple(mass_by_prod[prod]) for prod in products_order)
+        return RatingsData(
+            format="long",
+            products=tuple(products_order),
+            categories=tuple(str(i) for i in range(1, k + 1)),
+            n_categories=k,
+            counts=None,
+            rows=tuple(records),
+            has_count=c_idx is not None,
+            has_weight=w_idx is not None,
+            has_subject=s_idx is not None,
+            subjects=tuple(subjects_order),
+            effective_trials=total_mass,
+            active_matrix=active_matrix,
+        )
+
+    if len(header) < 3 or header[0] != "product":
+        raise ValueError(
+            "Line 1: use product,<cat1>,<cat2>,... for wide counts or "
+            "product,rating[,count,weight,subject_id] for long data."
+        )
+    cat_labels = tuple(header[1:])
+    k = len(cat_labels)
+    if not 2 <= k <= 11:
+        raise ValueError("Wide ratings tables must have 2 to 11 category columns.")
+    if n_categories is not None and n_categories != k:
+        raise ValueError(
+            f"Wide table has {k} category columns, which does not match "
+            f"n_categories={n_categories}."
+        )
+    if is_relative and (k < 3 or k % 2 == 0):
+        raise ValueError(
+            "JAR and relative scales require an odd number of category columns "
+            "(3 to 11)."
+        )
+    if len(rows) > 12:
+        raise ValueError("Use at most 12 rated products.")
+
+    products_order = []
+    products_seen = set()
+    counts_mat: list[tuple[int, ...]] = []
+    total_count = 0.0
+    for line, cells in rows:
+        if len(cells) != len(header):
+            raise ValueError(f"Line {line}: the column count differs from the headers.")
+        if any(len(cell) > _RANKING_FIELD_LIMIT for cell in cells):
+            raise ValueError("Ratings CSV fields must be at most 131,072 characters.")
+        raw_prod = cells[0]
+        if "\r" in raw_prod or "\n" in raw_prod or not raw_prod.strip():
+            raise ValueError(f"Line {line}, product: enter a product name on one line.")
+        prod = raw_prod.strip()
+        if prod in products_seen:
+            raise ValueError(
+                f"Line {line}, product: duplicate product '{prod}' in wide count table."
+            )
+        products_seen.add(prod)
+        products_order.append(prod)
+        row_counts = tuple(
+            _parse_ratings_int(cells[c + 1], line, cat_labels[c]) for c in range(k)
+        )
+        row_sum = sum(row_counts)
+        if row_sum <= 0:
+            raise ValueError(
+                f"Line {line}, product: '{prod}' must have at least one observation."
+            )
+        total_count += float(row_sum)
+        counts_mat.append(row_counts)
+
+    if not (0.0 < total_count <= 1e15):
+        raise ValueError("Ratings require positive total observations up to 1e15.")
+    if not is_relative and len(products_order) < 2:
+        raise ValueError("Standard ordered ratings require at least 2 products.")
+    return _wide_ratings_data(tuple(products_order), cat_labels, counts_mat)
+
+
+def validate_ratings_scale(data: RatingsData, scale_type: str) -> None:
+    if scale_type not in RATINGS_SCALE_LABELS:
+        raise ValueError("Choose a valid rating scale type.")
+    is_relative = scale_type in ("jar", "relative")
+    if is_relative and (data.n_categories < 3 or data.n_categories % 2 == 0):
+        raise ValueError(
+            "JAR and relative scales require an odd number of categories (3 to 11)."
+        )
+    if not is_relative and len(data.products) < 2:
+        raise ValueError("Standard ordered ratings require at least 2 products.")
+
+
+def ratings_reference_choices(products: Sequence[str]) -> dict[str, str]:
+    return ranking_reference_choices(products)
+
+
+def format_ratings_reference(
+    reference: Any, scale_type: str, products: Sequence[Any]
+) -> str:
+    if scale_type == "jar":
+        return "Ideal (0)"
+    if scale_type == "relative":
+        return "Reference (0)"
+    if str(reference) == "mean" and "mean" not in {str(p) for p in products}:
+        return "Mean (zero-sum)"
+    return str(reference)
+
+
+@dataclass(frozen=True)
+class RatingsOptions:
+    scale_type: str = "standard"
+    reference_key: str = "item:0"
+    prior_sd: float = 2.5
+    tau_sd: float = 2.0
+    delta: float = 0.5
+    level: float = 0.95
+    hierarchical: bool = False
+    sigma: float = 0.5
+
+    def _resolved_products_and_reference(
+        self, data: RatingsData
+    ) -> tuple[tuple[str, ...], tuple[tuple[int, ...], ...] | None, str | None]:
+        if self.scale_type in ("jar", "relative"):
+            return data.products, data.counts, None
+        choices = ratings_reference_choices(data.products)
+        if self.reference_key not in choices:
+            raise ValueError("Choose a reference from the current products.")
+        if self.reference_key == "center:mean":
+            return data.products, data.counts, "mean"
+        chosen = choices[self.reference_key]
+        if chosen == "mean":
+            order = [i for i, p in enumerate(data.products) if p == "mean"] + [
+                i for i, p in enumerate(data.products) if p != "mean"
+            ]
+            products = tuple(data.products[i] for i in order)
+            counts = (
+                tuple(data.counts[i] for i in order)
+                if data.counts is not None
+                else None
+            )
+            return products, counts, None
+        reference = None if self.reference_key == "item:0" else chosen
+        return data.products, data.counts, reference
+
+    def mle_arguments(self, data: RatingsData) -> dict[str, Any]:
+        validate_ratings_scale(data, self.scale_type)
+        if not math.isfinite(self.delta) or self.delta <= 0:
+            raise ValueError("Smallest d′ that matters must be positive and finite.")
+        if not math.isfinite(self.level) or not 0.5 <= self.level <= 0.99:
+            raise ValueError("Interval level must lie between 50 and 99 percent.")
+        products, counts, reference = self._resolved_products_and_reference(data)
+        args: dict[str, Any] = {}
+        if data.format == "wide":
+            assert counts is not None
+            args["counts"] = (
+                list(counts[0]) if len(counts) == 1 else [list(row) for row in counts]
+            )
+            args["products"] = list(products)
+            args["categories"] = list(data.categories)
+        else:
+            args["data"] = data.frame()
+            args["products"] = list(products)
+            args["n_categories"] = data.n_categories
+        args["scale_type"] = self.scale_type
+        args["reference"] = reference
+        args["delta"] = self.delta
+        args["conf_level"] = self.level
+        return args
+
+    def arguments(self, data: RatingsData) -> dict[str, Any]:
+        for value, label in (
+            (self.prior_sd, "Location prior SD"),
+            (self.tau_sd, "Boundary prior SD"),
+            (self.sigma if self.hierarchical else 1.0, "Subject SD prior scale"),
+        ):
+            if not math.isfinite(value) or value <= 0:
+                raise ValueError(f"{label} must be positive and finite.")
+        if self.hierarchical and (data.format != "long" or len(data.subjects) < 2):
+            raise ValueError(
+                "Subject scale-usage variation requires long CSV data with at least "
+                "two active subjects."
+            )
+        args = self.mle_arguments(data)
+        args["hdi_prob"] = args.pop("conf_level")
+        tau_prior = (
+            Prior.half_normal(self.tau_sd)
+            if self.scale_type in ("jar", "relative")
+            else Prior.normal(0.0, self.tau_sd)
+        )
+        loc_prior = Prior.normal(0.0, self.prior_sd)
+        if self.hierarchical:
+            args.pop("counts", None)
+            args["mu_prior"] = loc_prior
+            args["tau_prior"] = tau_prior
+            args["sigma_prior"] = Prior.half_normal(self.sigma)
+        else:
+            args["dprime_prior"] = loc_prior
+            args["tau_prior"] = tau_prior
+        return args
+
+
+@lru_cache(maxsize=24)
+def _ratings_mle_cache(
+    data: RatingsData,
+    options: RatingsOptions,
+) -> tuple[FrequentistRatingsResult, tuple[str, ...]]:
+    with _warning_lock, warnings.catch_warnings(record=True) as captured:
+        warnings.simplefilter("always")
+        mle = ratings_mle(**options.mle_arguments(data))
+    messages = tuple(
+        dict.fromkeys(
+            str(w.message) for w in captured if issubclass(w.category, UserWarning)
+        )
+    )
+    return mle, messages
+
+
+def cached_ratings_mle(
+    data: RatingsData, options: RatingsOptions
+) -> tuple[FrequentistRatingsResult, tuple[str, ...]]:
+    return _ratings_mle_cache(
+        data,
+        RatingsOptions(
+            scale_type=options.scale_type,
+            reference_key=options.reference_key,
+            delta=options.delta,
+            level=options.level,
+        ),
+    )
+
+
+def fit_ratings(
+    data: RatingsData,
+    options: RatingsOptions,
+    sampling: Mapping[str, Any],
+) -> tuple[BayesRatingsResult, tuple[str, ...]]:
+    runner = hierarchical_ratings_bayes if options.hierarchical else ratings_bayes
+    with _warning_lock, warnings.catch_warnings(record=True) as captured:
+        warnings.simplefilter("always")
+        fit = runner(**options.arguments(data), **sampling)
+    return fit, tuple(dict.fromkeys(str(w.message) for w in captured))
+
+
+def _clamp_zero(value: float) -> float:
+    return 0.0 if math.isfinite(value) and abs(value) < 1e-12 else float(value)
+
+
+def _ratings_num(value: float) -> str:
+    return _mle_number(_clamp_zero(value))
+
+
+def _ratings_interval(low: float, high: float) -> str:
+    return _mle_interval(_clamp_zero(low), _clamp_zero(high))
+
+
+def _ratings_pct(value: float) -> str:
+    return format_percent(value) if math.isfinite(value) else "—"
+
+
+def ratings_takeaway(fit: BayesRatingsResult | FrequentistRatingsResult) -> str:
+    return interpret(fit)
+
+
+def ratings_mle_caption(fit: FrequentistRatingsResult | None) -> str:
+    if fit is None or not fit.converged:
+        return ""
+    if fit.is_weighted_likelihood:
+        return (
+            "Weighted ratings use a pseudo-likelihood. "
+            "The standard errors and intervals are model-based."
+        )
+    if (
+        fit.lrt_stat is not None
+        and fit.lrt_p is not None
+        and math.isfinite(fit.lrt_stat)
+        and math.isfinite(fit.lrt_p)
+    ):
+        null_desc = (
+            "all products matching ideal"
+            if fit.scale_type == "jar"
+            else "all products matching reference"
+            if fit.scale_type == "relative"
+            else "equal product locations"
+        )
+        return (
+            f"Omnibus LRT (H0: {null_desc}): "
+            f"χ²({fit.lrt_df}) = {format_dprime(fit.lrt_stat)}, "
+            f"{format_pvalue(fit.lrt_p)}."
+        )
+    return ""
+
+
+def ratings_superiority_matrix(fit: BayesRatingsResult) -> pd.DataFrame | None:
+    """Return P(row > col) matrix, skipping JAR/relative baseline contrast rows."""
+    n_prod = len(fit.products)
+    if n_prod < 2:
+        return None
+    products = [str(p) for p in fit.products]
+    pos = {label: i for i, label in enumerate(products)}
+    mat = np.full((n_prod, n_prod), np.nan, dtype=np.float64)
+    np.fill_diagonal(mat, 0.5)
+    # JAR/relative pairwise_summary starts with P baseline contrasts; skip them so
+    # products literally named "Ideal" or "Ideal (0)" cannot corrupt the diagonal.
+    pair_rows = (
+        fit.pairwise_summary.iloc[n_prod:]
+        if fit.scale_type in ("jar", "relative")
+        else fit.pairwise_summary
+    )
+    for row in pair_rows.itertuples(index=False):
+        i = pos[str(row.product_a)]
+        j = pos[str(row.product_b)]
+        p = min(1.0, max(0.0, float(row.prob_greater)))
+        q = min(1.0, max(0.0, 1.0 - p))
+        mat[i, j] = 0.0 if p == 0.0 else p
+        mat[j, i] = 0.0 if q == 0.0 else q
+    return pd.DataFrame(mat, index=products, columns=products)
+
+
+def _clean_mle_estimates(frame: pd.DataFrame) -> pd.DataFrame:
+    out = frame.copy()
+    if "estimate" in out.columns:
+        out["estimate"] = out["estimate"].map(
+            lambda v: _clamp_zero(float(v)) if pd.notna(v) else v
+        )
+    return out
+
+
+def ratings_product_export(
+    fit: BayesRatingsResult | None,
+    mle: FrequentistRatingsResult | None,
+    level: float,
+) -> pd.DataFrame:
+    use_mle = mle if mle is not None and mle.converged else None
+    if fit is None:
+        assert use_mle is not None
+        raw = _clean_mle_estimates(use_mle.product_summary)
+        renamed = raw.rename(
+            columns={
+                c: f"mle_{c}"
+                for c in raw.columns
+                if c not in {"product", "rating_mean"}
+            }
+        )
+        return renamed.assign(mle_conf_level=use_mle.conf_level)
+    base = fit.product_summary.assign(hdi_level=level)
+    if use_mle is None:
+        return base
+    freq = _clean_mle_estimates(use_mle.product_summary)
+    freq = freq.drop(columns=["rating_mean"], errors="ignore")
+    freq = freq.rename(
+        columns={c: f"mle_{c}" for c in freq.columns if c != "product"}
+    ).assign(mle_conf_level=use_mle.conf_level)
+    return base.merge(freq, on="product", how="left", sort=False, validate="one_to_one")
+
+
+def ratings_product_table(
+    fit: BayesRatingsResult | None,
+    mle: FrequentistRatingsResult | None,
+    level: float,
+) -> pd.DataFrame:
+    use_mle = mle if mle is not None and mle.converged else None
+    data = ratings_product_export(fit, use_mle, level)
+    lvl = format_interval_level(level)
+    main = fit if fit is not None else use_mle
+    assert main is not None
+    is_jar = main.scale_type == "jar"
+    multi = len(main.products) >= 2
+    out: dict[str, Any] = {
+        "Product": data["product"].astype(str),
+        "Raw mean": data["rating_mean"].map(_ratings_num),
+    }
+    if fit is None:
+        out["MLE d′"] = data["mle_estimate"].map(_ratings_num)
+        out["SE"] = data["mle_se"].map(_ratings_num)
+        out[f"MLE {lvl} CI"] = [
+            _ratings_interval(a, b)
+            for a, b in zip(data["mle_ci_low"], data["mle_ci_high"], strict=True)
+        ]
+        out["p-value"] = data["mle_p_value"].map(_mle_p)
+    else:
+        mean_col = "Bayes d′" if use_mle is not None else "Mean d′"
+        hdi_col = f"Bayes {lvl} HDI" if use_mle is not None else f"{lvl} HDI"
+        out[mean_col] = data["mean"].map(_ratings_num)
+        if use_mle is None:
+            out["SD"] = data["sd"].map(_ratings_num)
+        out[hdi_col] = [
+            _ratings_interval(a, b)
+            for a, b in zip(data["hdi_low"], data["hdi_high"], strict=True)
+        ]
+        if use_mle is not None:
+            out["MLE d′"] = data["mle_estimate"].map(_ratings_num)
+            out[f"MLE {lvl} CI"] = [
+                _ratings_interval(a, b)
+                for a, b in zip(data["mle_ci_low"], data["mle_ci_high"], strict=True)
+            ]
+        if multi:
+            best_col = "Closest to ideal" if is_jar else "Chance best"
+            out[best_col] = data["prob_best"].map(_ratings_pct)
+    return pd.DataFrame(out)
+
+
+def ratings_pairwise_export(
+    fit: BayesRatingsResult | None,
+    mle: FrequentistRatingsResult | None,
+    level: float,
+) -> pd.DataFrame:
+    use_mle = mle if mle is not None and mle.converged else None
+    main = fit if fit is not None else use_mle
+    assert main is not None
+    baseline_count = len(main.products) if main.scale_type in ("jar", "relative") else 0
+
+    def add_key(frame: pd.DataFrame) -> pd.DataFrame:
+        return frame.assign(
+            _is_baseline=[idx < baseline_count for idx in range(len(frame))],
+            _pa=frame["product_a"].astype(str),
+            _pb=frame["product_b"].astype(str),
+        )
+
+    if fit is None:
+        assert use_mle is not None
+        raw = _clean_mle_estimates(use_mle.pairwise_summary)
+        renamed = raw.rename(
+            columns={
+                c: f"mle_{c}"
+                for c in raw.columns
+                if c not in {"product_a", "product_b"}
+            }
+        )
+        return renamed.assign(mle_conf_level=use_mle.conf_level)
+    base = fit.pairwise_summary.assign(hdi_level=level)
+    if use_mle is None:
+        return base
+    base_k = add_key(base)
+    freq = _clean_mle_estimates(use_mle.pairwise_summary)
+    freq_k = add_key(freq).drop(columns=["product_a", "product_b"])
+    freq_k = freq_k.rename(
+        columns={
+            c: f"mle_{c}"
+            for c in freq_k.columns
+            if c not in {"_is_baseline", "_pa", "_pb"}
+        }
+    ).assign(mle_conf_level=use_mle.conf_level)
+    merged = base_k.merge(
+        freq_k,
+        on=["_is_baseline", "_pa", "_pb"],
+        how="left",
+        sort=False,
+        validate="one_to_one",
+    )
+    return merged.drop(columns=["_is_baseline", "_pa", "_pb"])
+
+
+def ratings_pairwise_table(
+    fit: BayesRatingsResult | None,
+    mle: FrequentistRatingsResult | None,
+    level: float,
+) -> pd.DataFrame:
+    use_mle = mle if mle is not None and mle.converged else None
+    data = ratings_pairwise_export(fit, use_mle, level)
+    if data.empty:
+        return pd.DataFrame()
+    lvl = format_interval_level(level)
+    out: dict[str, Any] = {
+        "Pair": [
+            f"{a} − {b}"
+            for a, b in zip(data["product_a"], data["product_b"], strict=True)
+        ]
+    }
+    if fit is not None:
+        out["Bayes diff" if use_mle is not None else "Mean d′"] = data["mean"].map(
+            _ratings_num
+        )
+        out[f"Bayes {lvl} HDI" if use_mle is not None else f"{lvl} HDI"] = [
+            _ratings_interval(a, b)
+            for a, b in zip(data["hdi_low"], data["hdi_high"], strict=True)
+        ]
+        out["Chance A > B"] = data["prob_greater"].map(_ratings_pct)
+        if "prob_different" in data.columns:
+            out["Chance |d′| > δ"] = data["prob_different"].map(_ratings_pct)
+        if use_mle is None and "prob_similar" in data.columns:
+            out["Chance |d′| ≤ δ"] = data["prob_similar"].map(_ratings_pct)
+    if use_mle is not None:
+        out["MLE diff"] = data["mle_estimate"].map(_ratings_num)
+        if fit is None:
+            out["SE"] = data["mle_se"].map(_ratings_num)
+        out[f"MLE {lvl} CI"] = [
+            _ratings_interval(a, b)
+            for a, b in zip(data["mle_ci_low"], data["mle_ci_high"], strict=True)
+        ]
+        out["MLE p"] = data["mle_p_value"].map(_mle_p)
+        if not use_mle.is_weighted_likelihood and "mle_p_similar" in data.columns:
+            out["MLE p (similar)"] = data["mle_p_similar"].map(_mle_p)
+    return pd.DataFrame(out)
+
+
+def ratings_boundary_export(
+    fit: BayesRatingsResult | None,
+    mle: FrequentistRatingsResult | None,
+    level: float,
+) -> pd.DataFrame:
+    """Align boundaries by exact (cat_left | cat_right) cut using active_categories."""
+    use_mle = mle if mle is not None and mle.converged else None
+    mle_cats = (
+        tuple(str(c) for c in use_mle.active_categories)
+        if use_mle is not None and use_mle.active_categories
+        else tuple(str(c) for c in use_mle.categories)
+        if use_mle is not None
+        else ()
+    )
+    if fit is None:
+        assert use_mle is not None
+        rows = []
+        for idx, row in enumerate(
+            _clean_mle_estimates(use_mle.boundary_summary).itertuples(index=False)
+        ):
+            label = (
+                f"{row.boundary} ({mle_cats[idx]} | {mle_cats[idx + 1]})"
+                if idx + 1 < len(mle_cats)
+                else str(row.boundary)
+            )
+            rows.append(
+                {
+                    "boundary": label,
+                    "mle_estimate": float(row.estimate),
+                    "mle_se": float(row.se),
+                    "mle_ci_low": float(row.ci_low),
+                    "mle_ci_high": float(row.ci_high),
+                    "mle_conf_level": use_mle.conf_level,
+                }
+            )
+        return pd.DataFrame(rows)
+
+    full_cats = tuple(str(c) for c in fit.categories)
+    full_index = {cat: idx for idx, cat in enumerate(full_cats)}
+    mle_by_cut: dict[tuple[str, str], Any] = {}
+    extra_mle: list[tuple[str, Any]] = []
+    if use_mle is not None and not use_mle.boundary_summary.empty:
+        for idx, row in enumerate(
+            _clean_mle_estimates(use_mle.boundary_summary).itertuples(index=False)
+        ):
+            if idx + 1 < len(mle_cats):
+                left, right = mle_cats[idx], mle_cats[idx + 1]
+                li, ri = full_index.get(left), full_index.get(right)
+                if li is not None and ri is not None and ri == li + 1:
+                    mle_by_cut[(left, right)] = row
+                else:
+                    extra_mle.append((f"MLE ({left} | {right})", row))
+
+    aligned_rows: list[dict[str, Any]] = []
+    for idx, row in enumerate(fit.boundary_summary.itertuples(index=False)):
+        has_pair = idx + 1 < len(full_cats)
+        left = full_cats[idx] if has_pair else ""
+        right = full_cats[idx + 1] if has_pair else ""
+        label = f"{row.boundary} ({left} | {right})" if has_pair else str(row.boundary)
+        entry: dict[str, Any] = {
+            "boundary": label,
+            "mean": float(row.mean),
+            "sd": float(row.sd),
+            "median": float(row.median),
+            "hdi_low": float(row.hdi_low),
+            "hdi_high": float(row.hdi_high),
+            "hdi_level": level,
+        }
+        if use_mle is not None:
+            matched = mle_by_cut.get((left, right)) if has_pair else None
+            entry["mle_estimate"] = (
+                float(matched.estimate) if matched is not None else math.nan
+            )
+            entry["mle_se"] = float(matched.se) if matched is not None else math.nan
+            entry["mle_ci_low"] = (
+                float(matched.ci_low) if matched is not None else math.nan
+            )
+            entry["mle_ci_high"] = (
+                float(matched.ci_high) if matched is not None else math.nan
+            )
+            entry["mle_conf_level"] = use_mle.conf_level
+        aligned_rows.append(entry)
+
+    if use_mle is not None:
+        for extra_label, row in extra_mle:
+            aligned_rows.append(
+                {
+                    "boundary": extra_label,
+                    "mean": math.nan,
+                    "sd": math.nan,
+                    "median": math.nan,
+                    "hdi_low": math.nan,
+                    "hdi_high": math.nan,
+                    "hdi_level": level,
+                    "mle_estimate": float(row.estimate),
+                    "mle_se": float(row.se),
+                    "mle_ci_low": float(row.ci_low),
+                    "mle_ci_high": float(row.ci_high),
+                    "mle_conf_level": use_mle.conf_level,
+                }
+            )
+    return pd.DataFrame(aligned_rows)
+
+
+def ratings_boundary_table(
+    fit: BayesRatingsResult | None,
+    mle: FrequentistRatingsResult | None,
+    level: float,
+) -> pd.DataFrame:
+    use_mle = mle if mle is not None and mle.converged else None
+    data = ratings_boundary_export(fit, use_mle, level)
+    if data.empty:
+        return pd.DataFrame()
+    lvl = format_interval_level(level)
+    out: dict[str, Any] = {"Boundary": data["boundary"]}
+    if fit is not None:
+        out["Bayes mean" if use_mle is not None else "Mean"] = data["mean"].map(
+            _ratings_num
+        )
+        out[f"Bayes {lvl} HDI" if use_mle is not None else f"{lvl} HDI"] = [
+            _ratings_interval(a, b)
+            for a, b in zip(data["hdi_low"], data["hdi_high"], strict=True)
+        ]
+    if use_mle is not None:
+        out["MLE"] = data["mle_estimate"].map(_ratings_num)
+        if fit is None:
+            out["SE"] = data["mle_se"].map(_ratings_num)
+        out[f"MLE {lvl} CI"] = [
+            _ratings_interval(a, b)
+            for a, b in zip(data["mle_ci_low"], data["mle_ci_high"], strict=True)
+        ]
+    return pd.DataFrame(out)
+
+
+def ratings_ideal_table(
+    fit: BayesRatingsResult | None,
+    mle: FrequentistRatingsResult | None,
+    level: float,
+) -> pd.DataFrame | None:
+    if fit is not None and fit.ideal_proportions is not None:
+        tab = fit.ideal_proportions
+        lvl = format_interval_level(level)
+        return pd.DataFrame(
+            {
+                "Category": tab["category"].astype(str),
+                "Mean": tab["mean"].map(_ratings_pct),
+                f"{lvl} HDI": [
+                    f"{_ratings_pct(a)} to {_ratings_pct(b)}"
+                    for a, b in zip(tab["hdi_low"], tab["hdi_high"], strict=True)
+                ],
+            }
+        )
+    if mle is not None and mle.converged and mle.ideal_proportions is not None:
+        tab = mle.ideal_proportions
+        return pd.DataFrame(
+            {
+                "Category": tab["category"].astype(str),
+                "Probability": tab["probability"].map(_ratings_pct),
+            }
+        )
+    return None
+
+
+def ratings_predicted_table(
+    fit: BayesRatingsResult | None,
+    mle: FrequentistRatingsResult | None,
+) -> pd.DataFrame:
+    main = fit if fit is not None else mle
+    assert main is not None
+    tab = main.predicted_probs
+    return pd.DataFrame(
+        {
+            "Product": tab["product"].astype(str),
+            "Category": tab["category"].astype(str),
+            "Observed": tab["observed_prob"].map(_ratings_pct),
+            "Predicted": tab["predicted_prob"].map(_ratings_pct),
+        }
+    )
+
+
+def ratings_subject_table(fit: BayesRatingsResult, level: float) -> pd.DataFrame | None:
+    if fit.subject_summary is None:
+        return None
+    tab = fit.subject_summary
+    lvl = format_interval_level(level)
+    return pd.DataFrame(
+        {
+            "Subject": tab["subject_id"].astype(str),
+            "Mean": tab["mean"].map(_ratings_num),
+            "SD": tab["sd"].map(_ratings_num),
+            "Median": tab["median"].map(_ratings_num),
+            f"{lvl} HDI": [
+                _ratings_interval(a, b)
+                for a, b in zip(tab["hdi_low"], tab["hdi_high"], strict=True)
+            ],
+        }
+    )
+
+
+def make_ratings_forest_figure(
+    fit: BayesRatingsResult | None,
+    mle: FrequentistRatingsResult | None,
+    delta: float,
+    level: float,
+) -> go.Figure:
+    use_mle = mle if mle is not None and mle.converged else None
+    main = fit if fit is not None else use_mle
+    assert main is not None
+    products = tuple(str(p) for p in main.products)
+    scale_type = main.scale_type
+    if fit is not None:
+        display = fit.product_summary.copy()
+        display["product"] = display["product"].astype(str)
+        if scale_type == "standard":
+            display = display.sort_values("mean", ascending=False, kind="stable")
+        else:
+            display = display.set_index("product").loc[list(products)].reset_index()
+    else:
+        assert use_mle is not None
+        display = _clean_mle_estimates(use_mle.product_summary)
+        display["product"] = display["product"].astype(str)
+        if scale_type == "standard":
+            display = display.sort_values("estimate", ascending=False, kind="stable")
+        else:
+            display = display.set_index("product").loc[list(products)].reset_index()
+
+    y = np.arange(len(display))
+    figure = _figure(max(265, len(display) * 32 + 110))
+    label_map = dict(zip(products, _ranking_axis_labels(products), strict=True))
+    short = [label_map[p] for p in display["product"]]
+    names = [html.escape(p) for p in display["product"]]
+    lvl = format_interval_level(level)
+
+    if math.isfinite(delta) and delta > 0:
+        figure.add_vrect(
+            x0=-delta,
+            x1=delta,
+            fillcolor="rgba(180, 83, 9, 0.09)",
+            line_width=0,
+            layer="below",
+        )
+    figure.add_vline(x=0, line_color=GREY, line_dash="dash")
+
+    paired = fit is not None and use_mle is not None
+    if fit is not None:
+        means = display["mean"].map(_clamp_zero)
+        y_bayes = y - 0.14 if paired else y
+        figure.add_scatter(
+            x=means,
+            y=y_bayes,
+            text=names,
+            mode="markers",
+            name=f"Bayesian ({lvl} HDI)",
+            marker=dict(color=TEAL, size=8),
+            error_x=dict(
+                type="data",
+                array=display["hdi_high"].map(_clamp_zero) - means,
+                arrayminus=means - display["hdi_low"].map(_clamp_zero),
+                symmetric=False,
+                color=TEAL,
+            ),
+            hovertemplate="%{text}: %{x:.2f} d′<extra>Bayesian</extra>",
+        )
+
+    if use_mle is not None:
+        clean_mle = _clean_mle_estimates(use_mle.product_summary)
+        clean_mle["product"] = clean_mle["product"].astype(str)
+        est = clean_mle.set_index("product").reindex(display["product"])
+        y_mle = y + 0.14 if paired else y
+        lines_x = [
+            v
+            for a, b in zip(
+                est["ci_low"].map(_clamp_zero),
+                est["ci_high"].map(_clamp_zero),
+                strict=True,
+            )
+            for v in (a, b, None)
+        ]
+        lines_y = [v for j in y_mle for v in (j, j, None)]
+        figure.add_scatter(
+            x=lines_x,
+            y=lines_y,
+            mode="lines",
+            showlegend=False,
+            line=dict(color=_RANKING_MLE_COLOR, dash="dash"),
+            hoverinfo="skip",
+        )
+        figure.add_scatter(
+            x=est["estimate"].map(_clamp_zero),
+            y=y_mle,
+            mode="markers",
+            text=names,
+            name=f"Frequentist MLE ({lvl} CI)",
+            marker=dict(color=_RANKING_MLE_COLOR, size=8, symbol="diamond-open"),
+            hovertemplate="%{text}: %{x:.2f} d′<extra>Frequentist MLE</extra>",
+        )
+
+    xlabel = (
+        "Deviation from ideal (d′)"
+        if scale_type == "jar"
+        else "Deviation from reference (d′)"
+        if scale_type == "relative"
+        else "Product location (d′)"
+    )
+    figure.update_yaxes(
+        tickvals=y, ticktext=short, autorange="reversed", automargin=True
+    )
+    figure.update_xaxes(title=xlabel)
+    figure.update_layout(
+        margin=dict(t=66),
+        legend=dict(orientation="h", x=0, y=1.02, yanchor="bottom"),
+        showlegend=True,
+    )
+    return figure
+
+
+def make_ratings_prob_best_figure(fit: BayesRatingsResult) -> go.Figure:
+    tab = fit.product_summary.copy()
+    products = [str(p) for p in fit.products]
+    tab["product"] = tab["product"].astype(str)
+    tab = tab.set_index("product").loc[products].reset_index()
+    short = _ranking_axis_labels(products)
+    y = np.arange(len(products))
+    probs = tab["prob_best"].to_numpy(dtype=float)
+    figure = _figure(max(240, len(products) * 32 + 95))
+    figure.add_bar(
+        x=probs,
+        y=y,
+        orientation="h",
+        marker_color=TEAL,
+        text=[format_percent(float(v)) for v in probs],
+        textposition="outside",
+        customdata=[html.escape(p) for p in products],
+        hovertemplate="%{customdata}: %{x:.1%}<extra></extra>",
+        showlegend=False,
+    )
+    title = "Chance closest to ideal" if fit.scale_type == "jar" else "Chance best"
+    figure.update_xaxes(title=title, range=[0, 1.15], tickformat=".0%")
+    figure.update_yaxes(
+        tickvals=y, ticktext=short, autorange="reversed", automargin=True
+    )
+    return figure
+
+
+def make_ratings_ideal_figure(
+    fit: BayesRatingsResult | None,
+    mle: FrequentistRatingsResult | None,
+) -> go.Figure | None:
+    if fit is not None and fit.ideal_proportions is not None:
+        tab = fit.ideal_proportions
+        values = tab["mean"].to_numpy(dtype=float)
+        error_y: dict[str, Any] | None = dict(
+            type="data",
+            array=tab["hdi_high"].to_numpy(dtype=float) - values,
+            arrayminus=values - tab["hdi_low"].to_numpy(dtype=float),
+            symmetric=False,
+            color=INK,
+        )
+    elif mle is not None and mle.converged and mle.ideal_proportions is not None:
+        tab = mle.ideal_proportions
+        values = tab["probability"].to_numpy(dtype=float)
+        error_y = None
+    else:
+        return None
+
+    categories = [str(c) for c in tab["category"]]
+    short = _ranking_axis_labels(categories)
+    x = np.arange(len(categories))
+    figure = _figure(300)
+    figure.add_bar(
+        x=x,
+        y=values,
+        marker_color=TEAL,
+        error_y=error_y,
+        text=[format_percent(float(v)) for v in values],
+        textposition="outside",
+        customdata=[html.escape(c) for c in categories],
+        hovertemplate="%{customdata}: %{y:.1%}<extra></extra>",
+        showlegend=False,
+    )
+    top = (
+        float(np.nanmax(tab["hdi_high"].to_numpy(dtype=float)))
+        if error_y is not None
+        else float(np.nanmax(values))
+    )
+    ymax = min(1.18, max(0.35, top * 1.22))
+    figure.update_xaxes(tickvals=x, ticktext=short, automargin=True)
+    figure.update_yaxes(title="Expected probability", range=[0, ymax], tickformat=".0%")
+    return figure
+
+
+def make_ratings_superiority_figure(fit: BayesRatingsResult) -> go.Figure | None:
+    matrix = ratings_superiority_matrix(fit)
+    if matrix is None:
+        return None
+    products = list(matrix.index)
+    short = _ranking_axis_labels(products)
+    values = matrix.to_numpy(dtype=float)
+    size = len(products)
+    figure = _figure(max(275, 28 * size + 110))
+    fills = sorted({ranking_heatmap_color(float(v))[0] for v in values.ravel()})
+    colors = {fill: i for i, fill in enumerate(fills)}
+    z = [[colors[ranking_heatmap_color(float(v))[0]] for v in row] for row in values]
+    count = len(fills)
+    scale = [
+        [x, fill] for i, fill in enumerate(fills) for x in (i / count, (i + 1) / count)
+    ]
+    escaped = [html.escape(p) for p in products]
+    hover_labels = [
+        [f"{escaped[r]} > {escaped[c]}" for c in range(size)] for r in range(size)
+    ]
+    figure.add_heatmap(
+        z=z,
+        zmin=-0.5,
+        zmax=count - 0.5,
+        colorscale=scale,
+        showscale=False,
+        customdata=values,
+        text=hover_labels,
+        x=list(range(size)),
+        y=list(range(size)),
+        hovertemplate="%{text}: %{customdata:.1%}<extra></extra>",
+    )
+    for r, row in enumerate(values):
+        for c, value in enumerate(row):
+            _, foreground, _ = ranking_heatmap_color(float(value))
+            figure.add_annotation(
+                x=c,
+                y=r,
+                text=f"{value:.0%}",
+                showarrow=False,
+                font=dict(color=foreground, size=9 if size > 8 else 11),
+            )
+    figure.update_xaxes(
+        title="Column product",
+        tickvals=list(range(size)),
+        ticktext=short,
+        tickangle=-30 if size > 5 else 0,
+        automargin=True,
+    )
+    figure.update_yaxes(
+        title="Row product",
+        tickvals=list(range(size)),
+        ticktext=short,
+        autorange="reversed",
+        automargin=True,
+    )
+    return figure
+
+
+def generate_ratings_code(
+    data: RatingsData,
+    options: RatingsOptions,
+    sampling: Mapping[str, Any],
+    *,
+    comparison: bool = False,
+    mle_only: bool = False,
+) -> str:
+    imports: list[str] = []
+    preamble: list[str] = []
+    if data.format == "long":
+        imports.append("import pandas as pd")
+        frame = data.frame()
+        cols = {col: frame[col].tolist() for col in frame.columns}
+        preamble.append(f"data = pd.DataFrame({cols!r})")
+    sb_imports: list[str] = []
+    calls: list[tuple[str, str, dict[str, Any]]] = []
+    default_cats = tuple(str(i) for i in range(1, data.n_categories + 1))
+
+    def build_call(name: str, fn: str, raw_args: dict[str, Any]) -> str:
+        args = dict(raw_args)
+        if data.format == "long":
+            args.pop("data", None)
+        if (
+            data.format == "wide"
+            and "categories" in args
+            and tuple(args["categories"]) == default_cats
+        ):
+            args.pop("categories", None)
+        if args.get("scale_type") == "standard":
+            args.pop("scale_type", None)
+        if args.get("reference") is None:
+            args.pop("reference", None)
+        lines = []
+        if data.format == "long":
+            lines.append("    data=data,\n")
+        for key, value in args.items():
+            lines.append(f"    {key}={_code(value)},\n")
+        return f"{name} = {fn}(\n{''.join(lines)})\nprint({name}.product_summary)"
+
+    if not mle_only:
+        fn = "hierarchical_ratings_bayes" if options.hierarchical else "ratings_bayes"
+        sb_imports.extend(["Prior", fn])
+        calls.append(("fit", fn, {**options.arguments(data), **sampling}))
+    if (mle_only or comparison) and not options.hierarchical:
+        sb_imports.append("ratings_mle")
+        calls.append(("mle", "ratings_mle", options.mle_arguments(data)))
+
+    imports.append(f"from sensbayes import {', '.join(sb_imports)}")
+    header = "\n".join(imports) + "\n\n"
+    if preamble:
+        header += "\n".join(preamble) + "\n\n"
+    return header + "\n\n".join(build_call(n, fn, a) for n, fn, a in calls)

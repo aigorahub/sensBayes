@@ -80,7 +80,9 @@ sensbayes-dashboard
 
 Open **Compare** to see exact frequentist tests and a confidence interval alongside the Bayesian estimate and the chance that d′ exceeds your threshold. The five presets range from all correct to below chance. **Details** includes code that reproduces both columns.
 
-Use **A-not-A and similar** for A-not-A, same-different, or 2-AC counts. In **Priors and protocols**, choose **Use past tests** to compare an updated fit with one based on the new test alone. **Sample size** compares exact Frequentist power and Bayesian assurance. Add the `bayes` extra to run hierarchical fits from **Panel** or Tier 2 in **Ranking**.
+Use **A-not-A and similar** for A-not-A, same-different, or 2-AC counts. In **Priors and protocols**, choose **Use past tests** to compare an updated fit with one based on the new test alone. **Sample size** compares exact Frequentist power and Bayesian assurance. Add the `bayes` extra to run hierarchical fits from **Panel**, Bayesian models in **Ratings**, or Tier 2 in **Ranking**.
+
+**Ratings** covers standard ordered, Just-About-Right (JAR), and Relative-to-Reference scales with five presets and a paste or upload editor for wide (`product,<cat1>,...`) or long (`product,rating[,count,weight,subject_id]`) CSVs. Aggregate studies preview the frequentist MLE with no sampler installed; install `sensbayes[bayes]` and choose **Run ratings model** for Bayesian aggregate or hierarchical subject scale-usage fits. [Dashboard guide and CSV limits](https://aigorahub.github.io/sensBayes/guide/dashboards/#analyze-a-ratings-study)
 
 **Ranking** has five presets and a paste or upload editor for
 `ranking,count[,weight,subject_id]` CSVs. It automatically fits

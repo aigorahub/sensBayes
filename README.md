@@ -15,7 +15,7 @@
 
 ### Try it in your browser
 
-Open the public web calculator at [sensbayes.aigora.ai](https://sensbayes.aigora.ai) to explore all six workflows with built-in presets or non-confidential study uploads, with no installation required. For confidential studies, run one of the local dashboards below.
+Open the public web calculator at [sensbayes.aigora.ai](https://sensbayes.aigora.ai) to explore all seven workflows with built-in presets or non-confidential study uploads, with no installation required. For confidential studies, run one of the local dashboards below.
 
 ### Open the local dashboard
 
@@ -140,7 +140,7 @@ cmdstanr::install_cmdstan(cores = 2)
 
 ### Local dashboards
 
-Use **Compare** to see frequentist tests and a confidence interval alongside the Bayesian posterior and the chance that d′ exceeds your threshold. Try one of five presets or enter your own counts. The other tabs cover **A-not-A and similar**, **Priors and protocols**, **Sample size**, **Panel**, and **Ranking**.
+Use **Compare** to see frequentist tests and a confidence interval alongside the Bayesian posterior and the chance that d′ exceeds your threshold. Try one of five presets or enter your own counts. The other tabs cover **A-not-A and similar**, **Priors and protocols**, **Sample size**, **Panel**, **Ratings**, and **Ranking**.
 
 Run either dashboard from a checkout.
 
@@ -158,6 +158,8 @@ In **Priors and protocols**, open **Use past tests** to compare a new test with 
 
 Use `Prior.mixture()` in Python or `prior_mixture()` in R to specify a mixture for Tier 1. In either language, `prior_from_history()` fits a bounded sensory prior and `prior_ess()` estimates its trial-equivalent size. Evaluate agreement with `history.evaluate_conflict()` in Python or `prior_conflict()` in R. [Historical prior guide](https://aigorahub.github.io/sensBayes/guide/historical-priors/)
 
+In **Ratings**, choose one of five presets or paste or upload a wide (`product,<cat1>,...`) or long (`product,rating[,count,weight,subject_id]`) CSV on standard, JAR, or Relative-to-Reference scales. Aggregate studies preview the frequentist MLE without a sampler; install an optional sampler and choose **Run ratings model** for Bayesian or hierarchical subject scale-usage fits.
+
 In **Ranking**, choose one of five presets or paste or upload a
 `ranking,count[,weight,subject_id]` CSV. Equal-dependency aggregate fits
 with two or three products use automatic quadrature. Larger studies,
@@ -165,7 +167,7 @@ free dependency, and subject effects use optional samplers after you
 select **Run ranking model**. Aggregate comparisons can show the MLE before any sampling. The ranking guide explains the
 [quadrature updates for wide priors and large counts](https://aigorahub.github.io/sensBayes/guide/ranking/#tier-1-quadrature-with-wide-priors-and-large-counts).
 
-Both launchers default to loopback. The **Details** section provides CSV exports and reproducible code. See the [dashboard guide](https://aigorahub.github.io/sensBayes/guide/dashboards/) for the six workflows, CSV formats and limits, and optional sampling dependencies.
+Both launchers default to loopback. The **Details** section provides CSV exports and reproducible code. See the [dashboard guide](https://aigorahub.github.io/sensBayes/guide/dashboards/) for the seven workflows, CSV formats and limits, and optional sampling dependencies.
 
 ---
 

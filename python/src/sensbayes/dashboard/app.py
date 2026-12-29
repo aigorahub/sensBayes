@@ -17,7 +17,9 @@ import streamlit as st
 from sensbayes import (
     BayesDiscrimResult,
     BayesRankingResult,
+    BayesRatingsResult,
     FrequentistRankingResult,
+    FrequentistRatingsResult,
     Prior,
     discrim_bayes,
     hierarchical_discrim,
@@ -1481,6 +1483,690 @@ def _ranking_comparison(options: h.RankingOptions, container: Any) -> bool:
     return bool(selected)
 
 
+@dataclass(frozen=True)
+class RatingsSnapshot:
+    preset: str
+    data: h.RatingsData
+    options: h.RatingsOptions
+    sampling: dict[str, Any]
+    fit: BayesRatingsResult
+    warnings: tuple[str, ...]
+
+
+def _rat_settings() -> dict[str, Any]:
+    saved: dict[str, Any] = st.session_state.setdefault("rat-widget-settings", {})
+    return saved
+
+
+def _restore_rat_setting(key: str) -> None:
+    saved = _rat_settings()
+    if key not in st.session_state and key in saved:
+        st.session_state[key] = saved[key]
+
+
+def _ratings_number(
+    label: str,
+    default: int | float,
+    key: str,
+    *,
+    allow_blank: bool = False,
+    **bounds: Any,
+) -> int | float:
+    _restore_rat_setting(key)
+    if key not in st.session_state:
+        st.session_state[key] = default
+    value: int | float | None = st.number_input(
+        label,
+        value=None,
+        key=key,
+        **bounds,
+    )
+    _rat_settings()[key] = value
+    if value is None:
+        if allow_blank:
+            return math.nan
+        raise ValueError(f"Enter a value for {label}.")
+    return value
+
+
+def _ratings_editor(scale_type: str) -> tuple[h.RatingsData | None, int | None]:
+    key = "rat-source"
+    if key not in st.session_state:
+        st.session_state[key] = st.session_state.get("rat-source-saved", "Paste")
+    source = st.radio("CSV source", ("Paste", "Upload"), horizontal=True, key=key)
+    st.session_state["rat-source-saved"] = source
+    st.caption(
+        "Paste wide counts (product,1,2,3,4,5) or long rows "
+        "(product,rating[,count,weight,subject_id])."
+    )
+    if source == "Paste":
+        if "rat-paste" not in st.session_state:
+            st.session_state["rat-paste"] = st.session_state.get(
+                "rat-paste-saved", h.RATINGS_SAMPLE_CSV
+            )
+
+        def save_paste() -> None:
+            st.session_state["rat-paste-saved"] = st.session_state["rat-paste"]
+
+        content: str | bytes = st.text_area(
+            "Paste ratings CSV", key="rat-paste", on_change=save_paste
+        )
+        if "rat-paste-saved" not in st.session_state:
+            st.caption("Your data (sample data)")
+    else:
+        uploaded = st.file_uploader("Upload ratings CSV", type="csv", key="rat-upload")
+        if uploaded is None:
+            st.info("Upload a CSV or switch to Paste.")
+            return None, None
+        content = uploaded.getvalue()
+
+    n_categories: int | None = None
+    if h.is_long_ratings_csv(content):
+        raw_k = _ratings_number(
+            "Scale points (K)",
+            5,
+            "rat-k",
+            min_value=2,
+            max_value=11,
+            step=1,
+            allow_blank=True,
+        )
+        if not math.isfinite(raw_k):
+            if scale_type in ("jar", "relative"):
+                raise ValueError("Enter an odd whole number of scale points (3 to 11).")
+            n_categories = None
+        else:
+            n_categories = int(raw_k)
+    return h.parse_ratings_csv(content, scale_type, n_categories), n_categories
+
+
+def _ratings_context(preset: str, data: h.RatingsData) -> bool:
+    if len(data.subjects) < 2:
+        return False
+    key = "rat-hierarchical"
+    saved = _rat_settings()
+    if key not in saved:
+        st.session_state[key] = preset == "Panelist scale usage (hierarchical)" or (
+            preset == "Your data" and len(data.subjects) >= 2
+        )
+    else:
+        _restore_rat_setting(key)
+
+    def remember_choice() -> None:
+        _rat_settings()[key] = st.session_state[key]
+
+    return bool(
+        st.checkbox(
+            "Fit subject scale-usage variation", key=key, on_change=remember_choice
+        )
+    )
+
+
+def _ratings_reference(products: tuple[str, ...]) -> str:
+    choices = h.ratings_reference_choices(products)
+    _restore_rat_setting("rat-reference")
+    key = st.session_state.get("rat-reference", "item:0")
+    previous = _rat_settings().get("rat-products")
+    if previous is not None and previous != products and key.startswith("item:"):
+        index = int(key.split(":")[1])
+        if index < len(previous) and previous[index] in products:
+            key = f"item:{products.index(previous[index])}"
+        else:
+            key = "item:0"
+    if key not in choices:
+        key = "item:0"
+    if st.session_state.get("rat-reference") != key:
+        st.session_state["rat-reference"] = key
+    selected = st.selectbox(
+        "Reference product",
+        list(choices),
+        format_func=choices.__getitem__,
+        key="rat-reference",
+    )
+    _rat_settings().update({"rat-reference": selected, "rat-products": products})
+    if "mean" in products:
+        st.caption("Zero-sum centering is unavailable when a product is named mean.")
+    return str(selected)
+
+
+def _ratings_table(data: pd.DataFrame) -> None:
+    classes = ["sb-ranking-table"]
+    if {"Bayes d′", "MLE d′"} <= set(data.columns):
+        classes.append("sb-ranking-product-paired")
+    if {"Pair", "MLE diff"} <= set(data.columns):
+        classes.append("sb-ranking-pairwise")
+    table = data.to_html(index=False, escape=True, border=0, classes=classes)
+    st.html(f'<div class="sb-ranking-table-scroll">{table}</div>')
+
+
+def _ratings_preview(data: h.RatingsData) -> None:
+    text = (
+        f"{len(data.products)} products · {data.n_categories} categories · "
+        f"{data.effective_trials:.6g} effective observations"
+    )
+    if data.subjects:
+        text += f" · {len(data.subjects)} subjects"
+    st.caption(text)
+    _ratings_table(data.preview())
+
+
+def _ratings_sampling(backends: dict[str, tuple[str, str | None]]) -> dict[str, Any]:
+    with st.expander("Sampling"):
+        chains = _ratings_number(
+            "Chains", 4, "rat-chains", min_value=1, max_value=8, allow_blank=True
+        )
+        tune = _ratings_number(
+            "Warmup draws",
+            1000,
+            "rat-tune",
+            min_value=0,
+            max_value=5000,
+            allow_blank=True,
+        )
+        draws = _ratings_number(
+            "Draws per chain",
+            1000,
+            "rat-draws",
+            allow_blank=True,
+            min_value=0,
+            max_value=2_147_483_647,
+            step=1,
+        )
+        seed = _ratings_number(
+            "Seed",
+            42,
+            "rat-seed",
+            min_value=0,
+            max_value=2_147_483_647,
+            allow_blank=True,
+        )
+        _restore_rat_setting("rat-backend")
+        label = st.selectbox("Backend", list(backends), key="rat-backend")
+        _rat_settings()["rat-backend"] = label
+    for title, value in (("Chains", chains), ("Warmup draws", tune), ("Seed", seed)):
+        if not math.isfinite(value):
+            raise ValueError(f"Enter a value for {title}.")
+    if not math.isfinite(draws) or not 2 <= int(draws) <= 5000:
+        raise ValueError("Draws per chain must be an integer from 2 to 5000.")
+    backend, sampler = backends[label]
+    return dict(
+        backend=backend,
+        sampler=sampler,
+        chains=int(chains),
+        tune=int(tune),
+        draws=int(draws),
+        random_seed=int(seed),
+        cores=1,
+    )
+
+
+def _ratings_downloads(
+    fit: BayesRatingsResult | None,
+    mle: FrequentistRatingsResult | None,
+    level: float,
+) -> None:
+    use_mle = mle if mle is not None and mle.converged else None
+    exports: list[tuple[str, str, pd.DataFrame]] = [
+        (
+            "Download product summary",
+            "ratings-products.csv",
+            h.ratings_product_export(fit, use_mle, level),
+        ),
+        (
+            "Download category boundaries",
+            "ratings-boundaries.csv",
+            h.ratings_boundary_export(fit, use_mle, level),
+        ),
+    ]
+    pairs = h.ratings_pairwise_export(fit, use_mle, level)
+    if not pairs.empty:
+        exports.insert(
+            1, ("Download pairwise contrasts", "ratings-pairwise.csv", pairs)
+        )
+    for title, filename, table in exports:
+        st.download_button(
+            title,
+            h.sanitize_csv_for_download(table),
+            filename,
+            mime="text/csv",
+            key=filename,
+        )
+
+
+def _ratings_mle_fit(
+    data: h.RatingsData,
+    opts: h.RatingsOptions,
+) -> tuple[FrequentistRatingsResult, tuple[str, ...]]:
+    with st.spinner("Computing frequentist MLE…"):
+        return h.cached_ratings_mle(data, opts)
+
+
+def _render_ratings_body(
+    *,
+    fit: BayesRatingsResult | None,
+    mle: FrequentistRatingsResult | None,
+    data: h.RatingsData,
+    opts: h.RatingsOptions,
+    sampling: dict[str, Any],
+    captured_warnings: tuple[str, ...],
+    details: Any,
+    compare: bool,
+) -> None:
+    use_mle = mle if mle is not None and mle.converged else None
+    main = fit if fit is not None else use_mle
+    for message in captured_warnings:
+        st.warning(_markdown_literal(_warning_text(message)))
+    if main is None:
+        if mle is not None and not mle.converged:
+            st.warning(_markdown_literal(mle.status_message))
+        _ratings_preview(data)
+        return
+
+    _takeaway(_markdown_literal(h.ratings_takeaway(main)), "ratings")
+    if fit is not None and mle is not None and not mle.converged:
+        st.warning(_markdown_literal(mle.status_message))
+
+    scale = main.scale_type
+    is_jar = scale == "jar"
+    is_relative = scale in ("jar", "relative")
+    multi = len(main.products) >= 2
+    ref_text = h.format_ratings_reference(main.reference, scale, main.products)
+    ref_heading = "Anchor" if is_relative else "Reference"
+    st.caption(
+        _markdown_literal(
+            f"{h.RATINGS_SCALE_LABELS[scale]} · {len(main.products)} products · "
+            f"{len(main.categories)} categories · {ref_heading}: {ref_text} · "
+            f"{h.format_interval_level(opts.level)} interval"
+        )
+    )
+
+    if fit is not None:
+        for col, (key, title) in zip(
+            st.columns(4),
+            (
+                ("divergences", "Divergences"),
+                ("max_rhat", "Max R̂"),
+                ("min_ess_bulk", "Min bulk ESS"),
+                ("min_ess_tail", "Min tail ESS"),
+            ),
+            strict=True,
+        ):
+            value = fit.diagnostics.get(key)
+            shown = (
+                "—"
+                if value is None or not math.isfinite(value)
+                else (f"{value:.4f}" if key == "max_rhat" else f"{value:.0f}")
+            )
+            col.metric(title, shown)
+
+    loc_heading = (
+        "Deviation from ideal (d′)"
+        if is_jar
+        else "Deviation from reference (d′)"
+        if scale == "relative"
+        else "Product locations (d′)"
+    )
+    st.markdown(f"#### {loc_heading}")
+    _chart(
+        h.make_ratings_forest_figure(fit, use_mle, opts.delta, opts.level),
+        "rat-locations",
+    )
+
+    if fit is not None and multi:
+        best_heading = (
+            "Chance each product is closest to ideal"
+            if is_jar
+            else "Chance each product is best"
+        )
+        st.markdown(f"#### {best_heading}")
+        _chart(h.make_ratings_prob_best_figure(fit), "rat-prob-best")
+
+    if is_relative:
+        ideal_fig = h.make_ratings_ideal_figure(fit, use_mle)
+        if ideal_fig is not None:
+            ideal_heading = (
+                "Expected category profile at ideal"
+                if is_jar
+                else "Expected category profile at reference"
+            )
+            st.markdown(f"#### {ideal_heading}")
+            _chart(ideal_fig, "rat-ideal")
+
+    if fit is not None and multi:
+        sup_fig = h.make_ratings_superiority_figure(fit)
+        if sup_fig is not None:
+            st.markdown("#### Chance row product rates higher than column product")
+            _chart(sup_fig, "rat-superiority")
+
+    st.markdown("#### Product summary")
+    _ratings_table(h.ratings_product_table(fit, use_mle, opts.level))
+
+    pair_tab = h.ratings_pairwise_table(fit, use_mle, opts.level)
+    if not pair_tab.empty:
+        st.markdown("#### Pairwise contrasts")
+        lrt_caption = h.ratings_mle_caption(use_mle)
+        if lrt_caption:
+            st.caption(_markdown_literal(lrt_caption))
+        _ratings_table(pair_tab)
+
+    bound_tab = h.ratings_boundary_table(fit, use_mle, opts.level)
+    if not bound_tab.empty:
+        st.markdown("#### Category boundaries (τ)")
+        _ratings_table(bound_tab)
+
+    if fit is not None and fit.tau_subject_summary is not None:
+        st.markdown("#### Between-subject scale-usage SD")
+        _ratings_table(h.ranking_tau_table(fit.tau_subject_summary, opts.level))
+
+    with details:
+        ideal_tab = h.ratings_ideal_table(fit, use_mle, opts.level)
+        if ideal_tab is not None:
+            st.markdown(
+                "#### Ideal category proportions"
+                if is_jar
+                else "#### Reference category proportions"
+            )
+            _ratings_table(ideal_tab)
+        if fit is not None:
+            subj_tab = h.ratings_subject_table(fit, opts.level)
+            if subj_tab is not None:
+                st.markdown("#### Subject scale-usage shifts")
+                _ratings_table(subj_tab)
+        st.markdown("#### Observed vs. predicted category probabilities")
+        _ratings_table(h.ratings_predicted_table(fit, use_mle))
+        st.markdown("#### Active data")
+        _ratings_preview(data)
+        _ratings_downloads(fit, use_mle, opts.level)
+        st.code(
+            h.generate_ratings_code(
+                data,
+                opts,
+                sampling,
+                comparison=compare and mle is not None,
+                mle_only=fit is None,
+            ),
+            language=None,
+        )
+
+
+_RAT_SETTINGS = (
+    "rat-scale",
+    "rat-delta",
+    "rat-level",
+    "rat-k",
+    "rat-reference",
+    "rat-hierarchical",
+    "rat-prior-sd",
+    "rat-tau-sd",
+    "rat-sigma",
+)
+
+_RAT_SAMPLING_SETTINGS = (
+    "rat-chains",
+    "rat-tune",
+    "rat-draws",
+    "rat-seed",
+    "rat-backend",
+)
+
+
+def _ratings_comparison(options: h.RatingsOptions, container: Any) -> bool:
+    if options.hierarchical:
+        return False
+    key = "rat-compare"
+    st.session_state.setdefault(key, st.session_state.get("rat-compare-saved", True))
+    with container:
+        selected = st.checkbox("Compare with frequentist MLE", key=key)
+    st.session_state["rat-compare-saved"] = selected
+    return bool(selected)
+
+
+def _ratings() -> None:
+    presets = h.ratings_presets()
+    with st.container(key="ratings-fields"):
+        dataset_col, scale_col, delta_col, level_col = st.columns(4)
+        with dataset_col:
+            preset = st.selectbox("Dataset", [*presets, "Your data"], key="rat-preset")
+        previous = st.session_state.get("rat-previous-preset")
+        if previous != preset:
+            if previous == "Your data":
+                st.session_state["rat-custom-settings"] = _rat_settings().copy()
+            settings: dict[str, Any] = {
+                "rat-scale": h.RATINGS_PRESET_SCALES.get(preset, "standard"),
+            }
+            if preset == "Your data":
+                settings.update(st.session_state.get("rat-custom-settings", {}))
+            for key in _RAT_SAMPLING_SETTINGS:
+                if key in _rat_settings():
+                    settings[key] = _rat_settings()[key]
+            st.session_state["rat-widget-settings"] = settings
+            for key in _RAT_SETTINGS + _RAT_SAMPLING_SETTINGS:
+                st.session_state.pop(key, None)
+            _restore_rat_setting("rat-scale")
+            st.session_state["rat-previous-preset"] = preset
+        with scale_col:
+            scale_type = st.selectbox(
+                "Scale type",
+                list(h.RATINGS_SCALE_LABELS),
+                format_func=h.RATINGS_SCALE_LABELS.__getitem__,
+                key="rat-scale",
+            )
+        with delta_col:
+            delta = float(
+                _ratings_number(
+                    "Smallest d′ that matters", 0.5, "rat-delta", allow_blank=True
+                )
+            )
+        with level_col:
+            level = float(
+                _ratings_number(
+                    "Interval level",
+                    0.95,
+                    "rat-level",
+                    min_value=0.50,
+                    max_value=0.99,
+                    step=0.01,
+                    allow_blank=True,
+                )
+            )
+    _rat_settings()["rat-scale"] = scale_type
+
+    snapshot: RatingsSnapshot | None = st.session_state.get("rat-fit")
+    data: h.RatingsData | None = None
+    input_error: str | None = None
+    try:
+        if preset == "Your data":
+            data, _ = _ratings_editor(scale_type)
+        else:
+            data = presets[preset]
+            h.validate_ratings_scale(data, scale_type)
+    except ValueError as error:
+        input_error = str(error)
+
+    hierarchical = False
+    opts: h.RatingsOptions | None = None
+    comparison_controls = st.container()
+    if data is not None:
+        is_relative = scale_type in ("jar", "relative")
+        if is_relative:
+            reference = "item:0"
+            anchor_name = "ideal" if scale_type == "jar" else "reference"
+            st.caption(
+                f"The middle category anchors {anchor_name} at d′ = 0 "
+                "with symmetric boundaries."
+            )
+        else:
+            reference = _ratings_reference(data.products)
+
+        hierarchical = _ratings_context(preset, data)
+
+        with st.expander("Priors"):
+            prior_sd = float(
+                _ratings_number(
+                    "Location prior SD", 2.5, "rat-prior-sd", allow_blank=True
+                )
+            )
+            tau_sd = float(
+                _ratings_number(
+                    "Boundary prior SD", 2.0, "rat-tau-sd", allow_blank=True
+                )
+            )
+            sigma = (
+                float(
+                    _ratings_number(
+                        "Subject SD prior scale", 0.5, "rat-sigma", allow_blank=True
+                    )
+                )
+                if hierarchical
+                else 0.5
+            )
+
+        opts = h.RatingsOptions(
+            scale_type=scale_type,
+            reference_key=reference,
+            prior_sd=prior_sd,
+            tau_sd=tau_sd,
+            delta=delta,
+            level=level,
+            hierarchical=hierarchical,
+            sigma=sigma,
+        )
+        try:
+            opts.mle_arguments(data)
+        except ValueError as error:
+            input_error = str(error)
+
+    result = st.container(key="ratings-result")
+    details = st.expander("Details")
+
+    def render_frozen_snapshot(
+        snap: RatingsSnapshot, *, stale: bool, current_hierarchical: bool
+    ) -> None:
+        compare = _ratings_comparison(snap.options, comparison_controls)
+        if snap.options.hierarchical:
+            st.caption(
+                "The last fit includes subject scale-usage variation. "
+                "Run an aggregate model to compare."
+                if not current_hierarchical
+                else h.RATINGS_MLE_AGGREGATE_NOTE
+            )
+        elif snap.data.subjects:
+            st.caption(h.RATINGS_POOLING_NOTE)
+        if stale:
+            st.warning("Inputs changed. These results and downloads show the last fit.")
+        mle_result: FrequentistRatingsResult | None = None
+        all_warnings = list(snap.warnings)
+        if compare and not snap.options.hierarchical:
+            mle_result, mle_warnings = _ratings_mle_fit(snap.data, snap.options)
+            for msg in mle_warnings:
+                if msg not in all_warnings:
+                    all_warnings.append(msg)
+        _render_ratings_body(
+            fit=snap.fit,
+            mle=mle_result,
+            data=snap.data,
+            opts=snap.options,
+            sampling=snap.sampling,
+            captured_warnings=tuple(all_warnings),
+            details=details,
+            compare=compare,
+        )
+
+    with result:
+        if input_error is not None or data is None or opts is None:
+            if input_error is not None:
+                st.error(_markdown_literal(input_error))
+            if snapshot is not None:
+                render_frozen_snapshot(
+                    snapshot, stale=True, current_hierarchical=hierarchical
+                )
+            return
+
+        outputs = st.container()
+        sampling: dict[str, Any] | None = None
+        failure: str | None = None
+        validation_ok = True
+        try:
+            opts.arguments(data)
+        except ValueError as error:
+            st.error(_markdown_literal(str(error)))
+            validation_ok = False
+
+        if validation_ok:
+            backends = h.available_mcmc_backends()
+            if not backends:
+                st.write("Install a sampler to fit the Bayesian ratings model.")
+                st.code(
+                    'pip install "sensbayes[bayes]"\n'
+                    "# Or from GitHub:\n"
+                    'pip install "sensbayes[bayes] @ '
+                    'git+https://github.com/aigorahub/sensBayes.git#subdirectory=python"',
+                    language=None,
+                )
+            else:
+                try:
+                    sampling = _ratings_sampling(backends)
+                except ValueError as error:
+                    st.error(_markdown_literal(str(error)))
+                    sampling = None
+                if sampling is not None:
+                    request = (preset, data, opts, sampling)
+                    prior_failure = st.session_state.get("rat-failed-run")
+                    if prior_failure is not None and request == prior_failure[0]:
+                        failure = prior_failure[1]
+                    else:
+                        st.session_state.pop("rat-failed-run", None)
+                    if st.button("Run ratings model", type="primary", key="rat-run"):
+                        with st.spinner("Sampling the ratings model…"):
+                            try:
+                                fit, captured = h.fit_ratings(data, opts, sampling)
+                            except Exception as error:
+                                failure = str(error) or type(error).__name__
+                                st.session_state["rat-failed-run"] = (request, failure)
+                            else:
+                                failure = None
+                                st.session_state.pop("rat-failed-run", None)
+                                snapshot = RatingsSnapshot(
+                                    preset, data, opts, sampling, fit, captured
+                                )
+                                st.session_state["rat-fit"] = snapshot
+                    if failure is not None:
+                        st.error(_markdown_literal(failure))
+
+        with outputs:
+            if snapshot is None:
+                compare = _ratings_comparison(opts, comparison_controls)
+                if opts.hierarchical:
+                    st.caption(h.RATINGS_MLE_AGGREGATE_NOTE)
+                elif data.subjects:
+                    st.caption(h.RATINGS_POOLING_NOTE)
+                if compare and not hierarchical:
+                    mle, mle_warnings = _ratings_mle_fit(data, opts)
+                    _render_ratings_body(
+                        fit=None,
+                        mle=mle,
+                        data=data,
+                        opts=opts,
+                        sampling={},
+                        captured_warnings=mle_warnings,
+                        details=details,
+                        compare=True,
+                    )
+                else:
+                    _ratings_preview(data)
+                return
+
+            stale = failure is not None or (preset, data, opts, sampling) != (
+                snapshot.preset,
+                snapshot.data,
+                snapshot.options,
+                snapshot.sampling,
+            )
+            render_frozen_snapshot(
+                snapshot, stale=stale, current_hierarchical=hierarchical
+            )
+
+
 def _ranking() -> None:
     presets = h.ranking_presets()
     with st.container(key="ranking-fields"):
@@ -1734,7 +2420,8 @@ def main() -> None:
       outline-offset: -2px;
       box-shadow: inset 0 0 0 2px #1f6270 !important;
     }
-    .st-key-ranking-result [data-testid="stMetricValue"] { font-size: 1.12rem; }
+    .st-key-ranking-result [data-testid="stMetricValue"],
+    .st-key-ratings-result [data-testid="stMetricValue"] { font-size: 1.12rem; }
     .sb-ranking-table-scroll { max-width: 100%; overflow-x: auto; }
     .sb-ranking-table {
       width: 100%; border-collapse: collapse; font-size: .9rem;
@@ -1785,13 +2472,14 @@ def main() -> None:
         display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: .35rem;
       }
       :is(.st-key-compare-inputs, .st-key-two-inputs, .st-key-prior-inputs,
-          .st-key-assurance-inputs, .st-key-history-inputs, .st-key-ranking-fields)
+          .st-key-assurance-inputs, .st-key-history-inputs, .st-key-ratings-fields,
+          .st-key-ranking-fields)
           [data-testid="stHorizontalBlock"] {
         display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: .35rem;
       }
       :is(.st-key-preset-strip, .st-key-compare-inputs, .st-key-two-inputs,
           .st-key-prior-inputs, .st-key-assurance-inputs, .st-key-history-inputs,
-          .st-key-ranking-fields)
+          .st-key-ratings-fields, .st-key-ranking-fields)
           [data-testid="stColumn"] {
         width: auto; min-width: 0;
       }
@@ -1802,7 +2490,15 @@ def main() -> None:
     )
     st.markdown("## sensBayes")
     tabs = st.tabs(h.TAB_TITLES)
-    sections = (_tier1_one, _tier1_two, _compare, _assurance, _hierarchical, _ranking)
+    sections = (
+        _tier1_one,
+        _tier1_two,
+        _compare,
+        _assurance,
+        _hierarchical,
+        _ratings,
+        _ranking,
+    )
     for tab, section in zip(tabs, sections, strict=True):
         with tab:
             _run_section(section)
