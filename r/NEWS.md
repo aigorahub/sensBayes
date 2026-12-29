@@ -1,5 +1,6 @@
-# sensBayes (development version)
+# sensBayes 0.3.3
 
+* Initial CRAN release.
 * The 'Shiny' dashboard names the standard ratings scale "Hedonic or intensity",
   labels standard-scale `prob_best` as "Chance highest", and adds sweetness
   intensity and saltiness relative-to-reference presets. It also adopts a warm
@@ -10,7 +11,7 @@
 
 # sensBayes 0.3.2
 
-* Initial CRAN release.
+* Pre-CRAN GitHub and PyPI release.
 * Aligned author attribution (John M. Ennis and Daniel M. Ennis) and software
   citation guidance across the R package, Python/PyPI metadata, GitHub README,
   and documentation site.

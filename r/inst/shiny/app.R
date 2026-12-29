@@ -307,7 +307,10 @@ ui <- bslib::page_navbar(
     .panel-install { white-space: pre-wrap; overflow-wrap: anywhere; }
     .panel-sampling { padding-bottom: .85rem; }
     .dashboard-table { overflow-x: auto; }
-    #rank_pairs :is(th, td), #rat_pairs :is(th, td) { white-space: nowrap; }
+    #rank_pairs td, #rat_pairs td { white-space: nowrap; }
+    #rank_pairs th, #rat_pairs th { white-space: normal; vertical-align: bottom; }
+    #rank_pairs td:first-child, #rat_pairs td:first-child { white-space: normal; min-width: 7rem; }
+    #rank_pairs :is(th, td), #rat_pairs :is(th, td) { padding-inline: .4rem; }
     #rank_pairs :is(th, td):first-child, #rat_pairs :is(th, td):first-child {
       position: sticky; left: 0; z-index: 1; background: var(--sb-page);
     }
