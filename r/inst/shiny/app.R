@@ -2030,12 +2030,14 @@ server <- function(input, output, session) {
   )
 
   output$rat_ideal_heading <- renderUI({
-    main <- rat_result()$fit %||% rat_mle()
+    fit <- rat_result()$fit
+    main <- fit %||% rat_mle()
     if (is.null(main) || !main$scale_type %in% c("jar", "relative")) return(NULL)
+    is_hier <- !is.null(fit) && !is.null(fit$tau_subject_summary)
     tags$h4(if (identical(main$scale_type, "jar")) {
-      "Expected category profile at ideal"
+      if (is_hier) "Expected population-marginal category profile at ideal" else "Expected category profile at ideal"
     } else {
-      "Expected category profile at reference"
+      if (is_hier) "Expected population-marginal category profile at reference" else "Expected category profile at reference"
     })
   })
   output$rat_ideal_ui <- renderUI({
@@ -2096,11 +2098,17 @@ server <- function(input, output, session) {
     dashboard_ranking_tau_table(req(snap$fit$tau_subject_summary), snap$params$options$level)
   })
   output$rat_ideal_table_heading <- renderUI({
-    main <- rat_result()$fit %||% if (isTRUE(rat_mle()$converged)) rat_mle() else NULL
+    fit <- rat_result()$fit
+    main <- fit %||% if (isTRUE(rat_mle()$converged)) rat_mle() else NULL
     if (is.null(main) || !main$scale_type %in% c("jar", "relative") || is.null(main$ideal_proportions)) {
       return(NULL)
     }
-    tags$h4(if (identical(main$scale_type, "jar")) "Ideal category proportions" else "Reference category proportions")
+    is_hier <- !is.null(fit) && !is.null(fit$tau_subject_summary)
+    tags$h4(if (identical(main$scale_type, "jar")) {
+      if (is_hier) "Population-marginal ideal category proportions" else "Ideal category proportions"
+    } else {
+      if (is_hier) "Population-marginal reference category proportions" else "Reference category proportions"
+    })
   })
   output$rat_ideal_table <- renderTable({
     fit <- rat_result()$fit

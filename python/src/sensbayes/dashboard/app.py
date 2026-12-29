@@ -1647,7 +1647,7 @@ def _ratings_preview(data: h.RatingsData) -> None:
     if data.subjects:
         text += f" · {len(data.subjects)} subjects"
     st.caption(text)
-    _ratings_table(data.preview())
+    _ratings_table(h.format_ratings_preview(data))
 
 
 def _ratings_sampling(backends: dict[str, tuple[str, str | None]]) -> dict[str, Any]:
@@ -1824,9 +1824,14 @@ def _render_ratings_body(
     if is_relative:
         ideal_fig = h.make_ratings_ideal_figure(fit, use_mle)
         if ideal_fig is not None:
+            is_hier = fit is not None and fit.tau_subject_summary is not None
             ideal_heading = (
-                "Expected category profile at ideal"
+                "Expected population-marginal category profile at ideal"
+                if is_jar and is_hier
+                else "Expected category profile at ideal"
                 if is_jar
+                else "Expected population-marginal category profile at reference"
+                if is_hier
                 else "Expected category profile at reference"
             )
             st.markdown(f"#### {ideal_heading}")
@@ -1861,9 +1866,14 @@ def _render_ratings_body(
     with details:
         ideal_tab = h.ratings_ideal_table(fit, use_mle, opts.level)
         if ideal_tab is not None:
+            is_hier = fit is not None and fit.tau_subject_summary is not None
             st.markdown(
-                "#### Ideal category proportions"
+                "#### Population-marginal ideal category proportions"
+                if is_jar and is_hier
+                else "#### Ideal category proportions"
                 if is_jar
+                else "#### Population-marginal reference category proportions"
+                if is_hier
                 else "#### Reference category proportions"
             )
             _ratings_table(ideal_tab)

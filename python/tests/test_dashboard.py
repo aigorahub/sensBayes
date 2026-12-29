@@ -2970,5 +2970,45 @@ def test_apptest_ratings_bayesian_snapshot_and_hierarchical(monkeypatch):
     rat = app.tabs[-2]
     assert any("Between-subject scale-usage SD" in m.value for m in rat.markdown)
     assert any("Subject scale-usage shifts" in m.value for m in rat.markdown)
+    assert any(
+        "population-marginal predicted category probabilities" in m.value
+        for m in rat.markdown
+    )
     assert "hierarchical_ratings_bayes(" in rat.code[-1].value
     assert "ratings_mle(" not in rat.code[-1].value
+
+
+def test_ratings_small_and_near_unit_weights_preview_and_codegen():
+    small_csv = (
+        "product,rating,weight\nA,1,0.00001\nA,2,0.00001\nB,1,0.00001\nB,2,0.00001\n"
+    )
+    small = h.parse_ratings_csv(small_csv, scale_type="standard")
+    raw_prev = small.preview()
+    assert raw_prev.iloc[0, 1] == pytest.approx(1e-5)
+    assert raw_prev.iloc[1, 2] == pytest.approx(1e-5)
+    disp = h.format_ratings_preview(small)
+    assert disp.iloc[0, 1] == "1e-05"
+    assert disp.iloc[1, 2] == "1e-05"
+
+    near_unit_csv = (
+        "product,rating,weight\nA,1,1.0000000000000002\nA,2,1\nB,1,1\nB,2,1\n"
+    )
+    near_unit = h.parse_ratings_csv(near_unit_csv, scale_type="standard")
+    opts = h.RatingsOptions(scale_type="standard")
+    mle, _ = h.cached_ratings_mle(near_unit, opts)
+    assert mle.is_weighted_likelihood is True
+    code = h.generate_ratings_code(near_unit, opts, {}, mle_only=True)
+    ns: dict[str, object] = {}
+    with pytest.warns(UserWarning, match="pseudo-likelihood"):
+        exec(code, ns)
+    assert ns["data"]["weight"].tolist() == near_unit.frame()["weight"].tolist()
+    assert ns["mle"].is_weighted_likelihood is True
+
+    assert (
+        h.format_ratings_reference("ideal", "jar", ("Ideal", "Ideal (0)"))
+        == "Theoretical ideal at d′ = 0"
+    )
+    assert (
+        h.format_ratings_reference("reference", "relative", ("Reference",))
+        == "Theoretical reference at d′ = 0"
+    )

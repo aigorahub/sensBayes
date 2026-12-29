@@ -2116,7 +2116,44 @@ test_that("Ratings testServer runs standalone MLE, handles JAR/separation, and f
     session$setInputs(rat_dataset = "Panelist scale usage (hierarchical)", rat_scale = "standard",
                       rat_hierarchical = TRUE, rat_hierarchy_choice = TRUE, rat_run = 3L)
     expect_true(rat_result()$fit$is_hierarchical)
+    expect_match(as.character(output$rat_predicted_heading$html),
+                 "population-marginal predicted category probabilities", fixed = TRUE)
     expect_match(output$rat_code, "hierarchical_ratings_bayes", fixed = TRUE)
     expect_false(grepl("ratings_mle", output$rat_code, fixed = TRUE))
   })
+})
+
+test_that("Ratings preview preserves small positive weights and codegen preserves digits17 weights", {
+  h <- dashboard_test_env()
+  small_csv <- "product,rating,weight\nA,1,0.00001\nA,2,0.00001\nB,1,0.00001\nB,2,0.00001\n"
+  small <- h$dashboard_parse_ratings_csv(small_csv, scale_type = "standard")
+  expect_equal(unname(small$active_matrix[1L, 1L]), 1e-5)
+  prev <- h$dashboard_ratings_preview(small)
+  expect_identical(prev[["1"]][1L], "1e-05")
+  expect_identical(prev[["2"]][2L], "1e-05")
+
+  near_unit_csv <- "product,rating,weight\nA,1,1.0000000000000002\nA,2,1\nB,1,1\nB,2,1\n"
+  near_unit <- h$dashboard_parse_ratings_csv(near_unit_csv, scale_type = "standard")
+  opts <- h$dashboard_ratings_options(scale_type = "standard")
+  mle <- NULL
+  expect_warning(mle <- h$dashboard_fit_ratings_mle(near_unit, opts), "pseudo-likelihood")
+  expect_true(mle$is_weighted_likelihood)
+  code <- h$dashboard_ratings_code(near_unit, opts, mle_only = TRUE)
+  ctx <- new.env(parent = globalenv())
+  expect_warning(
+    invisible(capture.output(eval(parse(text = code), envir = ctx))),
+    "pseudo-likelihood"
+  )
+  expect_identical(ctx$data$weight, near_unit$frame$weight)
+  expect_true(ctx$mle$is_weighted_likelihood)
+  expect_identical(h$dashboard_code_value(0.1), "0.1")
+
+  expect_identical(
+    h$dashboard_format_ratings_reference("ideal", "jar", c("Ideal", "Ideal (0)")),
+    "Theoretical ideal at d′ = 0"
+  )
+  expect_identical(
+    h$dashboard_format_ratings_reference("reference", "relative", c("Reference")),
+    "Theoretical reference at d′ = 0"
+  )
 })

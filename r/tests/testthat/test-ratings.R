@@ -240,7 +240,7 @@ test_that("soft_pmfs weight sweep, validation, S3 methods, and interpret work", 
 
   huge <- ratings_mle(matrix(c(1e9, 1e9, 1e9 + 1, 1e9 - 1), nrow = 2, byrow = TRUE))
   expect_true(huge$converged)
-  expect_equal(huge$lrt_stat, 1e-9, tolerance = 1e-4)
+  expect_lt(abs(huge$lrt_stat - 1e-9), 1e-12)
 
   prep <- sensBayes:::.ratings_prepare(
     product = c("A", "B", "A", "B"),

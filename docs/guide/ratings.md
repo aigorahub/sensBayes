@@ -65,7 +65,7 @@ with $0 < \tau_1 < \dots < \tau_m$, giving category probabilities:
 $$P(Y_i = c \mid \delta_i, \tau) = \Phi\!\left(\frac{b_c - \delta_i}{\sqrt{2}}\right) - \Phi\!\left(\frac{b_{c-1} - \delta_i}{\sqrt{2}}\right)$$
 
 - **Anchoring**: The middle category anchors ideal/reference at $\delta = 0$, so even a single product ($P = 1$) is fully identified. Leave `reference` unset (`None` / `NULL`).
-- **Ideal proportions**: `ideal_proportions` reports the predicted category probabilities at $\delta = 0$, $p_{\text{ideal}, c} = \Phi(b_c/\sqrt{2}) - \Phi(b_{c-1}/\sqrt{2})$, which are symmetric around the middle category.
+- **Ideal proportions**: `ideal_proportions` reports the predicted category probabilities at $\delta = 0$, $p_{\text{ideal}, c} = \Phi(b_c/\sqrt{2}) - \Phi(b_{c-1}/\sqrt{2})$ in aggregate models (or population-marginal $\Phi(b_c/\sqrt{2 + \tau_{\text{subject}}^2}) - \Phi(b_{c-1}/\sqrt{2 + \tau_{\text{subject}}^2})$ per draw in hierarchical models), which are symmetric around the middle category.
 - **Exact connection to 2-AC**: When $P = 1$ and $K = 3$, the likelihood and default prior families ($\delta_1 \sim \mathcal{N}(0, \sigma_d^2)$, $\tau_1 \sim \text{HalfNormal}(\sigma_\tau)$) match `discrim_bayes(..., method="twoac")` with a signed Normal $d'$ prior (noting that `discrim_bayes` integrates over its default finite grid bounds `[-8, 8]` and `(1e-6, 5]` while `ratings_bayes` samples the unbounded priors directly).
 - **Preserved scale structure**: Empty categories are never dropped on JAR/relative scales so odd category symmetry is preserved. In `ratings_bayes(..., scale_type="jar")`, `prob_best` reports the posterior probability that each product is **closest to ideal** ($|\delta_i| = \min_j |\delta_j|$).
 
@@ -152,7 +152,7 @@ Individual panelists often differ systematically in how high or low they use a r
 
 $$X_{s,i} \sim \mathcal{N}(\delta_i + u_s, \; \sigma^2), \qquad u_s = \tau_{\text{subject}} z_{\text{subject}, s}, \qquad \tau_{\text{subject}} \sim \text{HalfNormal}(\sigma_{\text{subject}}), \quad z_{\text{subject}, s} \sim \mathcal{N}(0, 1)$$
 
-Passing individual-level ratings with `subject_id` (requiring at least two active subjects) returns population `product_summary`, `boundary_summary`, `pairwise_summary`, population-marginal `predicted_probs` (integrating over a random panelist's scale-usage shift via $\sqrt{\sigma^2 + \tau_{\text{subject}}^2}$ per draw so predictions compare directly to pooled observations), `tau_subject_summary`, `subject_summary`, and full convergence diagnostics across PyMC (`nutpie`), native NumPyro, and CmdStan (`cmdstanr`).
+Passing individual-level ratings with `subject_id` (requiring at least two active subjects) returns population `product_summary`, `boundary_summary`, `pairwise_summary`, population-marginal `predicted_probs` and (for JAR/relative scales) population-marginal `ideal_proportions` (integrating over a random panelist's scale-usage shift via $\sqrt{\sigma^2 + \tau_{\text{subject}}^2}$ per draw so predictions compare directly to pooled observations), `tau_subject_summary`, `subject_summary`, and full convergence diagnostics across PyMC (`nutpie`), native NumPyro, and CmdStan (`cmdstanr`).
 
 === "Python"
 

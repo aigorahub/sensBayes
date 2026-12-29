@@ -1,5 +1,6 @@
 # sensBayes 0.3.1
 
+* Initial CRAN release.
 * Added the **Ratings** tab to the local 'Shiny' dashboard (`run_app()`),
   bringing full seven-workflow parity (hedonic and JAR/relative presets, wide
   and long CSV upload, automatic aggregate MLE preview, on-demand Bayesian and
@@ -15,7 +16,7 @@
 
 # sensBayes 0.3.0
 
-* Initial CRAN release.
+* Pre-CRAN GitHub release.
 * Exact mode-centered adaptive Gauss-Legendre quadrature (`discrim_bayes()`)
   in pure base R for six one-dimensional forced-choice protocols (`twoAFC`,
   `threeAFC`, `duotrio`, `triangle`, `tetrad`, `hexad`) and three

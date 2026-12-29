@@ -981,7 +981,14 @@ dashboard_code_value <- function(value) {
     return(paste0("sensBayes::prior_", value$family, "(",
                   paste(vapply(args, dashboard_code_value, character(1)), collapse = ", "), ")"))
   }
-  paste(deparse(value, width.cutoff = 80L, control = c("keepNA", "keepInteger")), collapse = "\n")
+  standard <- paste(deparse(value, width.cutoff = 80L, control = c("keepNA", "keepInteger")), collapse = "\n")
+  if (is.double(value)) {
+    parsed <- tryCatch(eval(parse(text = standard), envir = baseenv()), error = function(e) NULL)
+    if (!identical(parsed, value)) {
+      return(paste(deparse(value, width.cutoff = 80L, control = c("keepNA", "keepInteger", "digits17")), collapse = "\n"))
+    }
+  }
+  standard
 }
 
 dashboard_code_call <- function(name, options) {
@@ -2739,8 +2746,8 @@ dashboard_ratings_reference_choices <- function(products) {
 }
 
 dashboard_format_ratings_reference <- function(reference, scale_type, products) {
-  if (identical(scale_type, "jar")) return("Ideal (0)")
-  if (identical(scale_type, "relative")) return("Reference (0)")
+  if (identical(scale_type, "jar")) return("Theoretical ideal at d′ = 0")
+  if (identical(scale_type, "relative")) return("Theoretical reference at d′ = 0")
   if (identical(as.character(reference), "mean") && !"mean" %in% as.character(products)) {
     return("Mean (zero-sum)")
   }
@@ -2912,8 +2919,12 @@ dashboard_ratings_preview <- function(data) {
   mat <- data$active_matrix
   fmt_col <- function(j) {
     vapply(mat[, j], function(v) {
-      if (abs(v - round(v)) < 1e-12) {
-        sprintf("%.0f", round(v))
+      if (v == 0) {
+        "0"
+      } else if (v == trunc(v)) {
+        sprintf("%.0f", v)
+      } else if (abs(v) < 1e-4) {
+        sprintf("%.4g", v)
       } else {
         sub("\\.?0+$", "", sprintf("%.4f", round(v, 4L)))
       }

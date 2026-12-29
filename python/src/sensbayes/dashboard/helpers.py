@@ -3109,10 +3109,11 @@ class RatingsData:
 
     def preview(self) -> pd.DataFrame:
         def fmt_cell(value: float) -> int | float:
-            nearest = round(value)
-            if abs(value - nearest) < 1e-12:
-                return int(nearest)
-            return round(value, 4)
+            if value == 0.0:
+                return 0
+            if value.is_integer():
+                return int(value)
+            return float(value)
 
         table_rows = [
             [product, *(fmt_cell(val) for val in row)]
@@ -3120,6 +3121,23 @@ class RatingsData:
         ]
         # Positional rows prevent collision if a category is named "Product".
         return pd.DataFrame(table_rows, columns=["Product", *self.categories])
+
+
+def format_ratings_preview(data: RatingsData) -> pd.DataFrame:
+    def fmt_display(value: float) -> str:
+        if value == 0.0:
+            return "0"
+        if value.is_integer():
+            return str(int(value))
+        if abs(value) < 1e-4:
+            return f"{value:.4g}"
+        return f"{round(value, 4):.4f}".rstrip("0").rstrip(".")
+
+    table_rows = [
+        [product, *(fmt_display(val) for val in row)]
+        for product, row in zip(data.products, data.active_matrix, strict=True)
+    ]
+    return pd.DataFrame(table_rows, columns=["Product", *data.categories])
 
 
 def _wide_ratings_data(
@@ -3490,9 +3508,9 @@ def format_ratings_reference(
     reference: Any, scale_type: str, products: Sequence[Any]
 ) -> str:
     if scale_type == "jar":
-        return "Ideal (0)"
+        return "Theoretical ideal at d′ = 0"
     if scale_type == "relative":
-        return "Reference (0)"
+        return "Theoretical reference at d′ = 0"
     if str(reference) == "mean" and "mean" not in {str(p) for p in products}:
         return "Mean (zero-sum)"
     return str(reference)
