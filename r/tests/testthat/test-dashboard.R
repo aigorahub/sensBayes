@@ -1714,8 +1714,14 @@ dashboard_mock_ratings_fit <- function(products = c("Ref", "Test"),
   )
   pair_rows <- list()
   if (scale_type %in% c("jar", "relative")) {
-    base <- if (scale_type == "jar") "Ideal" else "Reference"
-    if (base %in% products) base <- paste0(base, " (0)")
+    root <- if (scale_type == "jar") "Ideal" else "Reference"
+    base <- root
+    if (base %in% products) base <- paste0(root, " (0)")
+    suffix <- 2L
+    while (base %in% products) {
+      base <- sprintf("%s (0, %d)", root, suffix)
+      suffix <- suffix + 1L
+    }
     for (i in seq_len(n_prod)) {
       pair_rows[[length(pair_rows) + 1L]] <- data.frame(
         product_a = products[i], product_b = base,

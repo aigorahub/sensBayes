@@ -1,10 +1,10 @@
-# Protocols & Psychometric Surrogates
+# Protocols and psychometric surrogates
 
 `sensBayes` supports **nine Thurstonian sensory discrimination protocols** across Python and R: six 1D forced-choice protocols parameterized by sensitivity $d' \ge 0$, and three 2D signal-detection protocols parameterized by sensitivity $d'$ and decision criterion $\tau$.
 
 Protocol names are case- and punctuation-insensitive via `normalize_protocol()`, accepting both `sensR` camelCase names (`"twoAFC"`, `"threeAFC"`, `"AnotA"`, `"twoAC"`) and hyphenated or shorthand aliases (`"2-AFC"`, `"duo-trio"`, `"tri"`, `"A-not-A"`, `"same-different"`, `"2-AC"`).
 
-## Six 1D Forced-Choice Protocols
+## Six 1D forced-choice protocols
 
 In 1D forced-choice protocols, $k$ correct responses out of $n$ independent trials follow:
 
@@ -21,7 +21,7 @@ where $\Psi(d') \in [p_{\text{guess}}, 1]$ is the Thurstonian psychometric funct
 | **Tetrad** | `"tetrad"` | `"tetrad"` | $1/3$ | Degree-32 Chebyshev + $C^1$ tail | $5.33 \times 10^{-15}$ |
 | **Hexad** | `"hexad"` | `"hexad"` | $1/10$ | Degree-32 Chebyshev + $C^1$ tail | $2.93 \times 10^{-13}$ |
 
-### Shared Degree-32 Chebyshev Surrogates
+### Shared degree-32 Chebyshev surrogates
 
 Protocols whose exact Thurstonian integrals lack elementary closed forms (`triangle`, `3-AFC`, `tetrad`, `hexad`) are evaluated from a **single shared coefficient file** (`shared/chebyshev_coeffs.json`) packaged identically in both Python and R:
 
@@ -35,7 +35,7 @@ $$\log\bigl(1 - \Psi(d')\bigr) = \log(1 - p_{\max}) - \lambda\,(d' - 8), \qquad 
 
 Because the surrogate is pure arithmetic (no numerical inner quadrature inside the likelihood), it differentiates cleanly across **Numba**, **PyTensor / nutpie**, **JAX / NumPyro**, **Stan**, and **pure base R**, guaranteeing exact cross-language agreement while keeping `log(1 - Psi(d'))` finite even at extreme $d'$.
 
-### Evaluating Psychometric Functions Directly
+### Evaluating psychometric functions directly
 
 === "Python"
 
@@ -114,7 +114,7 @@ The implementation was inspired by Greengard, Hong, Brainard, and Williams (2026
 - Ennis and Johnson (1994), *A general model for preferential and triadic choice in terms of central F distribution functions*, Psychometrika 59(1), 91–96.
 - Ennis, Ennis, Yip, and O’Mahony (1998), *Thurstonian models for variants of the method of tetrads*, the univariate reference for unspecified Tetrad. [1998 paper](https://doi.org/10.1111/j.2044-8317.1998.tb00677.x)
 
-## Three 2D Signal-Detection Protocols
+## Three 2D signal-detection protocols
 
 The three 2D protocols jointly model sensory discriminability $d'$ and an assessor decision criterion / threshold $\tau$, and are supported in Tier 1 exact quadrature in both Python and R.
 
@@ -125,7 +125,7 @@ Assessors evaluate single samples as `"A"` or `"not-A"`. Given $n_A$ A-samples w
 $$P(\text{"A"} \mid A) = \Phi(d' - \tau), \qquad P(\text{"A"} \mid \text{not-}A) = \Phi(-\tau)$$
 
 - **Parameters:** $d'$ (default bounds $[0, 8]$ or $[-8, 8]$ for a signed prior, default prior $\text{HalfNormal}(1.5)$) and unconstrained criterion $\tau \in \mathbb{R}$ (default bounds $[-5, 5]$, default prior $\text{Normal}(0, 2)$).
-- **Count arguments:** Follows `sensR::AnotA(x1, n1, x2, n2)` semantics — see [Modeling Conventions](conventions.md#a-not-a-argument-semantics).
+- **Count arguments:** Follows `sensR::AnotA(x1, n1, x2, n2)` semantics (see [Modeling conventions](conventions.md#a-not-a-argument-semantics)).
 
 ### Same-Different (`"samediff"`, `"same-different"`)
 

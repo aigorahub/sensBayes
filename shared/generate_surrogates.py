@@ -50,9 +50,7 @@ _SQRT_2_3 = math.sqrt(2.0 / 3.0)
 _INV_SQRT_2PI = 1.0 / math.sqrt(2.0 * math.pi)
 
 
-# =============================================================================
 # Fast Scalar Normal Primitives (20x faster than scipy.stats inside quad)
-# =============================================================================
 
 
 def _norm_cdf(x: float) -> float:
@@ -67,9 +65,7 @@ def _norm_pdf(x: float) -> float:
     return _INV_SQRT_2PI * math.exp(-0.5 * x * x)
 
 
-# =============================================================================
 # Exact Psychometric Functions
-# =============================================================================
 
 
 def exact_twoafc(d: float) -> float:
@@ -250,9 +246,7 @@ def verify_closed_forms() -> dict:
     }
 
 
-# =============================================================================
 # Independent High-Precision Brute-Force Reference Posteriors
-# =============================================================================
 
 
 def _eval_psi_vec(proto: str, d: np.ndarray, surrogates: dict) -> np.ndarray:

@@ -24,9 +24,7 @@ from sensbayes import (
 )
 from sensbayes.ratings import _helmert, _RatingsMLEObjective
 
-# ---------------------------------------------------------------------------
 # Lazy-import isolation (zero MCMC dependencies for MLE)
-# ---------------------------------------------------------------------------
 
 
 def test_lazy_ratings_import() -> None:
@@ -73,9 +71,7 @@ assert not optional.intersection(sys.modules)
     )
 
 
-# ---------------------------------------------------------------------------
 # Exact analytical gradient & observed Fisher information Hessian
-# ---------------------------------------------------------------------------
 
 
 @pytest.mark.parametrize(
@@ -154,9 +150,7 @@ def test_analytical_gradient_and_hessian_match_finite_diff(
     assert np.max(np.abs(g_u - g_u_fd)) < 1e-9
 
 
-# ---------------------------------------------------------------------------
 # Standard & JAR/Relative MLE + exact A-not-A and 2-AC equivalence
-# ---------------------------------------------------------------------------
 
 
 def test_standard_mle_reference_and_format_invariance() -> None:
@@ -358,9 +352,7 @@ def test_jar_and_relative_scales_mle() -> None:
     assert fit_one_tail.dropped_categories == ()
 
 
-# ---------------------------------------------------------------------------
 # Edge cases, separation, empty categories, zero-variance, soft PMFs
-# ---------------------------------------------------------------------------
 
 
 def test_mle_edge_cases_and_status_diagnostics() -> None:
@@ -542,9 +534,7 @@ def test_mle_methods_plot_json_interpret() -> None:
     assert json.loads(sep.to_json())["converged"] is False
 
 
-# ---------------------------------------------------------------------------
 # Bayesian Smoke & Equivalence Tests (PyMC nutpie + native NumPyro)
-# ---------------------------------------------------------------------------
 
 
 def _suppress_smoke_diag_warnings() -> list[str]:
@@ -855,9 +845,7 @@ def test_hierarchical_ratings_bayes_pymc_and_numpyro() -> None:
     )
 
 
-# ---------------------------------------------------------------------------
 # Full 4x2000 Slow Parity Test (PyMC nutpie vs native NumPyro)
-# ---------------------------------------------------------------------------
 
 
 @pytest.mark.slow
@@ -933,3 +921,101 @@ def test_ratings_full_backend_parity() -> None:
     np.testing.assert_allclose(
         pm_jar.boundary_summary["mean"], np_jar.boundary_summary["mean"], atol=0.03
     )
+
+
+def test_ratings_astra_regressions() -> None:
+    from scipy.stats import norm
+
+    from sensbayes.ratings import _prepare_ratings, _report_ratings_bayes
+
+    with pytest.raises(ValueError, match="ordered sequence"):
+        ratings_mle(
+            soft_pmfs=[{"product": "A", "probs": {0.2, 0.3, 0.5}}],
+            scale_type="jar",
+        )
+
+    df_dup_w = pd.DataFrame(
+        {
+            "product": ["A", "B"],
+            "rating": [1, 2],
+            "weight": [1.0, 1.0],
+            "weights": [2.0, 2.0],
+        }
+    )
+    with pytest.raises(ValueError, match="both 'weight' and 'weights'"):
+        ratings_mle(data=df_dup_w)
+
+    df_dup_c = pd.DataFrame(
+        {"product": ["A", "B"], "rating": [1, 2], "count": [1, 1], "counts": [2, 2]}
+    )
+    with pytest.raises(ValueError, match="both 'count' and 'counts'"):
+        ratings_mle(data=df_dup_c)
+
+    jar_collide = ratings_mle(
+        [[4, 10, 6], [8, 9, 3]],
+        products=["Ideal", "Ideal (0)"],
+        scale_type="jar",
+    )
+    assert jar_collide.converged
+    pairs = list(
+        zip(
+            jar_collide.pairwise_summary["product_a"],
+            jar_collide.pairwise_summary["product_b"],
+            strict=True,
+        )
+    )
+    assert len(set(pairs)) == len(pairs)
+    assert ("Ideal", "Ideal (0, 2)") in pairs
+    assert ("Ideal (0)", "Ideal (0, 2)") in pairs
+    assert ("Ideal", "Ideal (0)") in pairs
+
+    ref_collide = ratings_mle(
+        [[4, 10, 6], [8, 9, 3]],
+        products=["Reference", "Reference (0)"],
+        scale_type="relative",
+    )
+    assert ref_collide.converged
+    ref_pairs = list(
+        zip(
+            ref_collide.pairwise_summary["product_a"],
+            ref_collide.pairwise_summary["product_b"],
+            strict=True,
+        )
+    )
+    assert ("Reference", "Reference (0, 2)") in ref_pairs
+
+    huge = ratings_mle([[1_000_000_000, 1_000_000_000], [1_000_000_001, 999_999_999]])
+    assert huge.converged
+    assert huge.lrt_stat == pytest.approx(1e-9, rel=1e-4)
+
+    prep = _prepare_ratings(
+        product=["A", "B", "A", "B"],
+        rating=[1, 2, 2, 1],
+        subject_id=["S1", "S1", "S2", "S2"],
+        n_categories=2,
+        hierarchical=True,
+    )
+    deltas = np.zeros((10, 2), dtype=np.float64)
+    bounds = np.ones((10, 1), dtype=np.float64)
+    tau_subj = np.full(10, 2.0, dtype=np.float64)
+    subj_shifts = np.zeros((10, 2), dtype=np.float64)
+    rep = _report_ratings_bayes(
+        prep,
+        deltas,
+        bounds,
+        delta=0.5,
+        prob=0.95,
+        engine="pymc",
+        sampler="nutpie",
+        diagnostics={},
+        tau_subject=tau_subj,
+        subject_shifts=subj_shifts,
+    )
+    p_cat1 = float(
+        rep.predicted_probs.loc[
+            (rep.predicted_probs["product"] == "A")
+            & (rep.predicted_probs["category"] == 1),
+            "predicted_prob",
+        ].iloc[0]
+    )
+    assert p_cat1 == pytest.approx(float(norm.cdf(1.0 / np.sqrt(5.0))), abs=1e-12)

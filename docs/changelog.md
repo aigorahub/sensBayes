@@ -5,12 +5,23 @@ All notable changes to `sensBayes` will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.1] - 2026-12-28
+
+### Added
+
+- **Ratings** tab in both local Streamlit and Shiny dashboards with five presets (hedonic, JAR single-product and multi-formulation, and hierarchical panelist scale usage), wide and long CSV editing/upload, automatic aggregate MLE preview without MCMC dependencies, on-demand Bayesian and hierarchical sampling, cut-point aligned category boundaries, JAR/relative ideal profiles, pairwise superiority heatmaps, CSV exports, and runnable Python or R code. [Dashboard guide](guide/dashboards.md#analyze-a-ratings-study)
+
+### Fixed
+
+- Hierarchical ratings `predicted_probs` and `ideal_proportions` in Python and R now compute population-marginal probabilities using `sqrt(sigma^2 + tau_subject^2)` per draw, labeled explicitly in the dashboards.
+- `ratings_mle()` and `ratings_bayes()` now allocate guaranteed-unique baseline labels when product names collide with `"Ideal"` / `"Ideal (0)"` or `"Reference"` / `"Reference (0)"`, reject unordered `set`/`frozenset` soft PMFs and simultaneous `count`/`counts` or `weight`/`weights` long columns, and compute `lrt_stat` via centered cell deviances to avoid catastrophic cancellation at extreme counts.
+- Updated `README.md`, `python/README.md`, `llms-full.txt`, `skills/sensbayes/SKILL.md`, `docs/guide/ratings.md`, and `r/NEWS.md` for full seven-workflow ratings documentation and plain-language consistency.
+
 ## [0.3.0] - 2026-12-28
 
 ### Added
 
 - Thurstonian ordered-category ratings in Python and R (`ratings_mle()`, `ratings_bayes()`, and `hierarchical_ratings_bayes()`), covering standard ordered scales, Just-About-Right / relative scales (`scale_type="jar"` / `"relative"`), weighted probabilistic `soft_pmfs`, exact analytical gradients and observed Fisher information, separation/boundary diagnostics, and non-centered hierarchical subject scale-usage intercepts across PyMC (`nutpie`), native NumPyro, and CmdStan. [Ordered-category ratings guide](guide/ratings.md)
-- **Ratings** tab in both local Streamlit and Shiny dashboards with five presets (hedonic, JAR single-product and multi-formulation, and hierarchical panelist scale usage), wide and long CSV editing/upload, automatic aggregate MLE preview without MCMC dependencies, on-demand Bayesian and hierarchical sampling, cut-point aligned category boundaries, JAR/relative ideal profiles, pairwise superiority heatmaps, CSV exports, and runnable Python or R code. [Dashboard guide](guide/dashboards.md#analyze-a-ratings-study)
 - Equal-covariance multidimensional discrimination (`dim=2` or `dim=3`) in Python and R for Tetrad, Triangle, Duo-Trio, and Same-Different. Forced-choice links share degree-56 log-failure Chebyshev coefficients, and Same-Different uses chi-square probabilities. Inspired by Greengard et al. (2026), building on Ennis and Mullen (1985, 1986), Kapenga et al. (1987), Ennis and Johnson (1994), and Ennis et al. (1998). [Protocol rules and sources](guide/protocols.md#equal-covariance-sensory-dimensions)
 - CRAN and PyPI release packaging: PEP 561 `py.typed`, PyPI metadata/classifiers and built-wheel smoke checks in `publish.yml`, CRAN-compliant `r/DESCRIPTION`, `r/NEWS.md`, `r/cran-comments.md`, runnable `< 5 s` Rd examples, and dedicated `r-cran-check` CI verification (`R CMD check --as-cran` with `_R_CHECK_DEPENDS_ONLY_=true`).
 

@@ -198,7 +198,7 @@ Plots the posterior density with shaded HDI interval, dashed mean line, and opti
 
 ---
 
-## Psychometric Surrogates & Utilities
+## Psychometric surrogates & utilities
 
 ```r
 normalize_protocol(protocol)

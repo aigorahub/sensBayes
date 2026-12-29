@@ -1872,7 +1872,11 @@ def _render_ratings_body(
             if subj_tab is not None:
                 st.markdown("#### Subject scale-usage shifts")
                 _ratings_table(subj_tab)
-        st.markdown("#### Observed vs. predicted category probabilities")
+        st.markdown(
+            "#### Observed vs. population-marginal predicted category probabilities"
+            if fit is not None and fit.tau_subject_summary is not None
+            else "#### Observed vs. predicted category probabilities"
+        )
         _ratings_table(h.ratings_predicted_table(fit, use_mle))
         st.markdown("#### Active data")
         _ratings_preview(data)

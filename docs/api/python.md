@@ -2,7 +2,7 @@
 
 All top-level symbols are importable directly from `sensbayes` without importing any MCMC libraries (`pymc`, `pytensor`, `nutpie`, `numpyro`, `jax`, or `arviz`).
 
-## Inference & Study Design
+## Inference & study design
 
 ### `discrim_bayes`
 
@@ -101,7 +101,7 @@ Tier 1 fits expose `log_marginal_likelihood` and, for mixture axes,
 `prior_component_weights` and `posterior_component_weights`.
 In 2D, the τ and joint fields use the `tau_` and `joint_` prefixes.
 
-### Convenience Prior Factories
+### Convenience prior factories
 
 ::: sensbayes.HalfNormal
 
@@ -142,7 +142,7 @@ fit settings. Read the narrative alongside the detailed result.
 
 ::: sensbayes.PriorESSResult
 
-## Psychometric Surrogates & Utilities
+## Psychometric surrogates & utilities
 
 ### `psi`
 

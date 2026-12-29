@@ -115,7 +115,7 @@ ratings_panel <- function() bslib::nav_panel("Ratings",
       tags$div(class = "dashboard-table", tableOutput("rat_ideal_table")),
       uiOutput("rat_subject_heading"),
       tags$div(class = "dashboard-table", tableOutput("rat_subjects")),
-      tags$h4("Observed vs. predicted category probabilities"),
+      uiOutput("rat_predicted_heading"),
       tags$div(class = "dashboard-table", tableOutput("rat_predicted")),
       tags$h4("Active data"),
       uiOutput("rat_used_data"),
@@ -2114,6 +2114,14 @@ server <- function(input, output, session) {
   output$rat_subjects <- renderTable({
     snap <- rat_result()
     dashboard_ratings_subject_table(req(snap$fit), snap$params$options$level)
+  })
+  output$rat_predicted_heading <- renderUI({
+    fit <- rat_result()$fit
+    tags$h4(if (!is.null(fit) && !is.null(fit$tau_subject_summary)) {
+      "Observed vs. population-marginal predicted category probabilities"
+    } else {
+      "Observed vs. predicted category probabilities"
+    })
   })
   output$rat_predicted <- renderTable({
     fit <- rat_result()$fit

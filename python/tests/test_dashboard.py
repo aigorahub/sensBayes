@@ -2362,9 +2362,14 @@ def _mock_ratings_bayes_fit(
     )
     pair_rows = []
     if scale_type in ("jar", "relative"):
-        base = "Ideal" if scale_type == "jar" else "Reference"
+        root = "Ideal" if scale_type == "jar" else "Reference"
+        base = root
         if base in products:
-            base = f"{base} (0)"
+            base = f"{root} (0)"
+        suffix = 2
+        while base in products:
+            base = f"{root} (0, {suffix})"
+            suffix += 1
         for i, p in enumerate(products):
             pair_rows.append(
                 {
