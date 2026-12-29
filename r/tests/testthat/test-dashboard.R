@@ -2195,10 +2195,10 @@ test_that("Ratings preview preserves small positive weights and codegen preserve
 
   expect_identical(
     h$dashboard_format_ratings_reference("ideal", "jar", c("Ideal", "Ideal (0)")),
-    "Theoretical ideal at d′ = 0"
+    "Ideal at d′ = 0"
   )
   expect_identical(
     h$dashboard_format_ratings_reference("reference", "relative", c("Reference")),
-    "Theoretical reference at d′ = 0"
+    "Reference at d′ = 0"
   )
 })

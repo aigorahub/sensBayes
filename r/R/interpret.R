@@ -351,6 +351,10 @@ interpret.sensbayes_ranking_fit <- function(x, delta = NULL, prob = NULL, ...) {
   if (identical(x$engine, "quadrature")) message else paste0(message, .interpret_sampling(x$diagnostics))
 }
 
+.interpret_pvalue <- function(value) {
+  if (value < 0.001) "< 0.001" else sprintf("%.3g", value)
+}
+
 #' @rdname interpret
 #' @export
 interpret.sensbayes_ranking_mle <- function(x, delta = NULL, prob = NULL, ...) {
@@ -375,7 +379,8 @@ interpret.sensbayes_ranking_mle <- function(x, delta = NULL, prob = NULL, ...) {
   } else sprintf("%s has the highest maximum likelihood estimate.", tied)
   if (identical(x$dependency, "equal") && !isTRUE(x$is_weighted_likelihood) &&
       !is.null(x$lrt_p) && is.finite(x$lrt_p)) {
-    message <- paste(message, sprintf("The p-value for equal product locations is %.3g.", x$lrt_p))
+    message <- paste(message, sprintf("The p-value for equal product locations is %s.",
+                                      .interpret_pvalue(x$lrt_p)))
   }
   message
 }
@@ -537,7 +542,8 @@ interpret.sensbayes_ratings_mle <- function(x, delta = NULL, prob = NULL, ...) {
     } else {
       "equal product locations"
     }
-    text <- paste(text, sprintf("The p-value for %s is %.3g.", null_desc, x$lrt_p))
+    text <- paste(text, sprintf("The p-value for %s is %s.", null_desc,
+                                .interpret_pvalue(x$lrt_p)))
   }
   if (length(x$dropped_categories) > 0L) {
     text <- paste(text, sprintf("Empty rating categories (%s) were dropped before fitting.",

@@ -944,7 +944,8 @@ def _hierarchical() -> None:
                 language=None,
             )
             if frame is not None:
-                _table(frame.head(12), literal_text=True)
+                with st.container(key="panel-preview"):
+                    _table(h.format_panel_preview(frame.head(12)), literal_text=True)
             return
         if st.session_state.get("tier2-prev-dataset") != dataset:
             st.session_state["tier2-method"] = method_default
@@ -1022,7 +1023,8 @@ def _hierarchical() -> None:
         snapshot: FitSnapshot | None = st.session_state.get("tier2-fit")
         if snapshot is None:
             if frame is not None:
-                _table(frame.head(12), literal_text=True)
+                with st.container(key="panel-preview"):
+                    _table(h.format_panel_preview(frame.head(12)), literal_text=True)
             return
         if (dataset, text, groups, options) != (
             snapshot.dataset,
@@ -1043,7 +1045,7 @@ def _hierarchical() -> None:
             for col, key, label_text in zip(
                 st.columns(4),
                 keys,
-                ("Divergences", "Max R̂", "Min bulk ESS", "Min tail ESS"),
+                ("Divergences", "Max R-hat", "Min bulk ESS", "Min tail ESS"),
                 strict=True,
             ):
                 value = fit.diagnostics.get(key)
@@ -1097,10 +1099,12 @@ def _markdown_literal(text: str) -> str:
 def _ranking_editor() -> h.RankingData | None:
     key = "rank-source"
     if key not in st.session_state:
-        st.session_state[key] = st.session_state.get("rank-source-saved", "Paste")
-    source = st.radio("CSV source", ("Paste", "Upload"), horizontal=True, key=key)
+        st.session_state[key] = st.session_state.get("rank-source-saved", "Paste CSV")
+    source = st.radio(
+        "CSV source", ("Paste CSV", "Upload file"), horizontal=True, key=key
+    )
     st.session_state["rank-source-saved"] = source
-    if source == "Paste":
+    if source == "Paste CSV":
         if "rank-paste" not in st.session_state:
             st.session_state["rank-paste"] = st.session_state.get(
                 "rank-paste-saved", h.RANKING_SAMPLE_CSV
@@ -1117,7 +1121,7 @@ def _ranking_editor() -> h.RankingData | None:
     else:
         uploaded = st.file_uploader("Upload ranking CSV", type="csv", key="rank-upload")
         if uploaded is None:
-            st.info("Upload a CSV or switch to Paste.")
+            st.info("Upload a CSV or switch to Paste CSV.")
             return None
         content = uploaded.getvalue()
     return h.parse_ranking_csv(content)
@@ -1386,7 +1390,7 @@ def _render_ranking(
             st.columns(4),
             (
                 ("divergences", "Divergences"),
-                ("max_rhat", "Max R̂"),
+                ("max_rhat", "Max R-hat"),
                 ("min_ess_bulk", "Min bulk ESS"),
                 ("min_ess_tail", "Min tail ESS"),
             ),
@@ -1532,14 +1536,16 @@ def _ratings_number(
 def _ratings_editor(scale_type: str) -> tuple[h.RatingsData | None, int | None]:
     key = "rat-source"
     if key not in st.session_state:
-        st.session_state[key] = st.session_state.get("rat-source-saved", "Paste")
-    source = st.radio("CSV source", ("Paste", "Upload"), horizontal=True, key=key)
+        st.session_state[key] = st.session_state.get("rat-source-saved", "Paste CSV")
+    source = st.radio(
+        "CSV source", ("Paste CSV", "Upload file"), horizontal=True, key=key
+    )
     st.session_state["rat-source-saved"] = source
     st.caption(
         "Wide counts: product,1,2,3,4,5. Long rows: product,rating, "
         "with optional count, weight and subject_id."
     )
-    if source == "Paste":
+    if source == "Paste CSV":
         if "rat-paste" not in st.session_state:
             st.session_state["rat-paste"] = st.session_state.get(
                 "rat-paste-saved", h.RATINGS_SAMPLE_CSV
@@ -1556,7 +1562,7 @@ def _ratings_editor(scale_type: str) -> tuple[h.RatingsData | None, int | None]:
     else:
         uploaded = st.file_uploader("Upload ratings CSV", type="csv", key="rat-upload")
         if uploaded is None:
-            st.info("Upload a CSV or switch to Paste.")
+            st.info("Upload a CSV or switch to Paste CSV.")
             return None, None
         content = uploaded.getvalue()
 
@@ -1785,7 +1791,7 @@ def _render_ratings_body(
             st.columns(4),
             (
                 ("divergences", "Divergences"),
-                ("max_rhat", "Max R̂"),
+                ("max_rhat", "Max R-hat"),
                 ("min_ess_bulk", "Min bulk ESS"),
                 ("min_ess_tail", "Min tail ESS"),
             ),
@@ -2004,7 +2010,7 @@ def _ratings() -> None:
         is_relative = scale_type in ("jar", "relative")
         if is_relative:
             reference = "item:0"
-            anchor_name = "ideal" if scale_type == "jar" else "reference"
+            anchor_name = "ideal" if scale_type == "jar" else "the reference"
             st.caption(
                 f"The middle category anchors {anchor_name} at d′ = 0 "
                 "with symmetric boundaries."
@@ -2096,7 +2102,6 @@ def _ratings() -> None:
                 )
             return
 
-        outputs = st.container()
         sampling: dict[str, Any] | None = None
         failure: str | None = None
         validation_ok = True
@@ -2147,7 +2152,7 @@ def _ratings() -> None:
                     if failure is not None:
                         st.error(_markdown_literal(failure))
 
-        with outputs:
+        with st.container():
             if snapshot is None:
                 compare = _ratings_comparison(opts, comparison_controls)
                 if opts.hierarchical:
@@ -2312,7 +2317,6 @@ def _ranking() -> None:
             return
 
         _ranking_preview(data)
-        outputs = st.container()
         sampling: dict[str, Any] | None = None
         failure: str | None = None
         validation_ok = True
@@ -2366,7 +2370,7 @@ def _ranking() -> None:
                     if failure is not None:
                         st.error(_markdown_literal(failure))
 
-        with outputs:
+        with st.container():
             render_opts = snapshot.options if snapshot is not None else opts
             compare = _ranking_comparison(render_opts, comparison_controls)
             render_data = snapshot.data if snapshot is not None else data
@@ -2481,11 +2485,30 @@ def main() -> None:
     .st-key-compare-result h4 { padding-block: 0.1rem; font-size: 1rem; }
     .st-key-preset-strip button { min-height: 36px; }
     [data-testid="stPlotlyChart"] [data-testid="stElementToolbar"] { display: none; }
+    [data-testid="stTable"] [data-testid="stTableStyledTable"],
+    [data-testid="stTable"] > div {
+      border: 0 !important; border-radius: 0 !important;
+      background: transparent !important;
+    }
+    [data-testid="stTable"] table {
+      border-collapse: collapse; font-size: .9rem; background: transparent !important;
+    }
+    [data-testid="stTable"] :is(td, th) {
+      border: 0 !important; border-bottom: 1px solid var(--sb-rule) !important;
+      padding: .34rem .44rem !important; background: transparent !important;
+      text-align: left !important;
+    }
     [data-testid="stTable"] :is(td, th),
     [data-testid="stTable"] :is(td, th) :is(p, div, span) {
       overflow-wrap: normal !important; word-break: normal !important;
     }
-    [data-testid="stTable"] th { color: var(--sb-ink) !important; }
+    [data-testid="stTable"] thead th {
+      color: var(--sb-ink) !important; font-weight: 600 !important;
+      border-bottom-color: var(--sb-rule-strong) !important;
+    }
+    .st-key-panel-preview [data-testid="stTable"] :is(thead th:first-child, tbody th) {
+      display: none !important;
+    }
     :is(button, input, select, textarea, summary, [role="combobox"], [role="button"],
         [role="checkbox"], [role="radio"]):focus-visible,
     [data-baseweb="select"]:has(input:focus-visible) {
@@ -2520,10 +2543,14 @@ def main() -> None:
     }
     @media (max-width: 520px) {
       .sb-ranking-table :is(th, td) { font-size: .78rem; padding: .27rem .24rem; }
+      .sb-ranking-table th:first-child { overflow-wrap: normal; min-width: 3.4rem; }
       .sb-ranking-product-paired :is(th, td) {
         padding-inline: .18rem; white-space: normal;
       }
-      .sb-ranking-product-paired :is(th, td):first-child { min-width: 2.85rem; }
+      .sb-ranking-product-paired th:first-child {
+        overflow-wrap: normal; min-width: 3.4rem;
+      }
+      .sb-ranking-product-paired td:first-child { min-width: 2.85rem; }
       [data-testid="stTable"] td, [data-testid="stTable"] th {
         font-size: .75rem !important; padding: .28rem .23rem !important;
       }

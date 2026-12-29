@@ -240,6 +240,8 @@ def test_ranking_mle_never_invents_an_omnibus_pvalue():
     assert "compare products across groups" in disconnected.interpret()
     ordinary = ranking_mle([("A", "B"), ("B", "A")], counts=[12, 8])
     assert "p-value for equal product locations" in ordinary.interpret()
+    assert "is < 0.001." in replace(ordinary, lrt_p=1.72e-15).interpret()
+    assert "1.72e-15" not in replace(ordinary, lrt_p=1.72e-15).interpret()
     assert "p-value" not in replace(ordinary, dependency="free").interpret()
     boundary = replace(ordinary, converged=False, status="boundary_threshold")
     unidentified = replace(ordinary, converged=False, status="unidentified_thresholds")

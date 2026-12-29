@@ -2305,10 +2305,26 @@ dashboard_ratings_scales <- c(
   "Just-About-Right (JAR)" = "jar",
   "Relative to reference" = "relative"
 )
+dashboard_format_panel_preview <- function(data) {
+  labels <- c(panelist_id = "Panelist", correct = "Correct", total = "Total",
+              session_id = "Session", batch_id = "Batch", product_pair = "Product pair")
+  ordered <- intersect(c("panelist_id", "correct", "total"), names(data))
+  ordered <- c(ordered, setdiff(names(data), ordered))
+  out <- data[, ordered, drop = FALSE]
+  matched <- names(out) %in% names(labels)
+  names(out)[matched] <- unname(labels[names(out)[matched]])
+  out
+}
+
 dashboard_ratings_scale_names <- c(
   standard = "Hedonic or intensity",
   jar = "Just-About-Right (JAR)",
   relative = "Relative to reference"
+)
+dashboard_ratings_scale_short_names <- c(
+  standard = "Hedonic or intensity",
+  jar = "JAR",
+  relative = "Relative"
 )
 dashboard_ratings_pooling_note <- paste(
   "Pooled MLE standard errors and p-values treat repeated ratings from the same",
@@ -2777,8 +2793,8 @@ dashboard_ratings_reference_choices <- function(products) {
 }
 
 dashboard_format_ratings_reference <- function(reference, scale_type, products) {
-  if (identical(scale_type, "jar")) return("Theoretical ideal at d′ = 0")
-  if (identical(scale_type, "relative")) return("Theoretical reference at d′ = 0")
+  if (identical(scale_type, "jar")) return("Ideal at d′ = 0")
+  if (identical(scale_type, "relative")) return("Reference at d′ = 0")
   if (identical(as.character(reference), "mean") && !"mean" %in% as.character(products)) {
     return("Mean (zero-sum)")
   }

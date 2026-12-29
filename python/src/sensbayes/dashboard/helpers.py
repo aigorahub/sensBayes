@@ -115,6 +115,22 @@ _INT32_MAX = 2_147_483_647
 FloatArray = NDArray[np.float64]
 
 
+def format_panel_preview(frame: pd.DataFrame) -> pd.DataFrame:
+    labels = {
+        "panelist_id": "Panelist",
+        "correct": "Correct",
+        "total": "Total",
+        "session_id": "Session",
+        "batch_id": "Batch",
+        "product_pair": "Product pair",
+    }
+    ordered = [
+        col for col in ("panelist_id", "correct", "total") if col in frame.columns
+    ]
+    ordered.extend(col for col in frame.columns if col not in ordered)
+    return frame[ordered].rename(columns=labels)
+
+
 def bundled_datasets() -> dict[str, tuple[str, pd.DataFrame]]:
     """Return fresh, deterministic demonstration data shared with Shiny."""
     moderate = [7, 8, 6, 8, 7, 9, 6, 8, 9, 5, 7, 8, 7, 6, 9]
@@ -2700,7 +2716,11 @@ def make_ranking_forest_figure(fit: BayesRankingResult) -> go.Figure:
     )
     figure.add_vline(x=0, line_color=GREY, line_dash="dash")
     figure.update_yaxes(
-        tickvals=y, ticktext=labels, autorange="reversed", automargin=True
+        tickvals=y,
+        ticktext=labels,
+        autorange="reversed",
+        automargin=True,
+        zeroline=False,
     )
     figure.update_xaxes(title="Product location (d′)")
     return figure
@@ -3036,6 +3056,7 @@ def make_ranking_comparison_figure(
         ticktext=short,
         autorange="reversed",
         automargin=True,
+        zeroline=False,
     )
     figure.update_xaxes(title="Product location (d′)")
     figure.update_layout(
@@ -3555,9 +3576,9 @@ def format_ratings_reference(
     reference: Any, scale_type: str, products: Sequence[Any]
 ) -> str:
     if scale_type == "jar":
-        return "Theoretical ideal at d′ = 0"
+        return "Ideal at d′ = 0"
     if scale_type == "relative":
-        return "Theoretical reference at d′ = 0"
+        return "Reference at d′ = 0"
     if str(reference) == "mean" and "mean" not in {str(p) for p in products}:
         return "Mean (zero-sum)"
     return str(reference)
@@ -4247,6 +4268,22 @@ def make_ratings_forest_figure(
             hovertemplate="%{text}: %{x:.2f} d′<extra>Frequentist MLE</extra>",
         )
 
+    x_vals: list[float] = [0.0]
+    if math.isfinite(delta) and delta > 0:
+        x_vals.extend((-delta, delta))
+    if fit is not None:
+        for col in ("mean", "hdi_low", "hdi_high"):
+            x_vals.extend(
+                float(v) for v in display[col].map(_clamp_zero) if math.isfinite(v)
+            )
+    if use_mle is not None:
+        for col in ("estimate", "ci_low", "ci_high"):
+            x_vals.extend(
+                float(v) for v in est[col].map(_clamp_zero) if math.isfinite(v)
+            )
+    x_min, x_max = min(x_vals), max(x_vals)
+    x_pad = max(0.08, 0.04 * (x_max - x_min))
+
     xlabel = (
         "Deviation from ideal (d′)"
         if scale_type == "jar"
@@ -4255,9 +4292,13 @@ def make_ratings_forest_figure(
         else "Product location (d′)"
     )
     figure.update_yaxes(
-        tickvals=y, ticktext=short, autorange="reversed", automargin=True
+        tickvals=y,
+        ticktext=short,
+        autorange="reversed",
+        automargin=True,
+        zeroline=False,
     )
-    figure.update_xaxes(title=xlabel)
+    figure.update_xaxes(title=xlabel, range=[x_min - x_pad, x_max + x_pad])
     figure.update_layout(
         margin=dict(t=66),
         legend=dict(orientation="h", x=0, y=1.02, yanchor="bottom"),
@@ -4289,7 +4330,11 @@ def make_ratings_prob_best_figure(fit: BayesRatingsResult) -> go.Figure:
     title = "Chance closest to ideal" if fit.scale_type == "jar" else "Chance highest"
     figure.update_xaxes(title=title, range=[0, 1.15], tickformat=".0%")
     figure.update_yaxes(
-        tickvals=y, ticktext=short, autorange="reversed", automargin=True
+        tickvals=y,
+        ticktext=short,
+        autorange="reversed",
+        automargin=True,
+        zeroline=False,
     )
     return figure
 

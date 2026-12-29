@@ -7,7 +7,8 @@
   off-white palette with a terracotta accent, an italic serif wordmark, and
   tabular numbers.
 * `interpret()` for standard and relative Bayesian ratings now says a product
-  "has the largest chance of rating highest".
+  "has the largest chance of rating highest", and frequentist omnibus p-values
+  below 0.001 display as `< 0.001`.
 
 # sensBayes 0.3.2
 

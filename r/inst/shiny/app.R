@@ -226,6 +226,13 @@ ui <- bslib::page_navbar(
       const editor = document.getElementById('history-editor');
       if (editor) editor.open = !valid;
     });
+    document.addEventListener('shown.bs.tab', function() {
+      document.querySelectorAll('.navbar-collapse.show').forEach(function(c) {
+        if (window.bootstrap && window.bootstrap.Collapse) {
+          window.bootstrap.Collapse.getOrCreateInstance(c, {toggle: false}).hide();
+        }
+      });
+    });
   ")), tags$style(HTML("
     :root { --sb-page: #F7F6F2; --sb-sunk: #EFECE4; --sb-raised: #FCFBF8; --sb-ink: #1A2721;
       --sb-ink-2: #344840; --sb-muted: #566660; --sb-rule: #D9D4C7; --sb-rule-strong: #6B7B72;
@@ -255,6 +262,13 @@ ui <- bslib::page_navbar(
     .form-control, .form-select, .selectize-input, .selectize-control.single .selectize-input.input-active {
       background: var(--sb-sunk) !important; border-color: var(--sb-rule); border-radius: 6px;
       box-shadow: none !important; }
+    .selectize-control.single .selectize-input {
+      display: flex; flex-wrap: nowrap; align-items: center; overflow: hidden;
+      padding-right: 2rem; min-height: 37px; }
+    .selectize-control.single .selectize-input > .item {
+      flex: 0 1 auto; min-width: 0; white-space: nowrap; overflow: hidden;
+      text-overflow: ellipsis; }
+    .selectize-control.single .selectize-input > input { flex: 1 1 4px; min-width: 4px; }
     .selectize-dropdown { background: var(--sb-raised); border-color: var(--sb-rule); }
     .selectize-dropdown .active { background: var(--sb-accent-pale); color: var(--sb-ink); }
     .selectize-control.multi .selectize-input > div { background: var(--sb-raised);
@@ -327,12 +341,6 @@ ui <- bslib::page_navbar(
       outline: 2px solid #344840 !important; outline-offset: 2px; box-shadow: none !important;
     }
     @media (max-width: 700px) {
-      :is(#rank_dataset, #rank_reference, #rat_dataset, #rat_reference) + .selectize-control .selectize-input {
-        padding-right: 2rem;
-      }
-      :is(#rank_dataset, #rank_reference, #rat_dataset, #rat_reference) + .selectize-control .selectize-input .item {
-        max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-      }
       .dashboard-fields, .dashboard-fields:has(#rat_dataset), .dashboard-fields:has(#rank_dataset) {
         grid-template-columns: repeat(2,minmax(0,1fr)); gap: 0 8px; }
       #rank_r_summary table { width: 100%; }
@@ -365,7 +373,8 @@ ui <- bslib::page_navbar(
       :is(#rank_summary, #rank_tau_summary, #rat_summary, #rat_tau_subject_table) :is(th, td) {
         font-size: .8rem; padding: .27rem .25rem;
       }
-      :is(#rank_summary, #rat_summary) :is(th, td):first-child { overflow-wrap: anywhere; }
+      :is(#rank_summary, #rat_summary) th:first-child { overflow-wrap: normal; white-space: nowrap; }
+      :is(#rank_summary, #rat_summary) td:first-child { overflow-wrap: anywhere; }
       :is(.history-table, .compare-priors-table) table { width: 100% !important; }
       :is(.history-table, .compare-priors-table) :is(th, td) {
         font-size: .78rem; padding: .28rem .19rem; overflow-wrap: normal;
@@ -1230,14 +1239,14 @@ server <- function(input, output, session) {
           paste("σ prior", dashboard_code_value(opts$sigma_prior)), snapshot$timestamp, sep = " · ")
   })
   output$tier2_preview <- renderTable({
-    if (is.null(tier2_fit())) head(req(tier2_data()$value), 12)
+    if (is.null(tier2_fit())) dashboard_format_panel_preview(head(req(tier2_data()$value), 12))
   })
   output$tier2_diagnostics <- renderTable({
     diag <- req(tier2_fit())$fit$diagnostics
     x <- vapply(c("num_divergent", "max_rhat", "min_ess_bulk", "min_ess_tail"),
                 function(key) if (is.null(diag[[key]])) NA_real_ else diag[[key]], numeric(1))
     shown <- ifelse(is.finite(x), sprintf(c("%.0f", "%.4f", "%.0f", "%.0f"), x), "—")
-    data.frame(Diagnostic = c("Divergences", "Max R̂", "Min bulk ESS", "Min tail ESS"), Value = shown)
+    data.frame(Diagnostic = c("Divergences", "Max R-hat", "Min bulk ESS", "Min tail ESS"), Value = shown)
   }, na = "—")
   output$tier2_posterior <- renderPlot({
     fit <- req(tier2_fit())$fit
@@ -1466,6 +1475,7 @@ server <- function(input, output, session) {
     }
   })
   rank_result <- reactive({
+    if (!is.null(input$dashboard_tab) && !identical(input$dashboard_tab, "Ranking")) return(NULL)
     params <- rank_request()$value
     if (is.null(params)) return(NULL)
     if (params$tier == 1L) {
@@ -1497,6 +1507,7 @@ server <- function(input, output, session) {
     })
   })
   rank_mle_result <- reactive({
+    if (!is.null(input$dashboard_tab) && !identical(input$dashboard_tab, "Ranking")) return(NULL)
     params <- rank_display_params()
     if (is.null(params) || isTRUE(params$options$hierarchical) ||
         !isTRUE(input$rank_compare_mle %||% TRUE)) return(NULL)
@@ -1591,7 +1602,7 @@ server <- function(input, output, session) {
     d <- snap$fit$diagnostics
     show <- function(number, digits) if (is.null(number) || !is.finite(number)) "—" else formatC(number, digits = digits, format = "f")
     fields(tags$div(tags$strong("Divergences"), tags$p(show(d$divergences %||% d$num_divergent, 0))),
-           tags$div(tags$strong("Max R̂"), tags$p(show(d$max_rhat, 4))),
+           tags$div(tags$strong("Max R-hat"), tags$p(show(d$max_rhat, 4))),
            tags$div(tags$strong("Min bulk ESS"), tags$p(show(d$min_ess_bulk, 0))),
            tags$div(tags$strong("Min tail ESS"), tags$p(show(d$min_ess_tail, 0))))
   })
@@ -1819,7 +1830,7 @@ server <- function(input, output, session) {
   output$rat_anchor_note <- renderUI({
     scale <- rat_scale_active()
     if (!scale %in% c("jar", "relative")) return(NULL)
-    anchor <- if (identical(scale, "jar")) "ideal" else "reference"
+    anchor <- if (identical(scale, "jar")) "ideal" else "the reference"
     tags$p(class = "text-muted",
            sprintf("The middle category anchors %s at d′ = 0 with symmetric boundaries.", anchor))
   })
@@ -1936,6 +1947,7 @@ server <- function(input, output, session) {
     })
   })
   rat_mle_result <- reactive({
+    if (!is.null(input$dashboard_tab) && !identical(input$dashboard_tab, "Ratings")) return(NULL)
     params <- rat_display_params()
     if (is.null(params) || isTRUE(params$options$hierarchical) ||
         !isTRUE(input$rat_compare_mle %||% TRUE)) return(NULL)
@@ -2035,7 +2047,7 @@ server <- function(input, output, session) {
     ref_text <- dashboard_format_ratings_reference(main$reference, scale, main$products)
     tags$p(class = "text-muted", sprintf(
       "%s · %d products · %d categories · %s: %s · %s interval",
-      dashboard_ratings_scale_names[[scale]], length(main$products),
+      dashboard_ratings_scale_short_names[[scale]], length(main$products),
       length(main$categories), ref_heading, ref_text,
       dashboard_fmt_level(params$options$level)
     ))
@@ -2049,7 +2061,7 @@ server <- function(input, output, session) {
       if (is.null(number) || !is.finite(number)) "—" else formatC(number, digits = digits, format = "f")
     }
     fields(tags$div(tags$strong("Divergences"), tags$p(show(d$divergences %||% d$num_divergent, 0))),
-           tags$div(tags$strong("Max R̂"), tags$p(show(d$max_rhat, 4))),
+           tags$div(tags$strong("Max R-hat"), tags$p(show(d$max_rhat, 4))),
            tags$div(tags$strong("Min bulk ESS"), tags$p(show(d$min_ess_bulk, 0))),
            tags$div(tags$strong("Min tail ESS"), tags$p(show(d$min_ess_tail, 0))))
   })

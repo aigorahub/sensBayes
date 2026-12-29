@@ -1694,7 +1694,7 @@ def test_apptest_ranking_tier1_preflight_and_upload_provenance(monkeypatch):
     )
     app.selectbox(key="rank-preset").set_value("Your data").run()
     assert any("Sample data. Replace it" in el.value for el in app.caption)
-    app.radio(key="rank-source").set_value("Upload").run()
+    app.radio(key="rank-source").set_value("Upload file").run()
     payload = b"ranking,count\nA;B,12\n"
     if hasattr(app, "file_uploader"):
         app.file_uploader(key="rank-upload").set_value(
@@ -1718,7 +1718,7 @@ def test_apptest_ranking_tier1_preflight_and_upload_provenance(monkeypatch):
     app.selectbox(key="rank-dependency").set_value("free").run()
     assert any("block size" in el.value for el in app.error)
     app.selectbox(key="rank-dependency").set_value("equal").run()
-    app.radio(key="rank-source").set_value("Paste").run()
+    app.radio(key="rank-source").set_value("Paste CSV").run()
     assert any("Sample data. Replace it" in el.value for el in app.caption)
     assert not app.exception
 
@@ -1936,9 +1936,9 @@ def test_apptest_ranking_custom_settings_survive_invalid_and_hidden_widgets(
     assert not app.tabs[-1].get("download_button")
     app.text_area(key="rank-paste").set_value(csv_text).run()
     assert_restored()
-    app.radio(key="rank-source").set_value("Upload").run()
+    app.radio(key="rank-source").set_value("Upload file").run()
     assert not app.tabs[-1].code
-    app.radio(key="rank-source").set_value("Paste").run()
+    app.radio(key="rank-source").set_value("Paste CSV").run()
     assert_restored()
     app.selectbox(key="rank-dependency").set_value("equal").run()
     app.selectbox(key="rank-dependency").set_value("free").run()
@@ -2325,7 +2325,7 @@ def test_apptest_panel_ids_are_literal_and_display_has_no_negative_zero(monkeypa
     csv = "correct,total,panelist_id\n3,10,*p_one*\n7,10,`p2`"
     app.text_area(key="tier2-paste").set_value(csv).run()
     assert not app.error and not app.exception
-    header = r"panelist\_id"
+    header = "Panelist"
     shown = next(t.value for t in app.table if header in t.value.columns)
     assert shown[header].tolist() == [
         r"\*p\_one\*",
@@ -3066,9 +3066,9 @@ def test_ratings_small_and_near_unit_weights_preview_and_codegen():
 
     assert (
         h.format_ratings_reference("ideal", "jar", ("Ideal", "Ideal (0)"))
-        == "Theoretical ideal at d′ = 0"
+        == "Ideal at d′ = 0"
     )
     assert (
         h.format_ratings_reference("reference", "relative", ("Reference",))
-        == "Theoretical reference at d′ = 0"
+        == "Reference at d′ = 0"
     )
