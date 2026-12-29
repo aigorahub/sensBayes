@@ -58,10 +58,10 @@ def main(argv: list[str] | None = None) -> int:
         "--server.showEmailPrompt=false",
         "--client.toolbarMode=minimal",
         "--theme.base=light",
-        "--theme.primaryColor=#1f6270",
-        "--theme.backgroundColor=#ffffff",
-        "--theme.secondaryBackgroundColor=#f4f7f8",
-        "--theme.textColor=#172126",
+        "--theme.primaryColor=#A34A38",
+        "--theme.backgroundColor=#F7F6F2",
+        "--theme.secondaryBackgroundColor=#EFECE4",
+        "--theme.textColor=#1A2721",
     ]
     if args.no_browser:
         command.append("--server.headless=true")

@@ -39,6 +39,7 @@ test_that("Stan ratings_bayes fits standard, JAR, separated, and soft_pmfs clean
   expect_equal(fit$pairwise_summary$prob_similar + fit$pairwise_summary$prob_different,
                rep(1, 3), tolerance = 1e-13)
   expect_match(interpret(fit), "C has the highest estimated location")
+  expect_match(interpret(fit), "largest chance of rating highest", fixed = TRUE)
   expect_identical(summary(fit), fit$product_summary)
   expect_output(print(fit), "Bayesian Thurstonian ratings")
   grDevices::pdf(NULL)

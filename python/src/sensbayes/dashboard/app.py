@@ -173,7 +173,7 @@ def _prior(
     )
     if history_role and family in historical:
         if family == "Your past tests" and _history_text()[1]:
-            st.caption("Your past tests (sample data)")
+            st.caption("Sample past tests. Replace them with your own CSV.")
         return _historical_prior(family, history_role)
     loc, scale, lower, upper = 0.0, default_scale, 0.0, 8.0
     if family in ("Normal", "TruncatedNormal"):
@@ -733,7 +733,7 @@ def _compare() -> None:
             )
             fits = h.compute_protocol_comparison(**options)
         if not fits:
-            results.info("Select at least one model to compare.")
+            results.info("Choose at least one prior or protocol to compare.")
             return
         table = h.comparison_table(fits, delta, hdi)
         _download(table, "model-comparison.csv")
@@ -809,7 +809,7 @@ def _assurance() -> None:
                     "Required certainty", 0.01, 0.999, 0.95, key="assurance-threshold"
                 )
             )
-    update = st.button("Update sample size", key="assurance-compute", type="primary")
+    update = st.button("Calculate sample size", key="assurance-compute", type="primary")
     results = st.container()
     with st.expander("Details"):
         design_prior = st.checkbox("Design prior", key="assurance-design")
@@ -944,7 +944,8 @@ def _hierarchical() -> None:
                 language=None,
             )
             if frame is not None:
-                _table(frame.head(12), literal_text=True)
+                with st.container(key="panel-preview"):
+                    _table(h.format_panel_preview(frame.head(12)), literal_text=True)
             return
         if st.session_state.get("tier2-prev-dataset") != dataset:
             st.session_state["tier2-method"] = method_default
@@ -1022,7 +1023,8 @@ def _hierarchical() -> None:
         snapshot: FitSnapshot | None = st.session_state.get("tier2-fit")
         if snapshot is None:
             if frame is not None:
-                _table(frame.head(12), literal_text=True)
+                with st.container(key="panel-preview"):
+                    _table(h.format_panel_preview(frame.head(12)), literal_text=True)
             return
         if (dataset, text, groups, options) != (
             snapshot.dataset,
@@ -1043,7 +1045,7 @@ def _hierarchical() -> None:
             for col, key, label_text in zip(
                 st.columns(4),
                 keys,
-                ("Divergences", "Max R̂", "Min bulk ESS", "Min tail ESS"),
+                ("Divergences", "Max R-hat", "Min bulk ESS", "Min tail ESS"),
                 strict=True,
             ):
                 value = fit.diagnostics.get(key)
@@ -1097,10 +1099,12 @@ def _markdown_literal(text: str) -> str:
 def _ranking_editor() -> h.RankingData | None:
     key = "rank-source"
     if key not in st.session_state:
-        st.session_state[key] = st.session_state.get("rank-source-saved", "Paste")
-    source = st.radio("CSV source", ("Paste", "Upload"), horizontal=True, key=key)
+        st.session_state[key] = st.session_state.get("rank-source-saved", "Paste CSV")
+    source = st.radio(
+        "CSV source", ("Paste CSV", "Upload file"), horizontal=True, key=key
+    )
     st.session_state["rank-source-saved"] = source
-    if source == "Paste":
+    if source == "Paste CSV":
         if "rank-paste" not in st.session_state:
             st.session_state["rank-paste"] = st.session_state.get(
                 "rank-paste-saved", h.RANKING_SAMPLE_CSV
@@ -1113,11 +1117,11 @@ def _ranking_editor() -> h.RankingData | None:
             "Paste ranking CSV", key="rank-paste", on_change=save_paste
         )
         if "rank-paste-saved" not in st.session_state:
-            st.caption("Your data (sample data)")
+            st.caption("Sample data. Replace it with your own CSV.")
     else:
         uploaded = st.file_uploader("Upload ranking CSV", type="csv", key="rank-upload")
         if uploaded is None:
-            st.info("Upload a CSV or switch to Paste.")
+            st.info("Upload a CSV or switch to Paste CSV.")
             return None
         content = uploaded.getvalue()
     return h.parse_ranking_csv(content)
@@ -1386,7 +1390,7 @@ def _render_ranking(
             st.columns(4),
             (
                 ("divergences", "Divergences"),
-                ("max_rhat", "Max R̂"),
+                ("max_rhat", "Max R-hat"),
                 ("min_ess_bulk", "Min bulk ESS"),
                 ("min_ess_tail", "Min tail ESS"),
             ),
@@ -1532,14 +1536,16 @@ def _ratings_number(
 def _ratings_editor(scale_type: str) -> tuple[h.RatingsData | None, int | None]:
     key = "rat-source"
     if key not in st.session_state:
-        st.session_state[key] = st.session_state.get("rat-source-saved", "Paste")
-    source = st.radio("CSV source", ("Paste", "Upload"), horizontal=True, key=key)
+        st.session_state[key] = st.session_state.get("rat-source-saved", "Paste CSV")
+    source = st.radio(
+        "CSV source", ("Paste CSV", "Upload file"), horizontal=True, key=key
+    )
     st.session_state["rat-source-saved"] = source
     st.caption(
-        "Paste wide counts (product,1,2,3,4,5) or long rows "
-        "(product,rating[,count,weight,subject_id])."
+        "Wide counts: product,1,2,3,4,5. Long rows: product,rating, "
+        "with optional count, weight and subject_id."
     )
-    if source == "Paste":
+    if source == "Paste CSV":
         if "rat-paste" not in st.session_state:
             st.session_state["rat-paste"] = st.session_state.get(
                 "rat-paste-saved", h.RATINGS_SAMPLE_CSV
@@ -1552,11 +1558,11 @@ def _ratings_editor(scale_type: str) -> tuple[h.RatingsData | None, int | None]:
             "Paste ratings CSV", key="rat-paste", on_change=save_paste
         )
         if "rat-paste-saved" not in st.session_state:
-            st.caption("Your data (sample data)")
+            st.caption("Sample data. Replace it with your own CSV.")
     else:
         uploaded = st.file_uploader("Upload ratings CSV", type="csv", key="rat-upload")
         if uploaded is None:
-            st.info("Upload a CSV or switch to Paste.")
+            st.info("Upload a CSV or switch to Paste CSV.")
             return None, None
         content = uploaded.getvalue()
 
@@ -1774,7 +1780,7 @@ def _render_ratings_body(
     ref_heading = "Anchor" if is_relative else "Reference"
     st.caption(
         _markdown_literal(
-            f"{h.RATINGS_SCALE_LABELS[scale]} · {len(main.products)} products · "
+            f"{h.RATINGS_SCALE_SHORT_LABELS[scale]} · {len(main.products)} products · "
             f"{len(main.categories)} categories · {ref_heading}: {ref_text} · "
             f"{h.format_interval_level(opts.level)} interval"
         )
@@ -1785,7 +1791,7 @@ def _render_ratings_body(
             st.columns(4),
             (
                 ("divergences", "Divergences"),
-                ("max_rhat", "Max R̂"),
+                ("max_rhat", "Max R-hat"),
                 ("min_ess_bulk", "Min bulk ESS"),
                 ("min_ess_tail", "Min tail ESS"),
             ),
@@ -1816,7 +1822,7 @@ def _render_ratings_body(
         best_heading = (
             "Chance each product is closest to ideal"
             if is_jar
-            else "Chance each product is best"
+            else "Chance each product rates highest"
         )
         st.markdown(f"#### {best_heading}")
         _chart(h.make_ratings_prob_best_figure(fit), "rat-prob-best")
@@ -1938,7 +1944,7 @@ def _ratings_comparison(options: h.RatingsOptions, container: Any) -> bool:
 def _ratings() -> None:
     presets = h.ratings_presets()
     with st.container(key="ratings-fields"):
-        dataset_col, scale_col, delta_col, level_col = st.columns(4)
+        dataset_col, scale_col, delta_col, level_col = st.columns([1.5, 1, 1, 1])
         with dataset_col:
             preset = st.selectbox("Dataset", [*presets, "Your data"], key="rat-preset")
         previous = st.session_state.get("rat-previous-preset")
@@ -2004,7 +2010,7 @@ def _ratings() -> None:
         is_relative = scale_type in ("jar", "relative")
         if is_relative:
             reference = "item:0"
-            anchor_name = "ideal" if scale_type == "jar" else "reference"
+            anchor_name = "ideal" if scale_type == "jar" else "the reference"
             st.caption(
                 f"The middle category anchors {anchor_name} at d′ = 0 "
                 "with symmetric boundaries."
@@ -2096,7 +2102,6 @@ def _ratings() -> None:
                 )
             return
 
-        outputs = st.container()
         sampling: dict[str, Any] | None = None
         failure: str | None = None
         validation_ok = True
@@ -2147,7 +2152,7 @@ def _ratings() -> None:
                     if failure is not None:
                         st.error(_markdown_literal(failure))
 
-        with outputs:
+        with st.container():
             if snapshot is None:
                 compare = _ratings_comparison(opts, comparison_controls)
                 if opts.hierarchical:
@@ -2312,7 +2317,6 @@ def _ranking() -> None:
             return
 
         _ranking_preview(data)
-        outputs = st.container()
         sampling: dict[str, Any] | None = None
         failure: str | None = None
         validation_ok = True
@@ -2366,7 +2370,7 @@ def _ranking() -> None:
                     if failure is not None:
                         st.error(_markdown_literal(failure))
 
-        with outputs:
+        with st.container():
             render_opts = snapshot.options if snapshot is not None else opts
             compare = _ranking_comparison(render_opts, comparison_controls)
             render_data = snapshot.data if snapshot is not None else data
@@ -2400,10 +2404,70 @@ def main() -> None:
     st.html(
         """
     <style>
-    header[data-testid="stHeader"] { height: 0; }
+    :root {
+      --sb-page: #F7F6F2; --sb-sub: #EFECE4; --sb-raised: #FCFBF8;
+      --sb-ink: #1A2721; --sb-ink-2: #344840; --sb-muted: #566660;
+      --sb-rule: #D9D4C7; --sb-rule-strong: #6B7B72;
+      --sb-accent: #A34A38; --sb-accent-hover: #8B3F30; --sb-accent-pale: #F1DDD7;
+    }
+    html, body, .stApp, [data-testid="stAppViewContainer"], [data-testid="stMain"] {
+      background-color: var(--sb-page); color: var(--sb-ink);
+    }
+    * { scrollbar-width: thin; scrollbar-color: #C9C3B4 transparent; }
+    ::-webkit-scrollbar { width: 8px; height: 8px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: #C9C3B4; border-radius: 4px; }
+    header[data-testid="stHeader"] { height: 0; background: transparent; }
     .block-container {
       padding-top: .35rem !important; padding-bottom: 2rem; max-width: 1160px;
     }
+    .sb-wordmark {
+      font: italic 400 1.6rem/1.1 "Instrument Serif", Georgia, "Times New Roman", serif;
+      letter-spacing: -0.01em; color: var(--sb-ink); margin: 1.1rem 0 .2rem;
+    }
+    [data-testid="stCaptionContainer"] { opacity: 1; }
+    [data-testid="stCaptionContainer"],
+    [data-testid="stCaptionContainer"] p { color: var(--sb-muted); }
+    :is(table, [data-testid="stMetricValue"], [data-testid="stNumberInput"] input,
+        .sb-ranking-table) {
+      font-variant-numeric: tabular-nums;
+    }
+    [data-testid="stMetricValue"] { color: var(--sb-ink); }
+    [data-testid="stMetricLabel"] { color: var(--sb-ink-2); }
+    [data-baseweb="input"], [data-baseweb="select"] > div,
+    [data-baseweb="textarea"], [data-testid="stFileUploaderDropzone"] {
+      border-radius: 6px !important;
+    }
+    [data-testid="stExpander"] details {
+      border: 1px solid var(--sb-rule); border-radius: 10px;
+    }
+    [data-testid="stExpander"] summary:hover { color: var(--sb-accent); }
+    hr { border-color: var(--sb-rule); }
+    :is(.stButton, .stDownloadButton) button {
+      border-radius: 6px; padding: .45rem 1.1rem; box-shadow: none;
+      transition: transform 80ms cubic-bezier(0.16,1,0.3,1), background-color 120ms;
+    }
+    :is(.stButton, .stDownloadButton) button:active { transform: scale(0.97); }
+    button[data-testid="stBaseButton-primary"] {
+      background-color: var(--sb-accent); border-color: var(--sb-accent);
+      color: var(--sb-raised);
+    }
+    button[data-testid="stBaseButton-primary"]:hover {
+      background-color: var(--sb-accent-hover); border-color: var(--sb-accent-hover);
+      color: var(--sb-raised);
+    }
+    button[data-testid="stBaseButton-secondary"] {
+      background-color: var(--sb-raised); border-color: var(--sb-rule);
+      color: var(--sb-ink);
+    }
+    button[data-testid="stBaseButton-secondary"]:hover {
+      background-color: var(--sb-sub); border-color: var(--sb-rule-strong);
+      color: var(--sb-ink);
+    }
+    [role="tab"] { color: var(--sb-ink-2); }
+    [role="tab"][aria-selected="true"], [role="tab"]:hover { color: var(--sb-accent); }
+    [data-baseweb="tab-highlight"] { background-color: var(--sb-accent); }
+    [data-baseweb="tab-border"] { background-color: var(--sb-rule); height: 1px; }
     .st-key-compare-result [data-testid="stMetric"] { min-height: 71px; }
     .st-key-compare-result [data-testid="stMetricLabel"] { white-space: normal; }
     [class*="st-key-takeaway-"] p {
@@ -2414,25 +2478,48 @@ def main() -> None:
     [class*="-rope"] svg[aria-label="Clear value"] {
       display: none;
     }
+    [data-testid="stHeaderActionElements"] { display: none; }
+    [data-testid="stMarkdownContainer"] h4 {
+      font-size: 1.15rem; font-weight: 600; letter-spacing: -0.005em;
+    }
     .st-key-compare-result h4 { padding-block: 0.1rem; font-size: 1rem; }
     .st-key-preset-strip button { min-height: 36px; }
     [data-testid="stPlotlyChart"] [data-testid="stElementToolbar"] { display: none; }
+    [data-testid="stTable"] [data-testid="stTableStyledTable"],
+    [data-testid="stTable"] > div {
+      border: 0 !important; border-radius: 0 !important;
+      background: transparent !important;
+    }
+    [data-testid="stTable"] table {
+      border-collapse: collapse; font-size: .9rem; background: transparent !important;
+    }
+    [data-testid="stTable"] :is(td, th) {
+      border: 0 !important; border-bottom: 1px solid var(--sb-rule) !important;
+      padding: .34rem .44rem !important; background: transparent !important;
+      text-align: left !important;
+    }
     [data-testid="stTable"] :is(td, th),
     [data-testid="stTable"] :is(td, th) :is(p, div, span) {
       overflow-wrap: normal !important; word-break: normal !important;
     }
-    [data-testid="stTable"] th { color: #172126 !important; }
+    [data-testid="stTable"] thead th {
+      color: var(--sb-ink) !important; font-weight: 600 !important;
+      border-bottom-color: var(--sb-rule-strong) !important;
+    }
+    .st-key-panel-preview [data-testid="stTable"] :is(thead th:first-child, tbody th) {
+      display: none !important;
+    }
     :is(button, input, select, textarea, summary, [role="combobox"], [role="button"],
         [role="checkbox"], [role="radio"]):focus-visible,
     [data-baseweb="select"]:has(input:focus-visible) {
-      outline: 2px solid #1f6270 !important;
+      outline: 2px solid var(--sb-ink-2) !important;
       outline-offset: 2px;
-      box-shadow: inset 0 0 0 1px white !important;
+      box-shadow: none !important;
     }
     [role="tab"]:focus-visible {
-      outline: 2px solid #1f6270 !important;
-      outline-offset: -2px;
-      box-shadow: inset 0 0 0 2px #1f6270 !important;
+      outline: 2px solid var(--sb-ink-2) !important;
+      outline-offset: 2px;
+      box-shadow: none !important;
     }
     .st-key-ranking-result [data-testid="stMetricValue"],
     .st-key-ratings-result [data-testid="stMetricValue"] { font-size: 1.12rem; }
@@ -2442,21 +2529,28 @@ def main() -> None:
     }
     .sb-ranking-table :is(th, td) {
       padding: .34rem .44rem; text-align: left; white-space: nowrap;
-      border-bottom: 1px solid #e3e8ea;
+      border-bottom: 1px solid var(--sb-rule);
     }
-    .sb-ranking-table th { color: #172126; border-bottom-color: #aab8bc; }
+    .sb-ranking-table th {
+      color: var(--sb-ink); font-weight: 600;
+      border-bottom-color: var(--sb-rule-strong);
+    }
     .sb-ranking-pairwise :is(th, td):first-child {
-      position: sticky; left: 0; z-index: 1; background: white;
+      position: sticky; left: 0; z-index: 1; background: var(--sb-page);
     }
     .sb-ranking-table :is(th, td):first-child {
       white-space: normal; overflow-wrap: anywhere; min-width: 3.3rem; max-width: 26rem;
     }
     @media (max-width: 520px) {
       .sb-ranking-table :is(th, td) { font-size: .78rem; padding: .27rem .24rem; }
+      .sb-ranking-table th:first-child { overflow-wrap: normal; min-width: 3.4rem; }
       .sb-ranking-product-paired :is(th, td) {
         padding-inline: .18rem; white-space: normal;
       }
-      .sb-ranking-product-paired :is(th, td):first-child { min-width: 2.85rem; }
+      .sb-ranking-product-paired th:first-child {
+        overflow-wrap: normal; min-width: 3.4rem;
+      }
+      .sb-ranking-product-paired td:first-child { min-width: 2.85rem; }
       [data-testid="stTable"] td, [data-testid="stTable"] th {
         font-size: .75rem !important; padding: .28rem .23rem !important;
       }
@@ -2481,7 +2575,7 @@ def main() -> None:
       }
       [role="tablist"] [data-baseweb="tab-highlight"] { display: none; }
       [role="tab"] { border-bottom: 2px solid transparent; }
-      [role="tab"][aria-selected="true"] { border-bottom-color: #1f6270; }
+      [role="tab"][aria-selected="true"] { border-bottom-color: var(--sb-accent); }
       .st-key-preset-strip [data-testid="stHorizontalBlock"] {
         display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: .35rem;
       }
@@ -2502,7 +2596,7 @@ def main() -> None:
     </style>
     """
     )
-    st.markdown("## sensBayes")
+    st.html('<p class="sb-wordmark">sensBayes</p>')
     tabs = st.tabs(h.TAB_TITLES)
     sections = (
         _tier1_one,

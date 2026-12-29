@@ -183,7 +183,7 @@ test_that("strict capped CSV preserves IDs and sanitizes spreadsheet cells", {
   expect_identical(data$value, c(-1, 1:3))
 })
 
-test_that("Tab 1–4 snippets rerun and hierarchical CSV is quoted as data", {
+test_that("Tab 1-4 snippets rerun and hierarchical CSV is quoted as data", {
   h <- dashboard_test_env()
   execute <- function(code) {
     env <- new.env(parent = globalenv())
@@ -572,7 +572,7 @@ test_that("takeaways match the planned copy and stay within 30 words", {
     list(30, 0.01, 2.0, Inf, 0.99,
          "Every answer was correct, so the standard estimate is infinite. The Bayesian one is finite, but the prior largely sets its size."),
     list(12, 0.5, 0.0, 0.0, 0.03,
-         "Worse than guessing. The standard interval collapses to zero, which looks like certainty. The Bayesian 99.5% interval still reaches 0.93."),
+         "This result is worse than guessing. The standard interval collapses to zero, which looks like certainty. The Bayesian 99.5% interval still reaches 0.93."),
     list(12, 0.02, 0.1, 2.0, 0.97,
          "Both point to a difference, and it is very likely big enough to matter."),
     list(12, 0.02, 0.1, 2.0, 0.02,
@@ -584,7 +584,7 @@ test_that("takeaways match the planned copy and stay within 30 words", {
     list(12, 0.2, 0.1, 2.0, 0.97,
          "Not significant, but the prior and data together favour a difference. Check the prior."),
     list(12, 0.2, 0.1, 2.0, 0.08,
-         "Not significant does not mean the same. The chance of a difference that matters is still 8%.")
+         "Not significant does not mean the products are the same. The chance of a difference that matters is still 8%.")
 
   )
   for (case in cases) {
@@ -648,9 +648,18 @@ test_that("Compare snippet and chart reproduce both methods on a shared axis", {
     expect_equal(segment$x, finite$lower)
     expect_equal(segment$xend, finite$upper)
     expect_identical(chart$coordinates$clip, "off")
-    expect_true(any(vapply(ggplot2::ggplot_build(chart)$data, function(layer) {
+    freq_layers <- Filter(function(layer) {
       "label" %in% names(layer) && "Frequentist interval" %in% layer$label
-    }, logical(1))))
+    }, ggplot2::ggplot_build(chart)$data)
+    expect_length(freq_layers, 1L)
+    expect_identical(toupper(freq_layers[[1L]]$colour[1L]), toupper(h$dashboard_muted))
+    hex_lum <- function(hex) {
+      srgb <- as.numeric(grDevices::col2rgb(hex)) / 255
+      lin <- ifelse(srgb <= 0.04045, srgb / 12.92, ((srgb + 0.055) / 1.055)^2.4)
+      sum(lin * c(0.2126, 0.7152, 0.0722))
+    }
+    contrast <- (hex_lum(h$dashboard_page) + 0.05) / (hex_lum(h$dashboard_muted) + 0.05)
+    expect_gte(contrast, 4.5)
     expect_gte(chart$theme$text$size, 12)
     expect_s3_class(h$dashboard_plot_contour(list(d = 1:3, tau = 1:3,
       density = matrix((1:9) / 9, 3)))$layers[[1L]]$geom, "GeomContour")
@@ -1792,10 +1801,41 @@ test_that("Ratings presets match Python exactly and aggregate MLE presets conver
   expect_identical(names(presets), c(
     "7-point hedonic (2 products)",
     "9-point hedonic (4 products)",
+    "9-point sweetness intensity (3 products)",
     "5-point JAR sweetness (single product)",
     "5-point JAR sweetness (3 formulations)",
+    "5-point relative saltiness (3 products)",
     "Panelist scale usage (hierarchical)"
   ))
+  expect_identical(names(h$dashboard_ratings_preset_scales), names(presets))
+  expect_identical(unname(h$dashboard_ratings_preset_scales), c(
+    "standard", "standard", "standard", "jar", "jar", "relative", "standard"
+  ))
+  expect_identical(names(h$dashboard_ratings_scales), c(
+    "Hedonic or intensity", "Just-About-Right (JAR)", "Relative to reference"
+  ))
+  expect_identical(unname(h$dashboard_ratings_scale_names[c("standard", "jar", "relative")]),
+                   names(h$dashboard_ratings_scales))
+  sweet <- presets[["9-point sweetness intensity (3 products)"]]
+  expect_identical(sweet$products, c("2% sucrose", "5% sucrose", "8% sucrose"))
+  expect_identical(sweet$categories, as.character(1:9))
+  expect_identical(sweet$counts, matrix(c(
+    6L, 10L, 9L, 7L, 4L, 2L, 1L, 1L, 0L,
+    1L, 2L, 5L, 8L, 10L, 7L, 4L, 2L, 1L,
+    0L, 0L, 1L, 2L, 4L, 8L, 11L, 9L, 5L), nrow = 3L, byrow = TRUE))
+  expect_equal(sweet$effective_trials, 120)
+  salt <- presets[["5-point relative saltiness (3 products)"]]
+  expect_identical(salt$products, c("30% less salt", "15% less salt", "Sea salt blend"))
+  expect_identical(salt$categories, c(
+    "Much less salty", "Slightly less salty", "Same as reference",
+    "Slightly more salty", "Much more salty"
+  ))
+  expect_identical(salt$counts, matrix(c(
+    14L, 19L, 12L, 4L, 1L,
+    4L, 12L, 24L, 8L, 2L,
+    2L, 6L, 22L, 14L, 6L), nrow = 3L, byrow = TRUE))
+  expect_equal(salt$effective_trials, 150)
+  expect_true(h$dashboard_validate_ratings_scale(salt, "relative"))
   expect_identical(presets[["7-point hedonic (2 products)"]]$products, c("Ref", "Test"))
   expect_equal(presets[["7-point hedonic (2 products)"]]$effective_trials, 55)
   expect_identical(presets[["5-point JAR sweetness (single product)"]]$products, "Product 1")
@@ -1815,7 +1855,7 @@ test_that("Ratings presets match Python exactly and aggregate MLE presets conver
   expect_identical(hier$frame$subject_id[1:6], rep("S01", 6L))
   expect_identical(hier$frame$rating[106:108], c(4L, 5L, 5L))
   expect_identical(hier$frame$subject_id[106:108], rep("S12", 3L))
-  for (name in names(presets)[1:4]) {
+  for (name in names(presets)[1:6]) {
     scale <- unname(h$dashboard_ratings_preset_scales[name])
     mle <- h$dashboard_fit_ratings_mle(presets[[name]], h$dashboard_ratings_options(scale_type = scale))
     expect_true(mle$converged, info = name)
@@ -1917,6 +1957,11 @@ test_that("Ratings reference 'mean', zero-dust clamping, boundary alignment, and
   expect_identical(exp_prod$mle_estimate, c(0, 0))
   expect_identical(1 / exp_prod$mle_estimate, c(Inf, Inf))
   expect_identical(h$dashboard_ratings_product_table(NULL, dust, 0.95)[["MLE d′"]], c("0.00", "0.00"))
+  standard_fit <- dashboard_mock_ratings_fit()
+  expect_true("Chance highest" %in% names(h$dashboard_ratings_product_table(standard_fit, NULL, 0.95)))
+  expect_false("Chance best" %in% names(h$dashboard_ratings_product_table(standard_fit, NULL, 0.95)))
+  jar_fit <- dashboard_mock_ratings_fit(scale_type = "jar", reference = NULL)
+  expect_true("Closest to ideal" %in% names(h$dashboard_ratings_product_table(jar_fit, NULL, 0.95)))
 
   # Empty-category boundary alignment: bottom, top, and interior drops.
   bayes <- dashboard_mock_ratings_fit(
@@ -2150,10 +2195,10 @@ test_that("Ratings preview preserves small positive weights and codegen preserve
 
   expect_identical(
     h$dashboard_format_ratings_reference("ideal", "jar", c("Ideal", "Ideal (0)")),
-    "Theoretical ideal at d′ = 0"
+    "Ideal at d′ = 0"
   )
   expect_identical(
     h$dashboard_format_ratings_reference("reference", "relative", c("Reference")),
-    "Theoretical reference at d′ = 0"
+    "Reference at d′ = 0"
   )
 })

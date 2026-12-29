@@ -179,7 +179,7 @@ dashboard_compare_takeaway <- function(correct, total, freq, probability, upper,
     "The Bayesian one is finite, but the prior largely sets its size."
   ))
   if (freq$lower == 0 && freq$upper == 0) return(paste0(
-    "Worse than guessing. The standard interval collapses to zero, which looks like certainty. ",
+    "This result is worse than guessing. The standard interval collapses to zero, which looks like certainty. ",
     "The Bayesian ", dashboard_fmt_level(level), " interval still reaches ",
     dashboard_fmt_d(upper), "."
   ))
@@ -200,7 +200,7 @@ dashboard_compare_takeaway <- function(correct, total, freq, probability, upper,
   if (probability >= 0.95) return(
     "Not significant, but the prior and data together favour a difference. Check the prior."
   )
-  paste0("Not significant does not mean the same. ",
+  paste0("Not significant does not mean the products are the same. ",
          "The chance of a difference that matters is still ", p, ".")
 }
 
@@ -526,7 +526,7 @@ dashboard_validate_assurance <- function(criterion, n_min, n_max, delta,
       delta <= 0 ||
       prob_threshold <= 0 || prob_threshold >= 1 || max_hdi_width <= 0 ||
       hdi_prob <= 0 || hdi_prob >= 1) {
-    stop("Choose a valid criterion, sample-size range (1–500) and thresholds.")
+    stop("Choose a valid criterion, sample-size range (1-500) and thresholds.")
   }
 }
 
@@ -703,15 +703,25 @@ dashboard_cmdstan_status <- function() {
   list(available = TRUE, message = paste("CmdStan", version))
 }
 
-dashboard_teal <- "#1f6270"
-dashboard_slate <- "#6e7781"
-dashboard_amber <- "#b45309"
+dashboard_accent <- "#A34A38"
+dashboard_accent_pale <- "#F1DDD7"
+dashboard_slate <- "#6B7B72"
+dashboard_muted <- "#566660"
+dashboard_marker <- "#344840"
+dashboard_ink <- "#1A2721"
+dashboard_page <- "#F7F6F2"
+dashboard_series_colours <- c(dashboard_accent, dashboard_slate, dashboard_ink,
+                              "#B7862F", "#4D7290", "#8C5E7E")
 
 dashboard_plot_theme <- function() {
   ggplot2::theme_minimal(base_size = 15) +
-    ggplot2::theme(panel.grid.minor = ggplot2::element_blank(),
+    ggplot2::theme(text = ggplot2::element_text(colour = dashboard_ink),
+                   axis.text = ggplot2::element_text(colour = dashboard_muted),
+                   panel.grid.major = ggplot2::element_line(colour = "#E4DFD3", linewidth = 0.4),
+                   panel.grid.minor = ggplot2::element_blank(),
+                   plot.background = ggplot2::element_rect(fill = dashboard_page, colour = NA),
                    legend.position = "bottom",
-                   plot.caption = ggplot2::element_text(size = 12))
+                   plot.caption = ggplot2::element_text(size = 12, colour = dashboard_muted))
 }
 
 dashboard_density_band <- function(d, pdf, delta) {
@@ -736,18 +746,18 @@ dashboard_plot_density <- function(d, pdf, xlim, name, delta = NULL,
     figure <- ggplot2::ggplot(data, ggplot2::aes(x = .data$x, y = .data$density))
     if (!is.null(band) && nrow(band) > 0L) {
       figure <- figure + ggplot2::geom_area(data = band, stat = "identity", position = "identity",
-                                         fill = "#cce4e8")
+                                         fill = dashboard_accent_pale)
     }
-    figure <- figure + ggplot2::geom_line(colour = dashboard_teal, linewidth = 0.85)
+    figure <- figure + ggplot2::geom_line(colour = dashboard_accent, linewidth = 0.85)
     if (!is.null(prior)) {
       figure <- figure + ggplot2::geom_line(data = prior, colour = dashboard_slate,
                                            linetype = "dashed", linewidth = 0.7)
     }
     if (show_delta) {
       figure <- figure +
-        ggplot2::geom_vline(xintercept = delta, colour = dashboard_amber, linetype = "dotted") +
+        ggplot2::geom_vline(xintercept = delta, colour = dashboard_marker, linetype = "dotted") +
         ggplot2::annotate("text", x = delta, y = ylim[2L] * 0.94, label = "matters",
-                          colour = dashboard_amber, hjust = text_side, size = 4.3)
+                          colour = dashboard_marker, hjust = text_side, size = 4.3)
     }
     if (!is.null(interval)) {
       end <- if (arrow) xlim[2L] * 0.993 else interval["upper"]
@@ -770,7 +780,7 @@ dashboard_plot_density <- function(d, pdf, xlim, name, delta = NULL,
     if (!is.null(interval)) {
       figure <- figure + ggplot2::annotate(
         "text", x = xlim[1L] + 0.015 * diff(xlim), y = lane, label = "Frequentist interval",
-        hjust = 0, vjust = -0.7, colour = dashboard_slate, size = 4.3)
+        hjust = 0, vjust = -0.7, colour = dashboard_muted, size = 4.3)
     }
     if (!is.null(prior)) figure <- figure + ggplot2::labs(caption = "Prior (dashed)")
     print(figure)
@@ -780,15 +790,15 @@ dashboard_plot_density <- function(d, pdf, xlim, name, delta = NULL,
                  xlab = "d′", ylab = name, cex = 1)
   if (!is.null(band) && nrow(band) > 0L) {
     graphics::polygon(c(band$x[1L], band$x, tail(band$x, 1L)),
-                      c(0, band$density, 0), col = "#cce4e8", border = NA)
+                      c(0, band$density, 0), col = dashboard_accent_pale, border = NA)
   }
-  graphics::lines(data$x, data$density, col = dashboard_teal, lwd = 2)
+  graphics::lines(data$x, data$density, col = dashboard_accent, lwd = 2)
   if (!is.null(prior)) {
     graphics::lines(prior$x, prior$density, col = dashboard_slate, lty = 2)
   }
   if (show_delta) {
-    graphics::abline(v = delta, col = dashboard_amber, lty = 3)
-    graphics::text(delta, ylim[2L] * 0.96, "matters", col = dashboard_amber,
+    graphics::abline(v = delta, col = dashboard_marker, lty = 3)
+    graphics::text(delta, ylim[2L] * 0.96, "matters", col = dashboard_marker,
                    pos = if (text_side == 1) 2 else 4)
   }
   if (!is.null(interval)) {
@@ -800,7 +810,7 @@ dashboard_plot_density <- function(d, pdf, xlim, name, delta = NULL,
       graphics::points(interval["estimate"], lane, pch = 19, col = dashboard_slate, xpd = TRUE)
     }
     graphics::text(xlim[1L] + 0.015 * diff(xlim), lane, "Frequentist interval",
-                   adj = c(0, -0.7), col = dashboard_slate)
+                   adj = c(0, -0.7), col = dashboard_muted)
   }
   if (!is.null(prior)) {
     graphics::legend("right", "Prior (dashed)", col = dashboard_slate, lty = 2, bty = "n")
@@ -860,7 +870,7 @@ dashboard_plot_contour <- function(surface) {
     grid$density <- as.vector(surface$density[d, tau, drop = FALSE])
     figure <- ggplot2::ggplot(grid, ggplot2::aes(
       x = .data$d, y = .data$tau, z = .data$density)) +
-      ggplot2::geom_contour(colour = dashboard_teal,
+      ggplot2::geom_contour(colour = dashboard_accent,
                             breaks = seq(0, max(surface$density), length.out = 14L)[2:13]) +
       ggplot2::scale_x_continuous(expand = c(0, 0)) +
       ggplot2::scale_y_continuous(expand = c(0, 0)) +
@@ -871,14 +881,13 @@ dashboard_plot_contour <- function(surface) {
   graphics::contour(surface$d, surface$tau, surface$density,
                     levels = seq(0, max(surface$density), length.out = 14L)[2:13],
                     xlab = "d′", ylab = "τ", xaxs = "i", yaxs = "i",
-                    col = dashboard_teal, drawlabels = FALSE)
+                    col = dashboard_accent, drawlabels = FALSE)
   invisible(surface)
 }
 
 dashboard_plot_series <- function(data, x_label, y_label, target = NULL, upper = NULL) {
   groups <- split(data, data$series)
-  colours <- c(dashboard_teal, dashboard_slate, "#4c51bf", "#26734d", "#a73d56", "#4d626a")
-  colours <- stats::setNames(colours[seq_along(groups)], names(groups))
+  colours <- stats::setNames(dashboard_series_colours[seq_along(groups)], names(groups))
   patterns <- stats::setNames(seq_along(groups), names(groups))
   xlim <- range(data$x)
   if (x_label == "d′" && min(data$x) >= 0) xlim[1L] <- 0
@@ -893,9 +902,9 @@ dashboard_plot_series <- function(data, x_label, y_label, target = NULL, upper =
     } else figure <- figure + ggplot2::geom_point()
     if (!is.null(target)) {
       figure <- figure + ggplot2::geom_hline(
-        yintercept = target, linetype = "dotted", colour = dashboard_amber) +
+        yintercept = target, linetype = "dotted", colour = dashboard_marker) +
         ggplot2::annotate("text", x = max(data$x), y = target, label = "target",
-                          hjust = 1, vjust = -0.3, colour = dashboard_amber, size = 4.3) +
+                          hjust = 1, vjust = -0.3, colour = dashboard_marker, size = 4.3) +
         ggplot2::scale_y_continuous(expand = ggplot2::expansion(mult = c(.05, .14)))
     }
     figure <- figure + ggplot2::labs(x = x_label, y = y_label, color = NULL, linetype = NULL) +
@@ -924,8 +933,8 @@ dashboard_plot_series <- function(data, x_label, y_label, target = NULL, upper =
   graphics::plot(xlim, ylim, type = "n", xaxs = "i",
                  xlab = x_label, ylab = y_label, cex = 1)
   if (!is.null(target)) {
-    graphics::abline(h = target, lty = 3, col = dashboard_amber)
-    graphics::text(max(data$x), target, "target", adj = c(1, -0.35), col = dashboard_amber)
+    graphics::abline(h = target, lty = 3, col = dashboard_marker)
+    graphics::text(max(data$x), target, "target", adj = c(1, -0.35), col = dashboard_marker)
   }
   for (i in seq_along(groups)) {
     g <- groups[[i]]
@@ -949,8 +958,8 @@ dashboard_plot_forest <- function(summary) {
     data$panelist <- factor(label, levels = label)
     figure <- ggplot2::ggplot(data, ggplot2::aes(x = .data$mean, y = .data$panelist)) +
       ggplot2::geom_errorbar(ggplot2::aes(xmin = .data$hdi_low, xmax = .data$hdi_high),
-                            orientation = "y", width = 0.2, colour = dashboard_teal) +
-      ggplot2::geom_point(colour = dashboard_teal) +
+                            orientation = "y", width = 0.2, colour = dashboard_accent) +
+      ggplot2::geom_point(colour = dashboard_accent) +
       ggplot2::scale_x_continuous(expand = c(0, 0)) +
       ggplot2::coord_cartesian(xlim = xlim, clip = "off") +
       ggplot2::labs(x = "Panelist d′", y = "Panelist") +
@@ -962,8 +971,8 @@ dashboard_plot_forest <- function(summary) {
   graphics::plot(data$mean, y, xlim = xlim, xaxs = "i",
                  yaxt = "n", xlab = "Panelist d′", ylab = "Panelist")
   graphics::axis(2, at = y, labels = label, las = 1)
-  graphics::segments(data$hdi_low, y, data$hdi_high, y, col = dashboard_teal)
-  graphics::points(data$mean, y, pch = 19, col = dashboard_teal, xpd = TRUE)
+  graphics::segments(data$hdi_low, y, data$hdi_high, y, col = dashboard_accent)
+  graphics::points(data$mean, y, pch = 19, col = dashboard_accent, xpd = TRUE)
   invisible(data)
 }
 
@@ -1459,9 +1468,9 @@ dashboard_plot_comparison_lines <- function(curves, colors, styles, x_label, y_l
       label_y <- 1.03 * ylim[2L]
       ylim[2L] <- 1.12 * ylim[2L]
       figure <- figure + ggplot2::geom_vline(xintercept = vertical,
-        linetype = "dotted", color = dashboard_amber) +
+        linetype = "dotted", color = dashboard_marker) +
         ggplot2::annotate("text", x = vertical, y = label_y, label = "matters", size = 4.3,
-                          color = dashboard_amber, vjust = 0, hjust = if (vertical > mean(xlim)) 1 else 0)
+                          color = dashboard_marker, vjust = 0, hjust = if (vertical > mean(xlim)) 1 else 0)
     }
     figure <- figure + ggplot2::coord_cartesian(xlim = xlim, ylim = ylim) +
       ggplot2::labs(x = x_label, y = y_label, color = NULL, linetype = NULL) +
@@ -1482,11 +1491,11 @@ dashboard_plot_comparison_lines <- function(curves, colors, styles, x_label, y_l
   if (!is.null(horizontal)) {
     ticks <- seq(0, 1, by = 0.25)
     graphics::axis(2, at = ticks, labels = paste0(ticks * 100, "%"), las = 1)
-    graphics::abline(h = horizontal, col = dashboard_amber, lty = 3, lwd = 2.2)
+    graphics::abline(h = horizontal, col = dashboard_marker, lty = 3, lwd = 2.2)
   }
   if (!is.null(vertical)) {
-    graphics::segments(vertical, 0, vertical, ylim[2L], col = dashboard_amber, lty = 3, lwd = 2)
-    graphics::text(vertical, ylim[2L], "matters", col = dashboard_amber,
+    graphics::segments(vertical, 0, vertical, ylim[2L], col = dashboard_marker, lty = 3, lwd = 2)
+    graphics::text(vertical, ylim[2L], "matters", col = dashboard_marker,
                    adj = c(if (vertical > mean(xlim)) 1 else 0, 0.5))
   }
   for (name in keys) {
@@ -1501,7 +1510,7 @@ dashboard_plot_comparison_lines <- function(curves, colors, styles, x_label, y_l
 
 dashboard_plot_history <- function(fits, delta, priors = NULL) {
   plot_order <- dashboard_history_models[c(2L, 1L, 3L)]
-  palette <- stats::setNames(c(dashboard_teal, dashboard_slate, "#4c51bf"), plot_order)
+  palette <- stats::setNames(c(dashboard_accent, dashboard_slate, dashboard_ink), plot_order)
   styles <- stats::setNames(c(1, 2, 3), plot_order)
   curves <- lapply(intersect(plot_order, names(fits)), function(name) {
     fit <- fits[[name]]
@@ -1534,7 +1543,7 @@ dashboard_plot_sample_size <- function(result, target) {
     curves <- rbind(curves, data.frame(x = table$n, y = table$Frequentist, series = "Frequentist"))
   }
   dashboard_plot_comparison_lines(
-    curves, c(Bayesian = dashboard_teal, Frequentist = dashboard_slate, target = dashboard_amber),
+    curves, c(Bayesian = dashboard_accent, Frequentist = dashboard_slate, target = dashboard_marker),
     c(Bayesian = 1L, Frequentist = 2L, target = 3L), "Trials", "Chance of success",
     range(table$n) + if (nrow(table) == 1L) c(-0.5, 0.5) else 0, horizontal = target)
 }
@@ -1978,12 +1987,12 @@ dashboard_plot_ranking_forest <- function(fit) {
   short <- dashboard_ranking_axis_labels(fit$products)
   labels <- short[match(tab$product, fit$products)]
   centered <- identical(fit$reference, "mean") && !"mean" %in% fit$products
-  tab$color <- ifelse(!centered & tab$product == fit$reference, dashboard_slate, dashboard_teal)
+  tab$color <- ifelse(!centered & tab$product == fit$reference, dashboard_slate, dashboard_accent)
   if (dashboard_use_ggplot2()) {
     return(ggplot2::ggplot(tab, ggplot2::aes(.data$mean, .data$position)) +
       ggplot2::geom_vline(xintercept = 0, colour = dashboard_slate, linetype = "dashed") +
       ggplot2::geom_segment(ggplot2::aes(x = .data$hdi_low, xend = .data$hdi_high,
-                                         yend = .data$position), colour = dashboard_teal) +
+                                         yend = .data$position), colour = dashboard_accent) +
       ggplot2::geom_point(ggplot2::aes(colour = .data$color), size = 2.5) +
       ggplot2::scale_colour_identity() +
       ggplot2::scale_y_continuous(breaks = tab$position, labels = labels) +
@@ -1995,23 +2004,27 @@ dashboard_plot_ranking_forest <- function(fit) {
                  xlab = "Product location (d′)", xlim = range(0, tab$hdi_low, tab$hdi_high))
   graphics::axis(2L, at = tab$position, labels = labels, las = 1L, gap.axis = -1)
   graphics::abline(v = 0, col = dashboard_slate, lty = 2L)
-  graphics::segments(tab$hdi_low, tab$position, tab$hdi_high, tab$position, col = dashboard_teal)
+  graphics::segments(tab$hdi_low, tab$position, tab$hdi_high, tab$position, col = dashboard_accent)
   graphics::points(tab$mean, tab$position, col = tab$color, pch = 19L)
   invisible(tab)
 }
 
 dashboard_ranking_heatmap_colors <- function(values) {
-  start <- c(244, 248, 249)
-  end <- c(31, 98, 112)
+  # The ramp stops at a mid terracotta so ink labels keep AA contrast on every tile.
+  start <- c(239, 236, 228)
+  end <- c(204, 125, 107)
   rgb <- round(outer(values, end - start) + matrix(start, nrow = length(values), ncol = 3L, byrow = TRUE))
-  srgb <- rgb / 255
-  linear <- ifelse(srgb <= .04045, srgb / 12.92, ((srgb + .055) / 1.055)^2.4)
-  light <- drop(linear %*% c(.2126, .7152, .0722))
-  black <- (light + .05) / .05
-  white <- 1.05 / (light + .05)
+  luminance <- function(rgb) {
+    srgb <- rgb / 255
+    linear <- ifelse(srgb <= .04045, srgb / 12.92, ((srgb + .055) / 1.055)^2.4)
+    drop(linear %*% c(.2126, .7152, .0722))
+  }
+  light <- luminance(rgb)
+  ink <- (light + .05) / (luminance(matrix(c(26, 39, 33), 1L)) + .05)
+  paper <- (luminance(matrix(c(252, 251, 248), 1L)) + .05) / (light + .05)
   data.frame(fill = grDevices::rgb(rgb[,1], rgb[,2], rgb[,3], maxColorValue = 255),
-             foreground = ifelse(black >= white, "#000000", "#ffffff"),
-             contrast = pmax(black, white))
+             foreground = ifelse(ink >= paper, dashboard_ink, "#FCFBF8"),
+             contrast = pmax(ink, paper))
 }
 
 dashboard_plot_ranking_heatmap <- function(fit) {
@@ -2029,7 +2042,7 @@ dashboard_plot_ranking_heatmap <- function(fit) {
   tab <- cbind(tab, colors, label = sprintf("%.0f%%", 100 * values))
   if (dashboard_use_ggplot2()) {
     figure <- ggplot2::ggplot(tab, ggplot2::aes(.data$rank, .data$position)) +
-      ggplot2::geom_tile(ggplot2::aes(fill = .data$fill)) +
+      ggplot2::geom_tile(ggplot2::aes(fill = .data$fill), colour = dashboard_page, linewidth = 1.2) +
       ggplot2::scale_fill_identity() + ggplot2::scale_colour_identity() +
       ggplot2::scale_x_continuous(breaks = ranks, expand = c(0, 0)) +
       ggplot2::scale_y_continuous(breaks = seq_len(m), labels = rev(labels), expand = c(0, 0)) +
@@ -2226,7 +2239,7 @@ dashboard_plot_ranking_comparison <- function(fit, mle, level) {
   is_paired <- !is.null(fit)
   label <- dashboard_fmt_level(level)
   desc <- paste0("Frequentist MLE (", label, " CI)")
-  info <- c(MLE = "#6e7781")
+  info <- c(MLE = dashboard_slate)
   types <- c(MLE = 2L)
   symbols <- c(MLE = 5L)
   legends <- c(MLE = desc)
@@ -2239,7 +2252,7 @@ dashboard_plot_ranking_comparison <- function(fit, mle, level) {
     standing <- standing[match(bayes$product, standing$product), ]
     y <- seq_len(nrow(bayes))
     labels <- short[match(bayes$product, products)]
-    info <- c(Bayesian = dashboard_teal, info)
+    info <- c(Bayesian = dashboard_accent, info)
     types <- c(Bayesian = 1L, types)
     symbols <- c(Bayesian = 19L, symbols)
     legends <- c(Bayesian = paste0("Bayesian (", label, " HDI)"), legends)
@@ -2288,14 +2301,30 @@ dashboard_plot_ranking_comparison <- function(fit, mle, level) {
 dashboard_ratings_csv_max_bytes <- 512000L
 dashboard_ratings_sample <- "product,1,2,3,4,5\nRef,2,4,8,5,3\nTest,1,3,5,7,6\n"
 dashboard_ratings_scales <- c(
-  "Standard ordered scale" = "standard",
+  "Hedonic or intensity" = "standard",
   "Just-About-Right (JAR)" = "jar",
-  "Relative-to-Reference" = "relative"
+  "Relative to reference" = "relative"
 )
+dashboard_format_panel_preview <- function(data) {
+  labels <- c(panelist_id = "Panelist", correct = "Correct", total = "Total",
+              session_id = "Session", batch_id = "Batch", product_pair = "Product pair")
+  ordered <- intersect(c("panelist_id", "correct", "total"), names(data))
+  ordered <- c(ordered, setdiff(names(data), ordered))
+  out <- data[, ordered, drop = FALSE]
+  matched <- names(out) %in% names(labels)
+  names(out)[matched] <- unname(labels[names(out)[matched]])
+  out
+}
+
 dashboard_ratings_scale_names <- c(
-  standard = "Standard ordered scale",
+  standard = "Hedonic or intensity",
   jar = "Just-About-Right (JAR)",
-  relative = "Relative-to-Reference"
+  relative = "Relative to reference"
+)
+dashboard_ratings_scale_short_names <- c(
+  standard = "Hedonic or intensity",
+  jar = "JAR",
+  relative = "Relative"
 )
 dashboard_ratings_pooling_note <- paste(
   "Pooled MLE standard errors and p-values treat repeated ratings from the same",
@@ -2309,11 +2338,17 @@ dashboard_ratings_jar_cats <- c(
   "Much too low", "Slightly too low", "Just about right",
   "Slightly too high", "Much too high"
 )
+dashboard_ratings_salt_cats <- c(
+  "Much less salty", "Slightly less salty", "Same as reference",
+  "Slightly more salty", "Much more salty"
+)
 dashboard_ratings_preset_scales <- c(
   "7-point hedonic (2 products)" = "standard",
   "9-point hedonic (4 products)" = "standard",
+  "9-point sweetness intensity (3 products)" = "standard",
   "5-point JAR sweetness (single product)" = "jar",
   "5-point JAR sweetness (3 formulations)" = "jar",
+  "5-point relative saltiness (3 products)" = "relative",
   "Panelist scale usage (hierarchical)" = "standard"
 )
 
@@ -2369,6 +2404,12 @@ dashboard_ratings_presets <- function() {
         0L, 1L, 2L, 3L, 6L, 10L, 14L, 9L, 5L,
         3L, 6L, 8L, 10L, 9L, 7L, 4L, 2L, 1L)
     ),
+    "9-point sweetness intensity (3 products)" = dashboard_wide_ratings_data(
+      c("2% sucrose", "5% sucrose", "8% sucrose"), as.character(1:9),
+      c(6L, 10L, 9L, 7L, 4L, 2L, 1L, 1L, 0L,
+        1L, 2L, 5L, 8L, 10L, 7L, 4L, 2L, 1L,
+        0L, 0L, 1L, 2L, 4L, 8L, 11L, 9L, 5L)
+    ),
     "5-point JAR sweetness (single product)" = dashboard_wide_ratings_data(
       "Product 1", dashboard_ratings_jar_cats,
       c(10L, 15L, 20L, 25L, 18L)
@@ -2378,6 +2419,12 @@ dashboard_ratings_presets <- function() {
       c(18L, 22L, 16L, 4L, 0L,
         3L, 12L, 30L, 12L, 3L,
         1L, 5L, 15L, 24L, 15L)
+    ),
+    "5-point relative saltiness (3 products)" = dashboard_wide_ratings_data(
+      c("30% less salt", "15% less salt", "Sea salt blend"), dashboard_ratings_salt_cats,
+      c(14L, 19L, 12L, 4L, 1L,
+        4L, 12L, 24L, 8L, 2L,
+        2L, 6L, 22L, 14L, 6L)
     ),
     "Panelist scale usage (hierarchical)" = dashboard_parse_ratings_csv(
       dashboard_hierarchical_ratings_preset_csv(),
@@ -2631,7 +2678,7 @@ dashboard_parse_ratings_csv <- function(text, scale_type = "standard", n_categor
       stop(sprintf("Observed rating %d exceeds the selected %d-point scale.", max_rating, k), call. = FALSE)
     }
     if (!is_relative && length(products_order) < 2L) {
-      stop("Standard ordered ratings require at least 2 products.", call. = FALSE)
+      stop("Hedonic or intensity ratings need at least 2 products.", call. = FALSE)
     }
 
     df <- data.frame(product = prods, rating = rats, stringsAsFactors = FALSE)
@@ -2711,7 +2758,7 @@ dashboard_parse_ratings_csv <- function(text, scale_type = "standard", n_categor
     stop("Ratings require positive total observations up to 1e15.", call. = FALSE)
   }
   if (!is_relative && length(products_order) < 2L) {
-    stop("Standard ordered ratings require at least 2 products.", call. = FALSE)
+    stop("Hedonic or intensity ratings need at least 2 products.", call. = FALSE)
   }
   list(
     format = "wide",
@@ -2736,7 +2783,7 @@ dashboard_validate_ratings_scale <- function(data, scale_type) {
     stop("JAR and relative scales require an odd number of categories (3 to 11).", call. = FALSE)
   }
   if (!is_relative && length(data$products) < 2L) {
-    stop("Standard ordered ratings require at least 2 products.", call. = FALSE)
+    stop("Hedonic or intensity ratings need at least 2 products.", call. = FALSE)
   }
   invisible(TRUE)
 }
@@ -2746,8 +2793,8 @@ dashboard_ratings_reference_choices <- function(products) {
 }
 
 dashboard_format_ratings_reference <- function(reference, scale_type, products) {
-  if (identical(scale_type, "jar")) return("Theoretical ideal at d′ = 0")
-  if (identical(scale_type, "relative")) return("Theoretical reference at d′ = 0")
+  if (identical(scale_type, "jar")) return("Ideal at d′ = 0")
+  if (identical(scale_type, "relative")) return("Reference at d′ = 0")
   if (identical(as.character(reference), "mean") && !"mean" %in% as.character(products)) {
     return("Mean (zero-sum)")
   }
@@ -3017,7 +3064,7 @@ dashboard_ratings_product_table <- function(fit, mle, level) {
       out[[paste("MLE", lvl, "CI")]] <- mapply(dashboard_ratings_interval, tab$mle_ci_low, tab$mle_ci_high)
     }
     if (multi) {
-      best_col <- if (is_jar) "Closest to ideal" else "Chance best"
+      best_col <- if (is_jar) "Closest to ideal" else "Chance highest"
       out[[best_col]] <- vapply(tab$prob_best, dashboard_ratings_pct, character(1L))
     }
   }
@@ -3304,7 +3351,7 @@ dashboard_plot_ratings_forest <- function(fit, mle, delta, level) {
       model = "Bayesian",
       stringsAsFactors = FALSE
     ))
-    info <- c(info, Bayesian = dashboard_teal)
+    info <- c(info, Bayesian = dashboard_accent)
     types <- c(types, Bayesian = 1L)
     symbols <- c(symbols, Bayesian = 19L)
     legends <- c(legends, Bayesian = paste0("Bayesian (", lvl, " HDI)"))
@@ -3341,7 +3388,7 @@ dashboard_plot_ratings_forest <- function(fit, mle, delta, level) {
     if (has_band) {
       fig <- fig + ggplot2::annotate(
         "rect", xmin = -delta, xmax = delta, ymin = -Inf, ymax = Inf,
-        fill = dashboard_amber, alpha = 0.09
+        fill = dashboard_marker, alpha = 0.06
       )
     }
     return(fig +
@@ -3365,7 +3412,7 @@ dashboard_plot_ratings_forest <- function(fit, mle, delta, level) {
   if (has_band) {
     usr <- graphics::par("usr")
     graphics::rect(-delta, usr[3L], delta, usr[4L],
-                   col = grDevices::adjustcolor(dashboard_amber, alpha.f = 0.1), border = NA)
+                   col = grDevices::adjustcolor(dashboard_marker, alpha.f = 0.06), border = NA)
   }
   graphics::axis(2L, at = y, labels = labels, las = 1L, gap.axis = -1)
   graphics::abline(v = 0, col = dashboard_slate, lty = 2L)
@@ -3394,12 +3441,14 @@ dashboard_plot_ratings_prob_best <- function(fit) {
     text = vapply(tab$prob_best, dashboard_ratings_pct, character(1L)),
     stringsAsFactors = FALSE
   )
-  xlab <- if (identical(fit$scale_type, "jar")) "Chance closest to ideal" else "Chance best"
+  xlab <- if (identical(fit$scale_type, "jar")) "Chance closest to ideal" else "Chance highest"
   if (dashboard_use_ggplot2()) {
     return(ggplot2::ggplot(df, ggplot2::aes(x = .data$prob, y = .data$position)) +
-      ggplot2::geom_col(orientation = "y", fill = dashboard_teal, width = 0.65) +
-      ggplot2::geom_text(ggplot2::aes(label = .data$text), hjust = -0.15, size = 3.6) +
-      ggplot2::scale_x_continuous(limits = c(0, 1.15), labels = function(x) paste0(round(100 * x), "%")) +
+      ggplot2::geom_col(orientation = "y", fill = dashboard_accent, width = 0.65) +
+      ggplot2::geom_text(ggplot2::aes(label = .data$text), hjust = -0.15, size = 3.6,
+                         colour = dashboard_ink) +
+      ggplot2::scale_x_continuous(limits = c(0, 1.15), breaks = seq(0, 1, 0.25),
+                                  labels = function(x) paste0(round(100 * x), "%")) +
       ggplot2::scale_y_continuous(breaks = df$position, labels = df$label) +
       ggplot2::labs(x = xlab, y = NULL) + dashboard_plot_theme())
   }
@@ -3409,7 +3458,7 @@ dashboard_plot_ratings_prob_best <- function(fit) {
   graphics::plot(c(0, 1.15), c(0.5, n + 0.5), type = "n", yaxt = "n", xaxt = "n", ylab = "", xlab = xlab)
   graphics::axis(1L, at = seq(0, 1, by = 0.25), labels = paste0(seq(0, 100, by = 25), "%"))
   graphics::axis(2L, at = y, labels = short, las = 1L, gap.axis = -1)
-  graphics::rect(0, y - 0.32, df$prob, y + 0.32, col = dashboard_teal, border = NA)
+  graphics::rect(0, y - 0.32, df$prob, y + 0.32, col = dashboard_accent, border = NA)
   graphics::text(df$prob + 0.02, y, df$text, adj = 0, cex = 0.85)
   invisible(df)
 }
@@ -3440,16 +3489,16 @@ dashboard_plot_ratings_ideal <- function(fit, mle) {
   ymax <- min(1.18, max(0.35, top * 1.24))
   if (dashboard_use_ggplot2()) {
     fig <- ggplot2::ggplot(df, ggplot2::aes(x = .data$idx, y = .data$val)) +
-      ggplot2::geom_col(fill = dashboard_teal, width = 0.65)
+      ggplot2::geom_col(fill = dashboard_accent, width = 0.65)
     if (has_ci) {
       fig <- fig + ggplot2::geom_errorbar(
-        ggplot2::aes(ymin = .data$low, ymax = .data$high), width = 0.18, colour = "#172126"
+        ggplot2::aes(ymin = .data$low, ymax = .data$high), width = 0.18, colour = dashboard_ink
       )
     }
     label_y <- if (has_ci) pmax(df$val, df$high, na.rm = TRUE) else df$val
     df$label_y <- label_y
     return(fig +
-      ggplot2::geom_text(data = df, ggplot2::aes(y = .data$label_y, label = .data$text),
+      ggplot2::geom_text(data = df, ggplot2::aes(y = .data$label_y, label = .data$text), colour = dashboard_ink,
                          vjust = -0.35, size = 3.5) +
       ggplot2::scale_x_continuous(breaks = df$idx, labels = df$label) +
       ggplot2::scale_y_continuous(limits = c(0, ymax), labels = function(x) paste0(round(100 * x), "%")) +
@@ -3462,9 +3511,9 @@ dashboard_plot_ratings_ideal <- function(fit, mle) {
   ticks <- seq(0, min(1, ceiling(ymax * 4) / 4), by = 0.25)
   graphics::axis(2L, at = ticks, labels = paste0(round(100 * ticks), "%"), las = 1L)
   graphics::axis(1L, at = df$idx, labels = df$label, cex.axis = 0.85)
-  graphics::rect(df$idx - 0.32, 0, df$idx + 0.32, df$val, col = dashboard_teal, border = NA)
+  graphics::rect(df$idx - 0.32, 0, df$idx + 0.32, df$val, col = dashboard_accent, border = NA)
   if (has_ci) {
-    graphics::segments(df$idx, df$low, df$idx, df$high, col = "#172126", lwd = 1.5)
+    graphics::segments(df$idx, df$low, df$idx, df$high, col = dashboard_ink, lwd = 1.5)
   }
   label_y <- if (has_ci) pmax(df$val, df$high, na.rm = TRUE) else df$val
   graphics::text(df$idx, label_y + 0.03 * ymax, df$text, cex = 0.82)
@@ -3484,7 +3533,7 @@ dashboard_plot_ratings_superiority <- function(fit) {
   tab <- cbind(tab, colors, label = sprintf("%.0f%%", 100 * values))
   if (dashboard_use_ggplot2()) {
     fig <- ggplot2::ggplot(tab, ggplot2::aes(x = .data$col, y = .data$y)) +
-      ggplot2::geom_tile(ggplot2::aes(fill = .data$fill)) +
+      ggplot2::geom_tile(ggplot2::aes(fill = .data$fill), colour = dashboard_page, linewidth = 1.2) +
       ggplot2::scale_fill_identity() + ggplot2::scale_colour_identity() +
       ggplot2::scale_x_continuous(breaks = seq_len(m), labels = short, expand = c(0, 0)) +
       ggplot2::scale_y_continuous(breaks = seq_len(m), labels = rev(short), expand = c(0, 0)) +

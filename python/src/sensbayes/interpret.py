@@ -423,6 +423,12 @@ def _ranking(result: BayesRankingResult) -> str:
     return text
 
 
+def _pvalue(value: float) -> str:
+    if value < 0.001:
+        return "< 0.001"
+    return f"{value:.3g}"
+
+
 def _frequentist_ranking(result: FrequentistRankingResult) -> str:
     if not result.converged:
         text = {
@@ -452,7 +458,7 @@ def _frequentist_ranking(result: FrequentistRankingResult) -> str:
         and result.lrt_p is not None
         and math.isfinite(result.lrt_p)
     ):
-        text += f" The p-value for equal product locations is {result.lrt_p:.3g}."
+        text += f" The p-value for equal product locations is {_pvalue(result.lrt_p)}."
     return text
 
 
@@ -573,10 +579,11 @@ def _ratings(result: BayesRatingsResult) -> str:
         )
         chance = _percent(float(best.max()), exact_endpoints=False)
         chance_text = (
-            f"{', '.join(map(str, top_chances))} tie for the highest chance of being "
-            f"highest ({chance} each)."
+            f"{', '.join(map(str, top_chances))} tie for the largest chance of "
+            f"rating highest ({chance} each)."
             if len(top_chances) > 1
-            else f"{top_chances[0]} has the highest chance of being highest ({chance})."
+            else f"{top_chances[0]} has the largest chance of rating highest "
+            f"({chance})."
         )
         if is_relative:
             reference_text = "the reference"
@@ -664,7 +671,7 @@ def _frequentist_ratings(result: FrequentistRatingsResult) -> str:
             if is_relative
             else "equal product locations"
         )
-        text += f" The p-value for {null_desc} is {result.lrt_p:.3g}."
+        text += f" The p-value for {null_desc} is {_pvalue(result.lrt_p)}."
     if result.dropped_categories:
         dropped = ", ".join(map(str, result.dropped_categories))
         text += f" Empty rating categories ({dropped}) were dropped before fitting."

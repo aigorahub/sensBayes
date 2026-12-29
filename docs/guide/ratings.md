@@ -4,6 +4,48 @@ Use `ratings_mle()`, `ratings_bayes()`, and `hierarchical_ratings_bayes()` to pl
 
 This connects discrimination, ratings, and ranking on one perceptual metric and accepts both hard observations and weighted probabilistic rating distributions (`soft_pmfs`, such as semantic similarity rating distributions).
 
+## Choose a scale type
+
+Ratings come in two statistical forms. Absolute scales (hedonic liking, acceptance, and attribute intensity) use `scale_type="standard"`. Relative scales, where the middle category means "just about right" or "same as the reference", use `scale_type="jar"` or `"relative"`. Hedonic and intensity studies share one model: both place each product on a latent continuum with unit variance and free category boundaries. Only the reading of the latent scale changes, from more liked to more intense.
+
+| Study | `scale_type` | Anchor at d′ = 0 | `prob_best` means |
+| --- | --- | --- | --- |
+| Hedonic or acceptance (9-point liking) | `"standard"` | Reference product (or zero-sum mean) | Chance the product is liked most |
+| Attribute intensity (sweetness, bitterness) | `"standard"` | Reference product (or zero-sum mean) | Chance the product is most intense |
+| Just-About-Right | `"jar"` | Middle category (ideal) | Chance the product is closest to ideal |
+| Relative to a reference | `"relative"` | Middle category (same as reference) | Chance the product rates highest |
+
+The dashboards label the standard scale **Hedonic or intensity** and include presets for each row: hedonic (7- and 9-point), sweetness intensity, JAR sweetness, saltiness relative to a reference, and panelist scale usage.
+
+=== "Python"
+
+    ```python
+    from sensbayes import ratings_mle
+
+    sweetness = [
+        [6, 10, 9, 7, 4, 2, 1, 1, 0],
+        [1, 2, 5, 8, 10, 7, 4, 2, 1],
+        [0, 0, 1, 2, 4, 8, 11, 9, 5],
+    ]
+    fit = ratings_mle(sweetness, products=["2% sucrose", "5% sucrose", "8% sucrose"])
+    print(fit.product_summary)
+    ```
+
+=== "R"
+
+    ```r
+    library(sensBayes)
+
+    sweetness <- matrix(
+      c(6, 10, 9, 7, 4, 2, 1, 1, 0,
+        1, 2, 5, 8, 10, 7, 4, 2, 1,
+        0, 0, 1, 2, 4, 8, 11, 9, 5),
+      nrow = 3, byrow = TRUE
+    )
+    fit <- ratings_mle(sweetness, products = c("2% sucrose", "5% sucrose", "8% sucrose"))
+    fit$product_summary
+    ```
+
 ## Standard ordered-category scales (`scale_type="standard"`)
 
 For products $i = 1, \dots, P$ ($P \ge 2$) rated across ordered categories $c = 1, \dots, K$ ($K \ge 2$), each evaluation is modeled as a latent draw $X_i \sim \mathcal{N}(\delta_i, 1)$ partitioned by strictly ordered boundaries $-\infty = \tau_0 < \tau_1 < \dots < \tau_{K-1} < \tau_K = +\infty$:

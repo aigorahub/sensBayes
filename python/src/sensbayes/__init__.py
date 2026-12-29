@@ -58,7 +58,7 @@ from sensbayes.ratings import (
 from sensbayes.results import BayesDiscrimResult
 from sensbayes.surrogates import get_surrogate_spec, log1m_psi, psi
 
-__version__ = "0.3.2"
+__version__ = "0.3.3"
 
 __all__ = [
     "__version__",

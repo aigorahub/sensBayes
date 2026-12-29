@@ -92,11 +92,14 @@ COMPARE_PRESETS = {
     "All correct": (10, 10),
     "Below chance": (2, 20),
 }
-TEAL = "#1f6270"
-GREY = "#6e7781"
-AMBER = "#b45309"
-INK = "#172126"
-TEAL_SHADE = "rgba(31, 98, 112, 0.22)"
+ACCENT = "#A34A38"
+ACCENT_PALE = "#F1DDD7"
+GREY = "#6B7B72"
+MUTED = "#566660"
+THRESHOLD = "#344840"
+INK = "#1A2721"
+PAGE = "#F7F6F2"
+RULE = "#D9D4C7"
 PRIOR_FAMILIES = ("HalfNormal", "Normal", "TruncatedNormal", "Uniform")
 PRIOR_SENSITIVITY_PRESETS = {
     "HalfNormal(0.75)": Prior.half_normal(0.75),
@@ -110,6 +113,22 @@ _REQUIRED_COLUMNS = {"correct", "total"}
 _CSV_MAX_BYTES = 1_000_000
 _INT32_MAX = 2_147_483_647
 FloatArray = NDArray[np.float64]
+
+
+def format_panel_preview(frame: pd.DataFrame) -> pd.DataFrame:
+    labels = {
+        "panelist_id": "Panelist",
+        "correct": "Correct",
+        "total": "Total",
+        "session_id": "Session",
+        "batch_id": "Batch",
+        "product_pair": "Product pair",
+    }
+    ordered = [
+        col for col in ("panelist_id", "correct", "total") if col in frame.columns
+    ]
+    ordered.extend(col for col in frame.columns if col not in ordered)
+    return frame[ordered].rename(columns=labels)
 
 
 def bundled_datasets() -> dict[str, tuple[str, pd.DataFrame]]:
@@ -359,6 +378,10 @@ def _figure(height: int = 315) -> go.Figure:
         template="plotly_white",
         height=height,
         margin=dict(l=44, r=18, t=25, b=39),
+        paper_bgcolor="rgba(0,0,0,0)",
+        plot_bgcolor="rgba(0,0,0,0)",
+        xaxis=dict(gridcolor="#E6E1D6", zerolinecolor=RULE, linecolor=RULE),
+        yaxis=dict(gridcolor="#E6E1D6", zerolinecolor=RULE, linecolor=RULE),
         font=dict(size=13, color=INK),
         legend=dict(orientation="h", y=-0.24, font=dict(size=12)),
         hoverlabel=dict(font=dict(size=13)),
@@ -376,7 +399,7 @@ def _density_line(
             y=np.interp(tail, x, y),
             mode="lines",
             fill="tozeroy",
-            fillcolor=TEAL_SHADE,
+            fillcolor=ACCENT_PALE,
             line=dict(width=0),
             showlegend=False,
             hoverinfo="skip",
@@ -386,7 +409,7 @@ def _density_line(
         y=y,
         mode="lines",
         name="Bayesian density",
-        line=dict(color=TEAL, width=3),
+        line=dict(color=ACCENT, width=3),
         showlegend=False,
         hovertemplate="d′ %{x:.2f}<br>Density %{y:.3g}<extra></extra>",
     )
@@ -394,7 +417,7 @@ def _density_line(
 
 def _threshold(figure: go.Figure, delta: float, xmin: float, xmax: float) -> None:
     from_left = delta <= xmin + (xmax - xmin) / 2
-    figure.add_vline(x=delta, line_dash="dot", line_color=AMBER)
+    figure.add_vline(x=delta, line_dash="dot", line_color=THRESHOLD)
     figure.add_annotation(
         x=delta,
         y=1,
@@ -404,8 +427,8 @@ def _threshold(figure: go.Figure, delta: float, xmin: float, xmax: float) -> Non
         showarrow=False,
         xanchor="left" if from_left else "right",
         yanchor="bottom",
-        bgcolor="#ffffff",
-        font=dict(color=AMBER, size=12),
+        bgcolor=PAGE,
+        font=dict(color=THRESHOLD, size=12),
     )
 
 
@@ -483,7 +506,7 @@ def hierarchical_summary(fit: BayesDiscrimResult) -> pd.DataFrame:
 def make_psychometric_figure(method: str) -> go.Figure:
     d = np.linspace(0, 8, 401)
     figure = _figure()
-    figure.add_scatter(x=d, y=psi(d, method), mode="lines", line=dict(color=TEAL))
+    figure.add_scatter(x=d, y=psi(d, method), mode="lines", line=dict(color=ACCENT))
     return figure.update_layout(
         xaxis=dict(title="d′", range=[0, 8]), yaxis_title="Probability correct"
     )
@@ -500,7 +523,7 @@ def make_joint_contour_figure(
         z=density,
         contours=dict(coloring="lines"),
         line=dict(width=2),
-        colorscale=[[0, GREY], [1, TEAL]],
+        colorscale=[[0, GREY], [1, ACCENT]],
         colorbar=dict(title="Density"),
     )
     return figure.update_layout(
@@ -553,7 +576,7 @@ def comparison_table(
 
 def make_comparison_figure(fits: Mapping[str, BayesDiscrimResult]) -> go.Figure:
     figure = _figure()
-    colors = (TEAL, GREY, "#4c51bf", "#305983", "#594568", "#287553")
+    colors = (ACCENT, GREY, INK, "#A8822E", "#4F7A68", "#6E4A5E")
     dashes = ("solid", "dash", "dot", "dashdot", "longdash", "longdashdot")
     upper = max(f.mean + 4 * f.sd for f in fits.values())
     for index, (label, fit) in enumerate(fits.items()):
@@ -591,7 +614,7 @@ class AssuranceCurve:
         if self.critical_k_range is None:
             return "Not contiguous" if self.assurance > 0 else "None"
         lo, hi = self.critical_k_range
-        return f"{lo}–{hi}"
+        return f"{lo}-{hi}"
 
 
 def compute_assurance_curve(
@@ -720,15 +743,15 @@ def make_assurance_figure(curve: AssuranceCurve, target: float) -> go.Figure:
         y=curve.table["Assurance"],
         mode="lines+markers",
         name="Chance of success",
-        line=dict(color=TEAL),
+        line=dict(color=ACCENT),
         showlegend=False,
     )
     figure.add_hline(
         y=target,
         line_dash="dot",
-        line_color=AMBER,
+        line_color=THRESHOLD,
         annotation_text="target",
-        annotation_font=dict(color=AMBER, size=12),
+        annotation_font=dict(color=THRESHOLD, size=12),
     )
     return figure.update_layout(
         xaxis_title="Trials",
@@ -750,7 +773,7 @@ def make_forest_figure(summary: pd.DataFrame) -> go.Figure:
             y=[label, label],
             mode="lines",
             showlegend=False,
-            line={"color": TEAL},
+            line={"color": ACCENT},
             hoverinfo="skip",
         )
     figure.add_scatter(
@@ -760,7 +783,7 @@ def make_forest_figure(summary: pd.DataFrame) -> go.Figure:
         name="Mean",
         showlegend=False,
         cliponaxis=False,
-        marker=dict(color=TEAL),
+        marker=dict(color=ACCENT),
     )
     endpoints = panelists[["mean", "hdi_low", "hdi_high"]].to_numpy(dtype=float)
     finite = endpoints[np.isfinite(endpoints)]
@@ -1093,8 +1116,8 @@ def compare_takeaway(
         )
     if freq.lower == freq.upper == 0:
         return (
-            "Worse than guessing. The standard interval collapses to zero, "
-            "which looks like certainty. "
+            "This result is worse than guessing. The standard interval collapses "
+            "to zero, which looks like certainty. "
             f"The Bayesian {format_interval_level(hdi_prob)} interval "
             f"still reaches {format_dprime(upper)}."
         )
@@ -1123,7 +1146,7 @@ def compare_takeaway(
             "Check the prior."
         )
     return (
-        "Not significant does not mean the same. "
+        "Not significant does not mean the products are the same. "
         f"The chance of a difference that matters is still {p}."
     )
 
@@ -1271,11 +1294,11 @@ def make_compare_figure(
             y=lane,
             text="→",
             showarrow=False,
-            font=dict(color=GREY, size=21),
+            font=dict(color=MUTED, size=21),
         )
     for label, y, color, yshift in (
-        ("Frequentist interval", lane, GREY, 7),
-        ("Bayesian density", peak * 1.045, TEAL, 2),
+        ("Frequentist interval", lane, MUTED, 7),
+        ("Bayesian density", peak * 1.045, ACCENT, 2),
     ):
         figure.add_annotation(
             x=0.015,
@@ -1790,7 +1813,7 @@ def make_sample_size_figure(result: SampleSizeComparison, target: float) -> go.F
     first, last = result.table.index[[0, -1]]
     single = first == last
     for name, color, dash in (
-        ("Bayesian", TEAL, "solid"),
+        ("Bayesian", ACCENT, "solid"),
         ("Frequentist", GREY, "dash"),
     ):
         if name in result.table:
@@ -1805,9 +1828,9 @@ def make_sample_size_figure(result: SampleSizeComparison, target: float) -> go.F
     figure.add_scatter(
         x=[first - 0.5, last + 0.5] if single else [first, last],
         y=[target, target],
-        name="target",
+        name="Target",
         mode="lines",
-        line=dict(color=AMBER, dash="dot"),
+        line=dict(color=THRESHOLD, dash="dot"),
     )
     return figure.update_layout(
         xaxis_title="Trials",
@@ -2017,7 +2040,7 @@ def make_history_figure(
         1: "With safeguard (before data)",
         2: "No safeguard (before data)",
     }
-    colors = (GREY, TEAL, "#4c51bf")
+    colors = (GREY, ACCENT, INK)
     styles = ("dash", "solid", "dot")
     for i in (1, 0, 2):
         name = HISTORY_MODELS[i]
@@ -2673,7 +2696,7 @@ def make_ranking_forest_figure(fit: BayesRankingResult) -> go.Figure:
     figure = _figure(max(265, len(labels) * 26 + 100))
     centered = fit.reference == "mean" and "mean" not in fit.products
     colors = [
-        GREY if not centered and name == fit.reference else TEAL
+        GREY if not centered and name == fit.reference else ACCENT
         for name in data["product"]
     ]
     figure.add_scatter(
@@ -2687,31 +2710,43 @@ def make_ranking_forest_figure(fit: BayesRankingResult) -> go.Figure:
             array=data["hdi_high"] - data["mean"],
             arrayminus=data["mean"] - data["hdi_low"],
             symmetric=False,
-            color=TEAL,
+            color=ACCENT,
         ),
         hovertemplate="%{text}: %{x:.2f} d′<extra></extra>",
     )
     figure.add_vline(x=0, line_color=GREY, line_dash="dash")
     figure.update_yaxes(
-        tickvals=y, ticktext=labels, autorange="reversed", automargin=True
+        tickvals=y,
+        ticktext=labels,
+        autorange="reversed",
+        automargin=True,
+        zeroline=False,
     )
     figure.update_xaxes(title="Product location (d′)")
     return figure
 
 
 def ranking_heatmap_color(value: float) -> tuple[str, str, float]:
-    start, end = (244, 248, 249), (31, 98, 112)
+    # The ramp stops at a mid terracotta so ink labels stay above 4.5:1 everywhere.
+    start, end = (239, 236, 228), (202, 127, 108)
     rgb = tuple(round(a + (b - a) * value) for a, b in zip(start, end, strict=True))
-    linear = [
-        c / 255 / 12.92 if c / 255 <= 0.04045 else ((c / 255 + 0.055) / 1.055) ** 2.4
-        for c in rgb
-    ]
-    light = 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2]
-    black, white = (light + 0.05) / 0.05, 1.05 / (light + 0.05)
+
+    def luminance(color: Sequence[int]) -> float:
+        linear = [
+            c / 255 / 12.92
+            if c / 255 <= 0.04045
+            else ((c / 255 + 0.055) / 1.055) ** 2.4
+            for c in color
+        ]
+        return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2]
+
+    light = luminance(rgb)
+    ink = (light + 0.05) / (luminance((26, 39, 33)) + 0.05)
+    paper = (luminance((252, 251, 248)) + 0.05) / (light + 0.05)
     return (
         "#" + "".join(f"{c:02x}" for c in rgb),
-        "#000000" if black >= white else "#ffffff",
-        max(black, white),
+        INK if ink >= paper else "#FCFBF8",
+        max(ink, paper),
     )
 
 
@@ -2767,13 +2802,13 @@ def make_ranking_heatmap_figure(fit: BayesRankingResult) -> go.Figure:
     return figure
 
 
-_RANKING_MLE_COLOR = "#6e7781"
+_RANKING_MLE_COLOR = GREY
 RANKING_POOLING_NOTE = (
     "Pooled MLE standard errors and p-values treat repeated rankings from the same "
     "subject as independent."
 )
 RANKING_MLE_AGGREGATE_NOTE = (
-    "Frequentist MLE applies to aggregate ranking models; uncheck "
+    "Frequentist MLE fits aggregate rankings only. Clear "
     "'Fit subject-level variation' to compare."
 )
 
@@ -2983,12 +3018,12 @@ def make_ranking_comparison_figure(
             text=names,
             mode="markers",
             name=f"Bayesian ({level_text} HDI)",
-            marker=dict(color=TEAL, size=8),
+            marker=dict(color=ACCENT, size=8),
             error_x=dict(
                 array=display.hdi_high - display["mean"],
                 arrayminus=display["mean"] - display.hdi_low,
                 symmetric=False,
-                color=TEAL,
+                color=ACCENT,
             ),
             hovertemplate="%{text}: %{x:.2f} d′<extra>Bayesian</extra>",
         )
@@ -3021,6 +3056,7 @@ def make_ranking_comparison_figure(
         ticktext=short,
         autorange="reversed",
         automargin=True,
+        zeroline=False,
     )
     figure.update_xaxes(title="Product location (d′)")
     figure.update_layout(
@@ -3034,16 +3070,21 @@ def make_ranking_comparison_figure(
 RATINGS_CSV_MAX_BYTES = 512_000
 RATINGS_SAMPLE_CSV = "product,1,2,3,4,5\nRef,2,4,8,5,3\nTest,1,3,5,7,6\n"
 RATINGS_SCALE_LABELS = {
-    "standard": "Standard ordered scale",
+    "standard": "Hedonic or intensity",
     "jar": "Just-About-Right (JAR)",
-    "relative": "Relative-to-Reference",
+    "relative": "Relative to reference",
+}
+RATINGS_SCALE_SHORT_LABELS = {
+    "standard": "Hedonic or intensity",
+    "jar": "JAR",
+    "relative": "Relative",
 }
 RATINGS_POOLING_NOTE = (
     "Pooled MLE standard errors and p-values treat repeated ratings from the same "
     "subject as independent."
 )
 RATINGS_MLE_AGGREGATE_NOTE = (
-    "Frequentist MLE applies to aggregate ratings models; uncheck "
+    "Frequentist MLE fits aggregate ratings only. Clear "
     "'Fit subject scale-usage variation' to compare."
 )
 _RATINGS_JAR_5_CATS = (
@@ -3053,11 +3094,20 @@ _RATINGS_JAR_5_CATS = (
     "Slightly too high",
     "Much too high",
 )
+_RATINGS_SALT_5_CATS = (
+    "Much less salty",
+    "Slightly less salty",
+    "Same as reference",
+    "Slightly more salty",
+    "Much more salty",
+)
 RATINGS_PRESET_SCALES = {
     "7-point hedonic (2 products)": "standard",
     "9-point hedonic (4 products)": "standard",
+    "9-point sweetness intensity (3 products)": "standard",
     "5-point JAR sweetness (single product)": "jar",
     "5-point JAR sweetness (3 formulations)": "jar",
+    "5-point relative saltiness (3 products)": "relative",
     "Panelist scale usage (hierarchical)": "standard",
 }
 
@@ -3160,7 +3210,7 @@ def _wide_ratings_data(
 
 
 def ratings_presets() -> dict[str, RatingsData]:
-    """Return the five shared, deterministic ratings presets."""
+    """Return the seven shared, deterministic ratings presets."""
     return {
         "7-point hedonic (2 products)": _wide_ratings_data(
             ("Ref", "Test"),
@@ -3177,6 +3227,15 @@ def ratings_presets() -> dict[str, RatingsData]:
                 (3, 6, 8, 10, 9, 7, 4, 2, 1),
             ),
         ),
+        "9-point sweetness intensity (3 products)": _wide_ratings_data(
+            ("2% sucrose", "5% sucrose", "8% sucrose"),
+            tuple(str(i) for i in range(1, 10)),
+            (
+                (6, 10, 9, 7, 4, 2, 1, 1, 0),
+                (1, 2, 5, 8, 10, 7, 4, 2, 1),
+                (0, 0, 1, 2, 4, 8, 11, 9, 5),
+            ),
+        ),
         "5-point JAR sweetness (single product)": _wide_ratings_data(
             ("Product 1",),
             _RATINGS_JAR_5_CATS,
@@ -3189,6 +3248,15 @@ def ratings_presets() -> dict[str, RatingsData]:
                 (18, 22, 16, 4, 0),
                 (3, 12, 30, 12, 3),
                 (1, 5, 15, 24, 15),
+            ),
+        ),
+        "5-point relative saltiness (3 products)": _wide_ratings_data(
+            ("30% less salt", "15% less salt", "Sea salt blend"),
+            _RATINGS_SALT_5_CATS,
+            (
+                (14, 19, 12, 4, 1),
+                (4, 12, 24, 8, 2),
+                (2, 6, 22, 14, 6),
             ),
         ),
         "Panelist scale usage (hierarchical)": parse_ratings_csv(
@@ -3408,7 +3476,7 @@ def parse_ratings_csv(
                 f"Observed rating {max_rating} exceeds the selected {k}-point scale."
             )
         if not is_relative and len(products_order) < 2:
-            raise ValueError("Standard ordered ratings require at least 2 products.")
+            raise ValueError("Hedonic or intensity ratings need at least 2 products.")
 
         mass_by_prod = {prod: [0.0] * k for prod in products_order}
         for prod, rating_val, cnt, wt, _ in records:
@@ -3484,7 +3552,7 @@ def parse_ratings_csv(
     if not (0.0 < total_count <= 1e15):
         raise ValueError("Ratings require positive total observations up to 1e15.")
     if not is_relative and len(products_order) < 2:
-        raise ValueError("Standard ordered ratings require at least 2 products.")
+        raise ValueError("Hedonic or intensity ratings need at least 2 products.")
     return _wide_ratings_data(tuple(products_order), cat_labels, counts_mat)
 
 
@@ -3497,7 +3565,7 @@ def validate_ratings_scale(data: RatingsData, scale_type: str) -> None:
             "JAR and relative scales require an odd number of categories (3 to 11)."
         )
     if not is_relative and len(data.products) < 2:
-        raise ValueError("Standard ordered ratings require at least 2 products.")
+        raise ValueError("Hedonic or intensity ratings need at least 2 products.")
 
 
 def ratings_reference_choices(products: Sequence[str]) -> dict[str, str]:
@@ -3508,9 +3576,9 @@ def format_ratings_reference(
     reference: Any, scale_type: str, products: Sequence[Any]
 ) -> str:
     if scale_type == "jar":
-        return "Theoretical ideal at d′ = 0"
+        return "Ideal at d′ = 0"
     if scale_type == "relative":
-        return "Theoretical reference at d′ = 0"
+        return "Reference at d′ = 0"
     if str(reference) == "mean" and "mean" not in {str(p) for p in products}:
         return "Mean (zero-sum)"
     return str(reference)
@@ -3804,7 +3872,7 @@ def ratings_product_table(
                 for a, b in zip(data["mle_ci_low"], data["mle_ci_high"], strict=True)
             ]
         if multi:
-            best_col = "Closest to ideal" if is_jar else "Chance best"
+            best_col = "Closest to ideal" if is_jar else "Chance highest"
             out[best_col] = data["prob_best"].map(_ratings_pct)
     return pd.DataFrame(out)
 
@@ -4140,7 +4208,7 @@ def make_ratings_forest_figure(
         figure.add_vrect(
             x0=-delta,
             x1=delta,
-            fillcolor="rgba(180, 83, 9, 0.09)",
+            fillcolor="rgba(217, 212, 199, 0.35)",
             line_width=0,
             layer="below",
         )
@@ -4156,13 +4224,13 @@ def make_ratings_forest_figure(
             text=names,
             mode="markers",
             name=f"Bayesian ({lvl} HDI)",
-            marker=dict(color=TEAL, size=8),
+            marker=dict(color=ACCENT, size=8),
             error_x=dict(
                 type="data",
                 array=display["hdi_high"].map(_clamp_zero) - means,
                 arrayminus=means - display["hdi_low"].map(_clamp_zero),
                 symmetric=False,
-                color=TEAL,
+                color=ACCENT,
             ),
             hovertemplate="%{text}: %{x:.2f} d′<extra>Bayesian</extra>",
         )
@@ -4200,6 +4268,22 @@ def make_ratings_forest_figure(
             hovertemplate="%{text}: %{x:.2f} d′<extra>Frequentist MLE</extra>",
         )
 
+    x_vals: list[float] = [0.0]
+    if math.isfinite(delta) and delta > 0:
+        x_vals.extend((-delta, delta))
+    if fit is not None:
+        for col in ("mean", "hdi_low", "hdi_high"):
+            x_vals.extend(
+                float(v) for v in display[col].map(_clamp_zero) if math.isfinite(v)
+            )
+    if use_mle is not None:
+        for col in ("estimate", "ci_low", "ci_high"):
+            x_vals.extend(
+                float(v) for v in est[col].map(_clamp_zero) if math.isfinite(v)
+            )
+    x_min, x_max = min(x_vals), max(x_vals)
+    x_pad = max(0.08, 0.04 * (x_max - x_min))
+
     xlabel = (
         "Deviation from ideal (d′)"
         if scale_type == "jar"
@@ -4208,9 +4292,13 @@ def make_ratings_forest_figure(
         else "Product location (d′)"
     )
     figure.update_yaxes(
-        tickvals=y, ticktext=short, autorange="reversed", automargin=True
+        tickvals=y,
+        ticktext=short,
+        autorange="reversed",
+        automargin=True,
+        zeroline=False,
     )
-    figure.update_xaxes(title=xlabel)
+    figure.update_xaxes(title=xlabel, range=[x_min - x_pad, x_max + x_pad])
     figure.update_layout(
         margin=dict(t=66),
         legend=dict(orientation="h", x=0, y=1.02, yanchor="bottom"),
@@ -4232,17 +4320,21 @@ def make_ratings_prob_best_figure(fit: BayesRatingsResult) -> go.Figure:
         x=probs,
         y=y,
         orientation="h",
-        marker_color=TEAL,
+        marker_color=ACCENT,
         text=[format_percent(float(v)) for v in probs],
         textposition="outside",
         customdata=[html.escape(p) for p in products],
         hovertemplate="%{customdata}: %{x:.1%}<extra></extra>",
         showlegend=False,
     )
-    title = "Chance closest to ideal" if fit.scale_type == "jar" else "Chance best"
+    title = "Chance closest to ideal" if fit.scale_type == "jar" else "Chance highest"
     figure.update_xaxes(title=title, range=[0, 1.15], tickformat=".0%")
     figure.update_yaxes(
-        tickvals=y, ticktext=short, autorange="reversed", automargin=True
+        tickvals=y,
+        ticktext=short,
+        autorange="reversed",
+        automargin=True,
+        zeroline=False,
     )
     return figure
 
@@ -4275,7 +4367,7 @@ def make_ratings_ideal_figure(
     figure.add_bar(
         x=x,
         y=values,
-        marker_color=TEAL,
+        marker_color=ACCENT,
         error_y=error_y,
         text=[format_percent(float(v)) for v in values],
         textposition="outside",

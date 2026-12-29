@@ -53,9 +53,10 @@ ratings_panel <- function() bslib::nav_panel("Ratings",
     numericInput("rat_level", "Interval level", 0.95, min = 0.50, max = 0.99, step = 0.01)
   ),
   conditionalPanel("input.rat_dataset === 'Your data'",
-    radioButtons("rat_source", "CSV source", c("Paste" = "paste", "Upload" = "file"), inline = TRUE),
+    radioButtons("rat_source", "CSV source", c("Paste CSV" = "paste", "Upload file" = "file"),
+                 inline = TRUE),
     tags$p(class = "text-muted",
-           "Paste wide counts (product,1,2,3,4,5) or long rows (product,rating[,count,weight,subject_id])."),
+           "Wide counts use product,1,2,3,4,5. Long rows use product,rating plus optional count, weight, subject_id."),
     conditionalPanel("input.rat_source === 'paste'",
       textAreaInput("rat_paste", "Paste ratings CSV", dashboard_ratings_sample, rows = 6,
                     width = "100%"), textOutput("rat_sample_badge")),
@@ -137,7 +138,8 @@ ranking_panel <- function() bslib::nav_panel("Ranking",
     numericInput("rank_delta", "Smallest d′ that matters", .5, min = 0, step = .01)
   ),
   conditionalPanel("input.rank_dataset === 'Your data'",
-    radioButtons("rank_source", "CSV source", c("Paste" = "paste", "Upload" = "file"), inline = TRUE),
+    radioButtons("rank_source", "CSV source", c("Paste CSV" = "paste", "Upload file" = "file"),
+                 inline = TRUE),
     conditionalPanel("input.rank_source === 'paste'",
       textAreaInput("rank_paste", "Paste ranking CSV", dashboard_ranking_sample, rows = 8,
                     width = "100%"), textOutput("rank_sample_badge")),
@@ -195,9 +197,14 @@ ranking_panel <- function() bslib::nav_panel("Ranking",
 )
 
 ui <- bslib::page_navbar(
-  title = "sensBayes",
-  theme = bslib::bs_theme(version = 5, primary = "#1f6270", bg = "#ffffff",
-                          fg = "#172126", secondary = "#6e7781"),
+  title = tags$span(class = "sb-wordmark", "sensBayes"),
+  window_title = "sensBayes",
+  theme = bslib::bs_theme(
+    version = 5, bg = "#F7F6F2", fg = "#1A2721", primary = "#A34A38", secondary = "#6B7B72",
+    base_font = bslib::font_collection("Manrope", "Source Sans 3", "Segoe UI", "system-ui",
+                                       "sans-serif"),
+    "border-color" = "#D9D4C7", "input-bg" = "#EFECE4", "input-border-color" = "#D9D4C7",
+    "border-radius" = "6px", "border-radius-sm" = "4px", "border-radius-lg" = "10px"),
   id = "dashboard_tab", fillable = FALSE,
   header = tags$head(tags$script(HTML("
     Shiny.addCustomMessageHandler('dashboard-preset', function(active) {
@@ -219,36 +226,107 @@ ui <- bslib::page_navbar(
       const editor = document.getElementById('history-editor');
       if (editor) editor.open = !valid;
     });
+    document.addEventListener('shown.bs.tab', function() {
+      document.querySelectorAll('.navbar-collapse.show').forEach(function(c) {
+        if (window.bootstrap && window.bootstrap.Collapse) {
+          window.bootstrap.Collapse.getOrCreateInstance(c, {toggle: false}).hide();
+        }
+      });
+    });
   ")), tags$style(HTML("
-    .tab-content { max-width: 1120px; margin: 0 auto; padding: 0 12px 28px; }
+    :root { --sb-page: #F7F6F2; --sb-sunk: #EFECE4; --sb-raised: #FCFBF8; --sb-ink: #1A2721;
+      --sb-ink-2: #344840; --sb-muted: #566660; --sb-rule: #D9D4C7; --sb-rule-strong: #6B7B72;
+      --sb-accent: #A34A38; --sb-accent-hover: #8B3F30; --sb-accent-pale: #F1DDD7; }
+    html, body, .dashboard-table, pre, .selectize-dropdown-content {
+      scrollbar-width: thin; scrollbar-color: #C9C3B4 transparent; }
+    ::-webkit-scrollbar { width: 8px; height: 8px; }
+    ::-webkit-scrollbar-thumb { background: #C9C3B4; border-radius: 4px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    body { background: var(--sb-page); color: var(--sb-ink); }
+    .navbar { background: var(--sb-page) !important; border-bottom: 1px solid var(--sb-rule);
+      box-shadow: none; }
+    .navbar-brand { padding: .2rem 0; margin-right: 2rem; }
+    .sb-wordmark { font: italic 400 1.6rem/1.1 \"Instrument Serif\", Georgia, \"Times New Roman\", serif;
+      letter-spacing: -0.01em; color: var(--sb-ink); }
+    .navbar .nav-link { color: var(--sb-ink-2); border-bottom: 2px solid transparent;
+      transition: color 120ms, border-color 120ms; }
+    .navbar .nav-link:hover { color: var(--sb-ink); }
+    .navbar .nav-link.active, .navbar .nav-link.active:hover { color: var(--sb-accent);
+      border-bottom-color: var(--sb-accent); }
+    .tab-content { max-width: 1120px; margin: 0 auto; padding: 14px 12px 28px; }
+    .tab-content h4 { font-size: 1.05rem; font-weight: 600; margin: 1.2rem 0 .45rem; }
+    .text-muted, .text-secondary { color: var(--sb-muted) !important; }
+    .control-label { color: var(--sb-ink-2); font-weight: 500; }
+    table, .dashboard-metrics, .compare-hero, .dashboard-takeaway, input[type=number], pre,
+    .shiny-text-output { font-variant-numeric: tabular-nums; }
+    .form-control, .form-select, .selectize-input, .selectize-control.single .selectize-input.input-active {
+      background: var(--sb-sunk) !important; border-color: var(--sb-rule); border-radius: 6px;
+      box-shadow: none !important; }
+    .selectize-control.single .selectize-input {
+      display: flex; flex-wrap: nowrap; align-items: center; overflow: hidden;
+      padding-right: 2rem; min-height: 37px; }
+    .selectize-control.single .selectize-input > .item {
+      flex: 0 1 auto; min-width: 0; white-space: nowrap; overflow: hidden;
+      text-overflow: ellipsis; }
+    .selectize-control.single .selectize-input > input { flex: 1 1 4px; min-width: 4px; }
+    .selectize-dropdown { background: var(--sb-raised); border-color: var(--sb-rule); }
+    .selectize-dropdown .active { background: var(--sb-accent-pale); color: var(--sb-ink); }
+    .selectize-control.multi .selectize-input > div { background: var(--sb-raised);
+      border: 1px solid var(--sb-rule); border-radius: 4px; color: var(--sb-ink); }
+    .btn { border-radius: 6px; padding: .45rem 1.1rem; box-shadow: none;
+      transition: transform 80ms cubic-bezier(0.16,1,0.3,1), background-color 120ms,
+        border-color 120ms, color 120ms; }
+    .btn:active { transform: scale(0.97); }
+    .btn-default { background: var(--sb-raised); border: 1px solid var(--sb-rule); color: var(--sb-ink); }
+    .btn-default:hover, .btn-default:focus-visible { background: var(--sb-sunk);
+      border-color: var(--sb-rule-strong); color: var(--sb-ink); }
+    .btn-primary { background: var(--sb-accent); border-color: var(--sb-accent); color: #FCFBF8; }
+    .btn-primary:hover, .btn-primary:focus-visible { background: var(--sb-accent-hover);
+      border-color: var(--sb-accent-hover); color: #FCFBF8; }
+    .shiny-download-link { margin: 0 6px 8px 0; }
+    .form-check-input:checked { background-color: var(--sb-accent); border-color: var(--sb-accent); }
+    .table { --bs-table-bg: transparent; color: inherit; }
+    .table > :not(caption) > * > * { border-bottom-color: var(--sb-rule); }
+    .table th { font-weight: 600; color: var(--sb-ink-2); }
+    pre { background: var(--sb-sunk); border: 1px solid var(--sb-rule); border-radius: 6px;
+      padding: .7rem .85rem; font-size: .84rem; color: var(--sb-ink); }
+    .alert { border-radius: 6px; }
     .dashboard-fields { display: grid; grid-template-columns: repeat(4,minmax(0,1fr));
       gap: 0 14px; align-items: end; }
     .dashboard-fields .form-group { margin-bottom: 10px; width: 100%; }
-    .dashboard-presets { display: flex; gap: 6px; flex-wrap: wrap; margin: 4px 0 11px; }
-    .dashboard-presets .btn { font-size: .9rem; padding: .3rem .6rem; }
-    .dashboard-presets .dashboard-selected { color: white; background: #1f6270; }
-    .dashboard-takeaway { font-size: 1.42rem; font-weight: 650; margin: 8px 0 13px;
-      max-width: 68rem; line-height: 1.32; }
-    .compare-columns { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 22px; }
-    .compare-columns section { border-top: 2px solid #6e7781; padding-top: 7px; min-width: 0; }
-    .compare-columns section:last-child { border-color: #1f6270; }
-    .compare-columns h2 { font-size: 1.05rem; margin: 0; }
-    .compare-hero { font-size: 1.8rem; font-weight: 650; line-height: 1.12; margin: 4px 0; }
-    .compare-caption { font-size: .88rem; line-height: 1.22; min-height: 2.15em; }
-    .dashboard-metrics { margin: 3px 0; }
+    .dashboard-fields:has(#rat_dataset), .dashboard-fields:has(#rank_dataset) {
+      grid-template-columns: minmax(0,1.6fr) repeat(3,minmax(0,1fr)); }
+    .dashboard-presets { display: flex; gap: 6px; flex-wrap: wrap; margin: 4px 0 14px; }
+    .dashboard-presets .btn { font-size: .9rem; padding: .3rem .8rem; }
+    .dashboard-presets .dashboard-selected, .dashboard-presets .dashboard-selected:hover {
+      color: #FCFBF8; background: var(--sb-accent); border-color: var(--sb-accent); }
+    .dashboard-takeaway { font-size: 1.42rem; font-weight: 600; margin: 8px 0 14px;
+      max-width: 52rem; line-height: 1.32; letter-spacing: -0.01em; text-wrap: balance; }
+    .compare-columns { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 28px; }
+    .compare-columns section { border-top: 1px solid var(--sb-rule); padding-top: 10px; min-width: 0; }
+    .compare-columns h2 { font-size: 1.05rem; font-weight: 600; margin: 0; color: var(--sb-ink-2); }
+    .compare-hero { font-size: 1.8rem; font-weight: 600; line-height: 1.12; margin: 4px 0;
+      letter-spacing: -0.02em; }
+    .compare-columns section:last-child .compare-hero { color: var(--sb-accent); }
+    .compare-caption { font-size: .88rem; line-height: 1.3; min-height: 2.3em; color: var(--sb-muted); }
+    .dashboard-metrics { margin: 6px 0; }
     .dashboard-metrics div { display: flex; flex-wrap: wrap; gap: 3px 8px; }
-    .dashboard-metrics dt { font-weight: 500; }
+    .dashboard-metrics dt { font-weight: 400; color: var(--sb-muted); }
     .dashboard-metrics dd { margin: 0; font-weight: 600; }
-    .dashboard-details { border-top: 1px solid #d6dfe1; margin-top: 12px; padding: 7px 0; }
-    .dashboard-details summary { cursor: pointer; font-weight: 600; margin-bottom: 6px; }
+    .dashboard-details { border-top: 1px solid var(--sb-rule); margin-top: 14px; padding: 8px 0; }
+    details > summary { cursor: pointer; font-weight: 600; color: var(--sb-ink-2); margin-bottom: 6px; }
+    details > summary:hover { color: var(--sb-ink); }
     .dashboard-details > details { margin: 6px 0; }
     .tab-content pre { max-width: 100%; overflow-x: auto; }
     .panel-install { white-space: pre-wrap; overflow-wrap: anywhere; }
     .panel-sampling { padding-bottom: .85rem; }
     .dashboard-table { overflow-x: auto; }
-    #rank_pairs :is(th, td), #rat_pairs :is(th, td) { white-space: nowrap; }
+    #rank_pairs td, #rat_pairs td { white-space: nowrap; }
+    #rank_pairs th, #rat_pairs th { white-space: normal; vertical-align: bottom; }
+    #rank_pairs td:first-child, #rat_pairs td:first-child { white-space: normal; min-width: 7rem; }
+    #rank_pairs :is(th, td), #rat_pairs :is(th, td) { padding-inline: .4rem; }
     #rank_pairs :is(th, td):first-child, #rat_pairs :is(th, td):first-child {
-      position: sticky; left: 0; z-index: 1; background: white;
+      position: sticky; left: 0; z-index: 1; background: var(--sb-page);
     }
     :is(#rank_forest, #rank_heatmap, #rat_forest, #rat_prob_best, #rat_ideal, #rat_superiority) img {
       max-width: 100%; object-fit: contain;
@@ -257,19 +335,14 @@ ui <- bslib::page_navbar(
     .history-table td, .history-table th, .size-comparison-table td,
     .size-comparison-table th { overflow-wrap: anywhere; }
     #history-editor { margin: 4px 0 10px; }
-    :is(input, select, button, .nav-link, summary, .form-select, .form-check-input,
+    :is(input, select, textarea, button, .nav-link, summary, .form-select, .form-check-input,
         .shiny-download-link, a.btn):focus-visible,
     .selectize-input:has(input:focus-visible) {
-      outline: 2px solid #1f6270 !important; outline-offset: 2px;
+      outline: 2px solid #344840 !important; outline-offset: 2px; box-shadow: none !important;
     }
     @media (max-width: 700px) {
-      :is(#rank_dataset, #rank_reference, #rat_dataset, #rat_reference) + .selectize-control .selectize-input {
-        padding-right: 2rem;
-      }
-      :is(#rank_dataset, #rank_reference, #rat_dataset, #rat_reference) + .selectize-control .selectize-input .item {
-        max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-      }
-      .dashboard-fields { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 0 8px; }
+      .dashboard-fields, .dashboard-fields:has(#rat_dataset), .dashboard-fields:has(#rank_dataset) {
+        grid-template-columns: repeat(2,minmax(0,1fr)); gap: 0 8px; }
       #rank_r_summary table { width: 100%; }
       #rank_r_summary :is(th, td) {
         font-size: .8rem; padding: .27rem .25rem; white-space: normal;
@@ -300,7 +373,8 @@ ui <- bslib::page_navbar(
       :is(#rank_summary, #rank_tau_summary, #rat_summary, #rat_tau_subject_table) :is(th, td) {
         font-size: .8rem; padding: .27rem .25rem;
       }
-      :is(#rank_summary, #rat_summary) :is(th, td):first-child { overflow-wrap: anywhere; }
+      :is(#rank_summary, #rat_summary) th:first-child { overflow-wrap: normal; white-space: nowrap; }
+      :is(#rank_summary, #rat_summary) td:first-child { overflow-wrap: anywhere; }
       :is(.history-table, .compare-priors-table) table { width: 100% !important; }
       :is(.history-table, .compare-priors-table) :is(th, td) {
         font-size: .78rem; padding: .28rem .19rem; overflow-wrap: normal;
@@ -323,7 +397,7 @@ ui <- bslib::page_navbar(
     uiOutput("one_messages"), takeaway("one_takeaway"), uiOutput("one_summary"),
     plotOutput("one_plot", height = "275px"),
     details(prior_ui("one_prior", "d′ prior"), interval_ui("one"),
-            checkboxInput("one_overlay", "Overlay prior", FALSE),
+            checkboxInput("one_overlay", "Show prior curve", FALSE),
             plotOutput("one_psi", height = "240px"),
             downloadButton("one_summary_csv", "Download comparison"),
             verbatimTextOutput("one_code"))
@@ -350,7 +424,7 @@ ui <- bslib::page_navbar(
     plotOutput("two_plot", height = "300px"),
     details(prior_ui("two_d", "d′ prior"), prior_ui("two_t", "τ prior", "Normal", scale = 2),
             interval_ui("two"), plotOutput("two_contour"),
-            downloadButton("two_summary_csv", "Download summary"), verbatimTextOutput("two_code"))
+            downloadButton("two_summary_csv", "Download posterior summary"), verbatimTextOutput("two_code"))
   ),
   bslib::nav_panel("Priors and protocols",
     radioButtons("compare_mode", "Comparison",
@@ -429,7 +503,7 @@ ui <- bslib::page_navbar(
     conditionalPanel("input.assurance_criterion === 'hdi_width'", fields(
       numericInput("assurance_width", "Maximum interval width", 1.2, min = 0.001, max = 16),
       interval_ui("assurance"))),
-    actionButton("assurance_run", "Update sample size", class = "btn-primary"),
+    actionButton("assurance_run", "Calculate sample size", class = "btn-primary"),
     uiOutput("assurance_messages"), takeaway("assurance_status"),
     plotOutput("assurance_plot", height = "300px"),
     tags$div(class = "dashboard-table size-comparison-table", tableOutput("assurance_comparison")),
@@ -446,13 +520,15 @@ ui <- bslib::page_navbar(
   bslib::nav_panel("Panel",
     fields(selectInput("tier2_dataset", "Dataset", c(
       "Moderate difference" = "moderate_difference", "Chance level" = "chance_level",
-      "High heterogeneity" = "high_heterogeneity", "Upload or paste CSV" = "upload"))),
+      "High heterogeneity" = "high_heterogeneity", "Your data" = "upload"))),
     conditionalPanel("input.tier2_dataset === 'upload'",
-      radioButtons("tier2_csv_source", "CSV source", c("Paste CSV" = "paste", "Upload file" = "file")),
+      radioButtons("tier2_csv_source", "CSV source", c("Paste CSV" = "paste", "Upload file" = "file"),
+                   inline = TRUE),
       conditionalPanel("input.tier2_csv_source === 'file'",
-        fileInput("tier2_upload", "CSV file", accept = ".csv")),
+        fileInput("tier2_upload", "Upload panel CSV", accept = ".csv")),
       conditionalPanel("input.tier2_csv_source === 'paste'",
-        textAreaInput("tier2_paste", "CSV text"))),
+        textAreaInput("tier2_paste", "Paste panel CSV", rows = 6, width = "100%",
+                      placeholder = "correct,total,panelist_id\n7,12,P01\n5,12,P02"))),
     uiOutput("tier2_backend"),
     conditionalPanel("output.tier2_available",
       fields(selectInput("tier2_method", "Protocol", dashboard_protocols),
@@ -667,18 +743,18 @@ server <- function(input, output, session) {
         tags$div(class = "compare-hero", dashboard_fmt_pct(data$chance_above[2L])),
         tags$div(class = "compare-caption", "Chance the difference is big enough to matter"),
         dashboard_metrics(c(metrics(2L, "Too small to matter", dashboard_fmt_pct(data$chance_below[2L])),
-                            "Other priors:" = result$other))))
+                            "Other priors" = result$other))))
   })
   output$one_plot <- renderPlot({
     result <- req(one()$value)
     prior <- if (isTRUE(input$one_overlay)) result$options$dprime_prior
     dashboard_plot_compare(result$freq, result$fit, input$one_rope, input$one_hdi, prior)
-  }, alt = one_takeaway, execOnResize = TRUE)
+  }, alt = one_takeaway, execOnResize = TRUE, bg = "transparent")
   output$one_psi <- renderPlot({
     d <- seq(0, 8, length.out = 401)
     dashboard_plot_series(data.frame(x = d, y = sensBayes::psi(d, req(input$one_method)),
                                      series = "Psychometric curve"), "d′", "Probability correct")
-  }, alt = "Probability of a correct response by d′.", execOnResize = TRUE)
+  }, alt = "Probability of a correct response by d′.", execOnResize = TRUE, bg = "transparent")
   output$one_code <- renderText(dashboard_compare_tab_code(
     req(one()$value)$options, input$one_rope, input$one_hdi))
   output$one_summary_csv <- download("comparison", function() req(one()$value)$summary)
@@ -724,11 +800,11 @@ server <- function(input, output, session) {
   })
   output$two_plot <- renderPlot({
     dashboard_plot_posterior(req(two()$value)$fit, input$two_rope, input$two_hdi)
-  }, alt = two_takeaway, execOnResize = TRUE)
+  }, alt = two_takeaway, execOnResize = TRUE, bg = "transparent")
   output$two_contour <- renderPlot(
     dashboard_plot_contour(req(two()$value)$surface),
     alt = function() paste("Joint posterior contour for d′ and τ.", two_takeaway()),
-    execOnResize = TRUE)
+    execOnResize = TRUE, bg = "transparent")
   output$two_code <- renderText(dashboard_tier1_code(req(two()$value)$options, input$two_rope))
   output$two_summary_csv <- download("two-d-summary", function() req(two()$value)$summary)
 
@@ -786,7 +862,7 @@ server <- function(input, output, session) {
     upper <- max(vapply(fits, function(fit) fit$mean + 4 * fit$sd, numeric(1)))
     delta <- input$compare_rope
     dashboard_plot_series(curves, "d′", "Posterior density", upper = max(upper, 1.10 * delta))
-  }, alt = compare_takeaway, execOnResize = TRUE)
+  }, alt = compare_takeaway, execOnResize = TRUE, bg = "transparent")
   output$compare_code <- renderText({
     dashboard_compare_code(input$compare_mode, req(comparison()$value)$options, input$compare_rope)
   })
@@ -927,7 +1003,7 @@ server <- function(input, output, session) {
     value <- req(history_analysis()$value)
     delta <- dashboard_positive_delta(input$hist_rope)
     dashboard_plot_history(value$fits, delta, if (isTRUE(input$hist_overlay)) value$priors)
-  }, alt = history_takeaway, execOnResize = TRUE)
+  }, alt = history_takeaway, execOnResize = TRUE, bg = "transparent")
   output$hist_footnote <- renderText({
     conflict <- req(history_analysis()$value)$conflict
     dashboard_history_footnote(nrow(history_rows()),
@@ -1059,7 +1135,7 @@ server <- function(input, output, session) {
   output$assurance_plot <- renderPlot({
     snapshot <- req(assurance_state())
     dashboard_plot_sample_size(snapshot$curve, snapshot$options$target_assurance)
-  }, alt = assurance_takeaway, execOnResize = TRUE)
+  }, alt = assurance_takeaway, execOnResize = TRUE, bg = "transparent")
   output$assurance_code <- renderText(dashboard_sample_size_code(req(assurance_state())$options))
   output$assurance_csv <- download("sample-sizes", assurance_curves)
 
@@ -1138,7 +1214,7 @@ server <- function(input, output, session) {
       data <- dashboard_parse_hierarchical_csv(settings$csv_text, settings$groups)
       group_names <- intersect(c("panelist_id", settings$groups), names(data))
       args <- c(as.list(data[c("correct", "total", group_names)]), settings$options)
-      withProgress(message = "Sampling the hierarchical model", value = 0, {
+      withProgress(message = "Sampling the panel model", value = 0, {
         fit <- do.call(sensBayes::hierarchical_discrim, args)
         setProgress(value = 1)
       })
@@ -1163,25 +1239,25 @@ server <- function(input, output, session) {
           paste("σ prior", dashboard_code_value(opts$sigma_prior)), snapshot$timestamp, sep = " · ")
   })
   output$tier2_preview <- renderTable({
-    if (is.null(tier2_fit())) head(req(tier2_data()$value), 12)
+    if (is.null(tier2_fit())) dashboard_format_panel_preview(head(req(tier2_data()$value), 12))
   })
   output$tier2_diagnostics <- renderTable({
     diag <- req(tier2_fit())$fit$diagnostics
     x <- vapply(c("num_divergent", "max_rhat", "min_ess_bulk", "min_ess_tail"),
                 function(key) if (is.null(diag[[key]])) NA_real_ else diag[[key]], numeric(1))
     shown <- ifelse(is.finite(x), sprintf(c("%.0f", "%.4f", "%.0f", "%.0f"), x), "—")
-    data.frame(Diagnostic = c("Divergences", "Max R̂", "Min bulk ESS", "Min tail ESS"), Value = shown)
+    data.frame(Diagnostic = c("Divergences", "Max R-hat", "Min bulk ESS", "Min tail ESS"), Value = shown)
   }, na = "—")
   output$tier2_posterior <- renderPlot({
     fit <- req(tier2_fit())$fit
     validate(need(dashboard_has_density(fit$draws$dprime_pop),
                   "Population density needs at least two finite, varying draws."))
     dashboard_plot_panel_posterior(fit)
-  }, alt = panel_takeaway, execOnResize = TRUE)
+  }, alt = panel_takeaway, execOnResize = TRUE, bg = "transparent")
   output$tier2_forest <- renderPlot(
     dashboard_plot_forest(req(tier2_fit())$summary),
     alt = function() paste("Panelist estimates and intervals.", panel_takeaway()),
-    execOnResize = TRUE)
+    execOnResize = TRUE, bg = "transparent")
   output$tier2_summary <- renderTable(dashboard_display_table(req(tier2_fit())$summary), na = "—")
   output$tier2_code <- renderText({
     params <- req(tier2_fit())$settings
@@ -1196,7 +1272,7 @@ server <- function(input, output, session) {
   rank_sample_data <- reactive(
     identical(rank_preset(), "Your data") && identical(input$rank_source, "paste") && !rank_paste_edited()
   )
-  output$rank_sample_badge <- renderText(if (rank_sample_data()) "Your data (sample data)")
+  output$rank_sample_badge <- renderText(if (rank_sample_data()) "Showing sample data. Paste your own CSV to replace it.")
   rank_data <- reactive(dashboard_capture(function() {
     preset <- rank_preset()
     if (preset != "Your data") return(rank_presets[[preset]])
@@ -1399,6 +1475,7 @@ server <- function(input, output, session) {
     }
   })
   rank_result <- reactive({
+    if (!is.null(input$dashboard_tab) && !identical(input$dashboard_tab, "Ranking")) return(NULL)
     params <- rank_request()$value
     if (is.null(params)) return(NULL)
     if (params$tier == 1L) {
@@ -1430,6 +1507,7 @@ server <- function(input, output, session) {
     })
   })
   rank_mle_result <- reactive({
+    if (!is.null(input$dashboard_tab) && !identical(input$dashboard_tab, "Ranking")) return(NULL)
     params <- rank_display_params()
     if (is.null(params) || isTRUE(params$options$hierarchical) ||
         !isTRUE(input$rank_compare_mle %||% TRUE)) return(NULL)
@@ -1497,9 +1575,9 @@ server <- function(input, output, session) {
     if (isTRUE(mle$converged)) {
       dashboard_plot_ranking_comparison(fit, mle, rank_display_params()$options$level)
     } else dashboard_plot_ranking_forest(req(fit))
-  }, alt = rank_takeaway, execOnResize = TRUE)
+  }, alt = rank_takeaway, execOnResize = TRUE, bg = "transparent")
   output$rank_heatmap <- renderPlot(dashboard_plot_ranking_heatmap(req(rank_result()$fit)),
-                                    alt = rank_takeaway, execOnResize = TRUE)
+                                    alt = rank_takeaway, execOnResize = TRUE, bg = "transparent")
   output$rank_summary <- renderTable({
     fit <- rank_result()$fit
     mle <- rank_mle()
@@ -1524,7 +1602,7 @@ server <- function(input, output, session) {
     d <- snap$fit$diagnostics
     show <- function(number, digits) if (is.null(number) || !is.finite(number)) "—" else formatC(number, digits = digits, format = "f")
     fields(tags$div(tags$strong("Divergences"), tags$p(show(d$divergences %||% d$num_divergent, 0))),
-           tags$div(tags$strong("Max R̂"), tags$p(show(d$max_rhat, 4))),
+           tags$div(tags$strong("Max R-hat"), tags$p(show(d$max_rhat, 4))),
            tags$div(tags$strong("Min bulk ESS"), tags$p(show(d$min_ess_bulk, 0))),
            tags$div(tags$strong("Min tail ESS"), tags$p(show(d$min_ess_tail, 0))))
   })
@@ -1608,7 +1686,7 @@ server <- function(input, output, session) {
   rat_sample_data <- reactive(
     identical(rat_preset(), "Your data") && identical(input$rat_source, "paste") && !rat_paste_edited()
   )
-  output$rat_sample_badge <- renderText(if (rat_sample_data()) "Your data (sample data)")
+  output$rat_sample_badge <- renderText(if (rat_sample_data()) "Showing sample data. Paste your own CSV to replace it.")
   rat_raw_source <- reactive({
     if (!identical(rat_preset(), "Your data")) return(NULL)
     if (identical(input$rat_source, "file")) {
@@ -1752,7 +1830,7 @@ server <- function(input, output, session) {
   output$rat_anchor_note <- renderUI({
     scale <- rat_scale_active()
     if (!scale %in% c("jar", "relative")) return(NULL)
-    anchor <- if (identical(scale, "jar")) "ideal" else "reference"
+    anchor <- if (identical(scale, "jar")) "ideal" else "the reference"
     tags$p(class = "text-muted",
            sprintf("The middle category anchors %s at d′ = 0 with symmetric boundaries.", anchor))
   })
@@ -1869,6 +1947,7 @@ server <- function(input, output, session) {
     })
   })
   rat_mle_result <- reactive({
+    if (!is.null(input$dashboard_tab) && !identical(input$dashboard_tab, "Ratings")) return(NULL)
     params <- rat_display_params()
     if (is.null(params) || isTRUE(params$options$hierarchical) ||
         !isTRUE(input$rat_compare_mle %||% TRUE)) return(NULL)
@@ -1968,7 +2047,7 @@ server <- function(input, output, session) {
     ref_text <- dashboard_format_ratings_reference(main$reference, scale, main$products)
     tags$p(class = "text-muted", sprintf(
       "%s · %d products · %d categories · %s: %s · %s interval",
-      dashboard_ratings_scale_names[[scale]], length(main$products),
+      dashboard_ratings_scale_short_names[[scale]], length(main$products),
       length(main$categories), ref_heading, ref_text,
       dashboard_fmt_level(params$options$level)
     ))
@@ -1982,7 +2061,7 @@ server <- function(input, output, session) {
       if (is.null(number) || !is.finite(number)) "—" else formatC(number, digits = digits, format = "f")
     }
     fields(tags$div(tags$strong("Divergences"), tags$p(show(d$divergences %||% d$num_divergent, 0))),
-           tags$div(tags$strong("Max R̂"), tags$p(show(d$max_rhat, 4))),
+           tags$div(tags$strong("Max R-hat"), tags$p(show(d$max_rhat, 4))),
            tags$div(tags$strong("Min bulk ESS"), tags$p(show(d$min_ess_bulk, 0))),
            tags$div(tags$strong("Min tail ESS"), tags$p(show(d$min_ess_tail, 0))))
   })
@@ -2009,7 +2088,7 @@ server <- function(input, output, session) {
     req(!is.null(fit) || isTRUE(mle$converged))
     opts <- req(rat_display_params())$options
     dashboard_plot_ratings_forest(fit, mle, opts$delta, opts$level)
-  }, alt = rat_takeaway, execOnResize = TRUE)
+  }, alt = rat_takeaway, execOnResize = TRUE, bg = "transparent")
 
   output$rat_prob_best_heading <- renderUI({
     fit <- rat_result()$fit
@@ -2017,7 +2096,7 @@ server <- function(input, output, session) {
     tags$h4(if (identical(fit$scale_type, "jar")) {
       "Chance each product is closest to ideal"
     } else {
-      "Chance each product is best"
+      "Chance each product rates highest"
     })
   })
   output$rat_prob_best_ui <- renderUI({
@@ -2026,7 +2105,7 @@ server <- function(input, output, session) {
   })
   output$rat_prob_best <- renderPlot(
     dashboard_plot_ratings_prob_best(req(rat_result()$fit)),
-    alt = rat_takeaway, execOnResize = TRUE
+    alt = rat_takeaway, execOnResize = TRUE, bg = "transparent"
   )
 
   output$rat_ideal_heading <- renderUI({
@@ -2048,7 +2127,7 @@ server <- function(input, output, session) {
     mle <- rat_mle()
     req(!is.null(fit) || isTRUE(mle$converged))
     dashboard_plot_ratings_ideal(fit, mle)
-  }, alt = rat_takeaway, execOnResize = TRUE)
+  }, alt = rat_takeaway, execOnResize = TRUE, bg = "transparent")
 
   output$rat_superiority_ui <- renderUI({
     fit <- req(rat_result()$fit)
@@ -2056,7 +2135,7 @@ server <- function(input, output, session) {
   })
   output$rat_superiority <- renderPlot(
     dashboard_plot_ratings_superiority(req(rat_result()$fit)),
-    alt = rat_takeaway, execOnResize = TRUE
+    alt = rat_takeaway, execOnResize = TRUE, bg = "transparent"
   )
 
   output$rat_summary <- renderTable({

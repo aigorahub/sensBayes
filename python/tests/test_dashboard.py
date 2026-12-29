@@ -245,10 +245,10 @@ def test_cli_routes_flags_without_loading_streamlit(monkeypatch, capsys):
         "--server.showEmailPrompt=false",
         "--client.toolbarMode=minimal",
         "--theme.base=light",
-        "--theme.primaryColor=#1f6270",
-        "--theme.backgroundColor=#ffffff",
-        "--theme.secondaryBackgroundColor=#f4f7f8",
-        "--theme.textColor=#172126",
+        "--theme.primaryColor=#A34A38",
+        "--theme.backgroundColor=#F7F6F2",
+        "--theme.secondaryBackgroundColor=#EFECE4",
+        "--theme.textColor=#1A2721",
     }
     assert cli.main(["--host", "::1"]) == 0
     assert "--server.address=::1" in seen
@@ -750,8 +750,9 @@ def test_frequentist_boundaries_and_rounding():
             0.0,
             0.0,
             0.03,
-            "Worse than guessing. The standard interval collapses to zero, which looks "
-            "like certainty. The Bayesian 99.5% interval still reaches 0.93.",
+            "This result is worse than guessing. The standard interval collapses "
+            "to zero, which looks like certainty. "
+            "The Bayesian 99.5% interval still reaches 0.93.",
         ),
         (
             12,
@@ -801,7 +802,7 @@ def test_frequentist_boundaries_and_rounding():
             0.1,
             2.0,
             0.08,
-            "Not significant does not mean the same. "
+            "Not significant does not mean the products are the same. "
             "The chance of a difference that matters is still 8%.",
         ),
     ],
@@ -854,6 +855,16 @@ def test_other_verbatim_takeaways():
     )
 
 
+def _wcag_contrast(fg: str, bg: str) -> float:
+    def lum(hex_color: str) -> float:
+        rgb = [int(hex_color[i : i + 2], 16) / 255 for i in (1, 3, 5)]
+        lin = [c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4 for c in rgb]
+        return 0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2]
+
+    hi, lo = sorted((lum(fg), lum(bg)), reverse=True)
+    return (hi + 0.05) / (lo + 0.05)
+
+
 def test_compare_plot_and_executed_snippet():
     options = dict(
         correct=10, total=10, method="triangle", dprime_prior=Prior.uniform(0, 1)
@@ -887,6 +898,12 @@ def test_compare_plot_and_executed_snippet():
     lane = next(
         trace.y[0] for trace in below.data if trace.name == "Frequentist interval"
     )
+    freq_label = next(
+        a for a in below.layout.annotations if a.text == "Frequentist interval"
+    )
+    assert freq_label.font.color == h.MUTED
+    assert _wcag_contrast(freq_label.font.color, h.PAGE) >= 4.5
+    assert _wcag_contrast(label.font.color, h.PAGE) >= 4.5
     assert peak < label.y < lane
     assert figure.layout.font.size >= 12
     payload = figure.to_json()
@@ -1164,7 +1181,7 @@ def test_comparison_default_boundary_risks_and_executable_snippet():
     assert [trace.name for trace in h.make_sample_size_figure(result, 0.8).data] == [
         "Bayesian",
         "Frequentist",
-        "target",
+        "Target",
     ]
     actual = _execute(h.generate_sample_size_code(options))["comparison"]
     pd.testing.assert_frame_equal(actual.table, result.table)
@@ -1324,7 +1341,10 @@ def test_apptest_history_csv_conflict_and_cross_tab_selection(monkeypatch):
     prior_key = "assurance-analysis-prior"
     assert "Your past tests" in app.selectbox(key=prior_key).options
     app.selectbox(key=prior_key).set_value("Your past tests").run()
-    assert any(item.value == "Your past tests (sample data)" for item in app.caption)
+    assert any(
+        item.value == "Sample past tests. Replace them with your own CSV."
+        for item in app.caption
+    )
     app.number_input(key="assurance-max").set_value(15).run()
     app.button(key="assurance-compute").click().run()
     original = app.session_state["assurance-result"][0]["analysis_prior"]
@@ -1340,7 +1360,8 @@ def test_apptest_history_csv_conflict_and_cross_tab_selection(monkeypatch):
     updated = app.session_state["assurance-result"][0]["analysis_prior"]
     assert updated.from_history and updated != original
     assert not any(
-        item.value == "Your past tests (sample data)" for item in app.caption
+        item.value == "Sample past tests. Replace them with your own CSV."
+        for item in app.caption
     )
     app.number_input(key="hist_k").set_value(17).run()
     app.selectbox(key="hist_preset").set_value("Consistent category").run()
@@ -1672,8 +1693,8 @@ def test_apptest_ranking_tier1_preflight_and_upload_provenance(monkeypatch):
         for el in app.markdown
     )
     app.selectbox(key="rank-preset").set_value("Your data").run()
-    assert any("Your data (sample data)" in el.value for el in app.caption)
-    app.radio(key="rank-source").set_value("Upload").run()
+    assert any("Sample data. Replace it" in el.value for el in app.caption)
+    app.radio(key="rank-source").set_value("Upload file").run()
     payload = b"ranking,count\nA;B,12\n"
     if hasattr(app, "file_uploader"):
         app.file_uploader(key="rank-upload").set_value(
@@ -1693,12 +1714,12 @@ def test_apptest_ranking_tier1_preflight_and_upload_provenance(monkeypatch):
             ),
         )
         app.run()
-    assert not any("Your data (sample data)" in el.value for el in app.caption)
+    assert not any("Sample data. Replace it" in el.value for el in app.caption)
     app.selectbox(key="rank-dependency").set_value("free").run()
     assert any("block size" in el.value for el in app.error)
     app.selectbox(key="rank-dependency").set_value("equal").run()
-    app.radio(key="rank-source").set_value("Paste").run()
-    assert any("Your data (sample data)" in el.value for el in app.caption)
+    app.radio(key="rank-source").set_value("Paste CSV").run()
+    assert any("Sample data. Replace it" in el.value for el in app.caption)
     assert not app.exception
 
 
@@ -1915,9 +1936,9 @@ def test_apptest_ranking_custom_settings_survive_invalid_and_hidden_widgets(
     assert not app.tabs[-1].get("download_button")
     app.text_area(key="rank-paste").set_value(csv_text).run()
     assert_restored()
-    app.radio(key="rank-source").set_value("Upload").run()
+    app.radio(key="rank-source").set_value("Upload file").run()
     assert not app.tabs[-1].code
-    app.radio(key="rank-source").set_value("Paste").run()
+    app.radio(key="rank-source").set_value("Paste CSV").run()
     assert_restored()
     app.selectbox(key="rank-dependency").set_value("equal").run()
     app.selectbox(key="rank-dependency").set_value("free").run()
@@ -2130,7 +2151,9 @@ def test_apptest_hierarchical_tier2_snapshot_never_pools(ranking_mock_sampler):
     app_test = pytest.importorskip("streamlit.testing.v1").AppTest
     app = app_test.from_file(str(APP), default_timeout=45).run()
     app.selectbox(key="rank-preset").set_value("Subject panel (hierarchical)").run()
-    assert any("applies to aggregate" in el.value for el in app.tabs[-1].caption)
+    assert any(
+        "fits aggregate rankings only" in el.value for el in app.tabs[-1].caption
+    )
     app.selectbox(key="rank-dependency").set_value("free").run()
     app.button(key="rank-run").click().run()
     code = app.tabs[-1].code[-1].value
@@ -2302,7 +2325,7 @@ def test_apptest_panel_ids_are_literal_and_display_has_no_negative_zero(monkeypa
     csv = "correct,total,panelist_id\n3,10,*p_one*\n7,10,`p2`"
     app.text_area(key="tier2-paste").set_value(csv).run()
     assert not app.error and not app.exception
-    header = r"panelist\_id"
+    header = "Panelist"
     shown = next(t.value for t in app.table if header in t.value.columns)
     assert shown[header].tolist() == [
         r"\*p\_one\*",
@@ -2484,10 +2507,47 @@ def test_ratings_presets_and_cross_language_hierarchy_fixture():
     assert list(presets) == [
         "7-point hedonic (2 products)",
         "9-point hedonic (4 products)",
+        "9-point sweetness intensity (3 products)",
         "5-point JAR sweetness (single product)",
         "5-point JAR sweetness (3 formulations)",
+        "5-point relative saltiness (3 products)",
         "Panelist scale usage (hierarchical)",
     ]
+    assert list(h.RATINGS_PRESET_SCALES) == list(presets)
+    assert h.RATINGS_SCALE_LABELS == {
+        "standard": "Hedonic or intensity",
+        "jar": "Just-About-Right (JAR)",
+        "relative": "Relative to reference",
+    }
+    sweet = presets["9-point sweetness intensity (3 products)"]
+    assert h.RATINGS_PRESET_SCALES["9-point sweetness intensity (3 products)"] == (
+        "standard"
+    )
+    assert sweet.products == ("2% sucrose", "5% sucrose", "8% sucrose")
+    assert sweet.categories == tuple(str(i) for i in range(1, 10))
+    assert sweet.counts == (
+        (6, 10, 9, 7, 4, 2, 1, 1, 0),
+        (1, 2, 5, 8, 10, 7, 4, 2, 1),
+        (0, 0, 1, 2, 4, 8, 11, 9, 5),
+    )
+    salt = presets["5-point relative saltiness (3 products)"]
+    assert h.RATINGS_PRESET_SCALES["5-point relative saltiness (3 products)"] == (
+        "relative"
+    )
+    assert salt.products == ("30% less salt", "15% less salt", "Sea salt blend")
+    assert salt.categories == (
+        "Much less salty",
+        "Slightly less salty",
+        "Same as reference",
+        "Slightly more salty",
+        "Much more salty",
+    )
+    assert salt.counts == (
+        (14, 19, 12, 4, 1),
+        (4, 12, 24, 8, 2),
+        (2, 6, 22, 14, 6),
+    )
+    h.validate_ratings_scale(salt, "relative")
     assert presets["7-point hedonic (2 products)"].products == ("Ref", "Test")
     assert presets["7-point hedonic (2 products)"].effective_trials == 55
     assert presets["9-point hedonic (4 products)"].n_categories == 9
@@ -2524,7 +2584,7 @@ def test_ratings_presets_and_cross_language_hierarchy_fixture():
         ("C", 5, 1, 1.0, "S12"),
         ("C", 5, 1, 1.0, "S12"),
     )
-    for name in list(presets)[:4]:
+    for name in list(presets)[:6]:
         scale = h.RATINGS_PRESET_SCALES[name]
         mle, _ = h.cached_ratings_mle(presets[name], h.RatingsOptions(scale_type=scale))
         assert mle.converged, name
@@ -2874,7 +2934,7 @@ def test_apptest_ratings_mle_presets_jar_and_separation(monkeypatch):
     ).run()
     rat = app.tabs[-2]
     assert app.checkbox(key="rat-hierarchical").value
-    assert any("applies to aggregate ratings" in c.value for c in rat.caption)
+    assert any("fits aggregate ratings only" in c.value for c in rat.caption)
     app.checkbox(key="rat-hierarchical").uncheck().run()
     rat = app.tabs[-2]
     assert any("repeated ratings" in c.value for c in rat.caption)
@@ -2928,7 +2988,7 @@ def test_apptest_ratings_bayesian_snapshot_and_hierarchical(monkeypatch):
     assert state["calls"] == 1
     assert not app.exception
     assert any("mock bayes warning" in w.value for w in rat.warning)
-    assert any("Chance each product is best" in m.value for m in rat.markdown)
+    assert any("Chance each product rates highest" in m.value for m in rat.markdown)
     assert any("Chance row product rates higher" in m.value for m in rat.markdown)
     paired_code = rat.code[-1].value
     assert "ratings_bayes(" in paired_code and "ratings_mle(" in paired_code
@@ -3006,9 +3066,9 @@ def test_ratings_small_and_near_unit_weights_preview_and_codegen():
 
     assert (
         h.format_ratings_reference("ideal", "jar", ("Ideal", "Ideal (0)"))
-        == "Theoretical ideal at d′ = 0"
+        == "Ideal at d′ = 0"
     )
     assert (
         h.format_ratings_reference("reference", "relative", ("Reference",))
-        == "Theoretical reference at d′ = 0"
+        == "Reference at d′ = 0"
     )

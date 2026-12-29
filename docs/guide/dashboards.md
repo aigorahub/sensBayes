@@ -45,9 +45,9 @@ If browser launch is disabled, open the loopback URL shown by the launcher. Stop
 | **Compare** | Enter a protocol, trials, correct responses, and the smallest d′ that matters. Read exact frequentist tests and a confidence interval alongside the Bayesian estimate, credible interval, and chance the difference exceeds the threshold. |
 | **A-not-A and similar** | Enter A-not-A, same-different, or 2-AC counts. See the d′ posterior and the mean and SD of the criterion τ. Under **Details**, inspect the joint contour and change the priors or interval level. |
 | **Priors and protocols** | Compare priors or protocols, or choose **Use past tests** to compare the new result with a historical library and a safeguard. |
-| **Sample size** | Compare Frequentist exact power and Bayesian assurance. Choose a goal and use **Update sample size** after editing inputs. If reached, the target holds from the reported size through the maximum scanned size. |
+| **Sample size** | Compare Frequentist exact power and Bayesian assurance. Choose a goal and use **Calculate sample size** after editing inputs. If reached, the target holds from the reported size through the maximum scanned size. |
 | **Panel** | Choose an example dataset or supply a CSV. With a sampler installed, use **Run panel model** and inspect the population posterior, panelist intervals, and sampling diagnostics. The data preview is available before sampling. The app shows an installation command when the sampler is missing. |
-| **Ratings** | Analyze ordered-category, Just-About-Right (JAR), and Relative-to-Reference rating scales on the d′ scale. Choose one of five presets or paste or upload a wide or long ratings CSV. Aggregate studies preview frequentist MLE without a sampler; choose **Run ratings model** for Bayesian or hierarchical sampling. |
+| **Ratings** | Analyze hedonic, intensity, Just-About-Right (JAR), and relative-to-reference rating scales on the d′ scale. Choose one of seven presets or paste or upload a wide or long ratings CSV. Aggregate studies preview frequentist MLE without a sampler; choose **Run ratings model** for Bayesian or hierarchical sampling. |
 | **Ranking** | Compare product locations, rank probabilities, and pairwise differences. Choose a preset or paste or upload a ranking CSV. Compare the frequentist MLE and Bayesian fit for aggregate studies. Choose **Run ranking model** when Bayesian sampling is needed. |
 
 ### Read the two columns in Compare
@@ -112,7 +112,7 @@ its preloaded rows **(sample data)** until you edit or replace them.
 
 ## Analyze a ratings study
 
-Choose from five presets: **7-point hedonic (2 products)**, **9-point hedonic (4 products)**, **5-point JAR sweetness (single product)**, **5-point JAR sweetness (3 formulations)**, and **Panelist scale usage (hierarchical)**.
+Choose from seven presets: **7-point hedonic (2 products)**, **9-point hedonic (4 products)**, **9-point sweetness intensity (3 products)**, **5-point JAR sweetness (single product)**, **5-point JAR sweetness (3 formulations)**, **5-point relative saltiness (3 products)**, and **Panelist scale usage (hierarchical)**.
 
 Choose **Your data** to paste or upload a UTF-8 CSV up to 500 KB in either wide or long format.
 
@@ -125,11 +125,11 @@ Ref,2,4,8,5,3
 Test,1,3,5,7,6
 ```
 
-Select **Standard ordered scale**, **Just-About-Right (JAR)**, or **Relative-to-Reference**. On standard scales, anchor any product at zero or choose **Mean (zero-sum)** when no product is named `mean`. On JAR and relative scales, the middle category anchors ideal or reference at zero with symmetric category boundaries, so single-product studies are identified.
+Select **Hedonic or intensity**, **Just-About-Right (JAR)**, or **Relative to reference**. Hedonic and intensity ratings share one model (see [Choose a scale type](ratings.md#choose-a-scale-type)). On hedonic or intensity scales, anchor any product at zero or choose **Mean (zero-sum)** when no product is named `mean`. On JAR and relative scales, the middle category anchors ideal or reference at zero with symmetric category boundaries, so single-product studies are identified.
 
 Aggregate studies compute the frequentist MLE automatically with no sampler required, displaying a warning if ratings are separated or a boundary collapses. With at least two active subjects, check **Fit subject scale-usage variation** to fit hierarchical subject intercepts, or uncheck it to preview pooled aggregate MLE with an independence note. Install an optional sampler and choose **Run ratings model** to fit the Bayesian aggregate or hierarchical model. Once fitted, results, CSV exports, and reproducible code stay tied to the last completed run when inputs change.
 
-Both views show the plain-English interpretation, product locations with the ±δ band around zero, product summary, pairwise contrasts, and category boundaries aligned by exact `(left | right)` category cut even when MLE drops empty categories. JAR and relative scales also plot the expected category profile at ideal or reference. Bayesian multi-product fits add the probability-best (or closest-to-ideal) bar chart, pairwise superiority heatmap, convergence diagnostics, and between-subject SD when hierarchical. Open **Details** for ideal/reference proportions, subject scale-usage shifts, observed vs. predicted probabilities, the active data table, three CSV downloads, and runnable Python or R code. See the [ordered-category ratings guide](ratings.md) for model details.
+Both views show the plain-English interpretation, product locations with the ±δ band around zero, product summary, pairwise contrasts, and category boundaries aligned by exact `(left | right)` category cut even when MLE drops empty categories. JAR and relative scales also plot the expected category profile at ideal or reference. Bayesian multi-product fits add a bar chart of the chance each product rates highest (or is closest to ideal), the pairwise superiority heatmap, convergence diagnostics, and between-subject SD when hierarchical. Open **Details** for ideal/reference proportions, subject scale-usage shifts, observed vs. predicted probabilities, the active data table, three CSV downloads, and runnable Python or R code. See the [ordered-category ratings guide](ratings.md) for model details.
 
 ## Analyze a ranking study
 

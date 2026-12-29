@@ -87,6 +87,10 @@ test_that("likelihood interpretation reports valid tests and separates failure s
   expect_match(interpret(disconnected), "compare products across groups")
   fit <- ranking_mle(data, counts = c(12, 8))
   expect_match(interpret(fit), "p-value for equal product locations")
+  tiny <- fit
+  tiny$lrt_p <- 1.72e-15
+  expect_match(interpret(tiny), "is < 0.001.", fixed = TRUE)
+  expect_false(grepl("1.72e-15", interpret(tiny), fixed = TRUE))
   fit$dependency <- "free"
   expect_false(grepl("p-value", interpret(fit), fixed = TRUE))
   fit$converged <- FALSE
