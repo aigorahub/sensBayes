@@ -476,6 +476,7 @@ ui <- bslib::page_navbar(
              numericInput("hist_k", "Correct", 16, min = 0, max = 31),
              delta_ui("hist", 1.5)),
       uiOutput("hist_messages"), takeaway("hist_takeaway"),
+      uiOutput("hist_protocol_note"),
       uiOutput("hist_plot_frame"),
       tags$div(class = "dashboard-table history-table", tableOutput("hist_summary")),
       tags$p(class = "text-secondary", textOutput("hist_footnote", inline = TRUE)),
@@ -483,7 +484,7 @@ ui <- bslib::page_navbar(
         fields(numericInput("hist_safeguard", "Safeguard weight", 0.2,
                             min = 0, max = 0.5, step = 0.05), interval_ui("hist"),
                checkboxInput("hist_overlay", "Show historical prior curve", FALSE)),
-        textOutput("hist_sizing"), textOutput("hist_conflict_note"),
+        uiOutput("hist_noise_controls"), textOutput("hist_sizing"), textOutput("hist_conflict_note"),
         textOutput("hist_diagnostics"), uiOutput("hist_fit_messages"),
         tableOutput("hist_preview"), downloadButton("hist_csv", "Download historical comparison"),
         verbatimTextOutput("hist_code")))
@@ -562,6 +563,7 @@ dashboard_capture <- function(eval) {
       NULL
     }),
     warning = function(warning) {
+      if (dashboard_protocol_warning(conditionMessage(warning))) invokeRestart("muffleWarning")
       message <- sub(
         "^delta=(\\S+) is at or below the lower bound (\\S+) for d_prime\\. .*$",
         paste0("Smallest d′ that matters (\\1) is at or below the model’s lower bound (\\2). ",
@@ -935,10 +937,61 @@ server <- function(input, output, session) {
       weight
     }
   })
-  history_fit_for <- dashboard_history_cache(function(studies) {
-    dashboard_capture(function() sensBayes::prior_from_history(studies, robust_weight = 0))
+  history_archive <- reactive({
+    preset <- req(input$hist_preset)
+    if (preset != "Your data") return(list(preset))
+    if (identical(input$hist_csv_source, "file")) {
+      list(preset, "file", input$hist_upload$datapath)
+    } else list(preset, "paste", input$hist_paste)
   })
-  history_base <- reactive(history_fit_for(history_rows()))
+  history_noise_generation <- reactiveVal(0L)
+  observeEvent(history_archive(), {
+    history_noise_generation(history_noise_generation() + 1L)
+  }, priority = 100)
+  history_noise_id <- function(method) paste("hist_noise", history_noise_generation(), method, sep = "_")
+  history_noise_protocols <- reactive({
+    sources <- sort(unique(history_rows()$protocol))
+    method <- req(input$hist_method)
+    if (identical(sources, method)) character() else sort(unique(c(sources, method)))
+  })
+  output$hist_noise_controls <- renderUI({
+    protocols <- history_noise_protocols()
+    if (!length(protocols)) return(NULL)
+    tags$div(
+      tags$p(class = "text-secondary", paste(
+        "Higher values mean more perceptual noise from extra samples, fatigue,",
+        "or memory load. Only ratios matter."
+      )),
+      do.call(fields, lapply(protocols, function(method) {
+        id <- history_noise_id(method)
+        numericInput(id, paste(names(dashboard_protocols)[match(method, dashboard_protocols)], "noise"),
+                     isolate(input[[id]]) %||% 1, min = .25, max = 4, step = .05)
+      }))
+    )
+  })
+  history_noise <- reactive({
+    protocols <- history_noise_protocols()
+    weights <- vapply(protocols, function(method) {
+      value <- input[[history_noise_id(method)]] %||% 1
+      if (!is.finite(value) || value < .25 || value > 4) stop("Choose noise values from 0.25 to 4.")
+      as.numeric(value)
+    }, numeric(1L), USE.NAMES = FALSE)
+    dashboard_noise_items(stats::setNames(weights, protocols))
+  })
+  output$hist_protocol_note <- renderUI({
+    note <- dashboard_history_notice(history_rows()$protocol, req(input$hist_method), history_noise())
+    if (nzchar(note)) tags$p(class = "text-secondary", note)
+  })
+  history_fit_for <- dashboard_history_cache(function(key) {
+    dashboard_capture(function() {
+      if (is.null(key$noise)) sensBayes::prior_from_history(key$studies, robust_weight = 0) else
+        sensBayes::prior_from_history(key$studies, robust_weight = 0,
+                                    target_method = key$target, protocol_noise = key$noise)
+    })
+  })
+  history_base <- reactive(history_fit_for(list(
+    studies = history_rows(), target = req(input$hist_method), noise = history_noise()
+  )))
   history_fit <- reactive({
     fit <- history_base()
     if (!is.null(fit$value)) fit$value <- dashboard_history_safeguard(fit$value, history_safeguard())
@@ -947,15 +1000,15 @@ server <- function(input, output, session) {
   history_bare <- reactive(history_base()$value)
   history_sizing <- reactive(dashboard_history_study_size(
     req(history_bare()), req(input$hist_method), dashboard_positive_delta(input$hist_rope)
-  )) |> bindCache(history_rows(), input$hist_method, input$hist_rope, cache = "session")
-  history_ess <- reactive({
+  )) |> bindCache(history_rows(), input$hist_method, history_noise(), input$hist_rope, cache = "session")
+  history_ess <- reactive(dashboard_without_protocol_warning(function() {
     active <- req(history_fit()$value)
     bare <- req(history_bare())
     method <- req(input$hist_method)
     list(active = sensBayes::prior_ess(active$prior, method),
          bare = if (active$robust_weight == 0) sensBayes::prior_ess(active$prior, method) else
            sensBayes::prior_ess(bare$map_prior, method))
-  }) |> bindCache(history_rows(), history_safeguard(), input$hist_method, cache = "session")
+  })) |> bindCache(history_rows(), history_safeguard(), input$hist_method, history_noise(), cache = "session")
   history_analysis <- reactive({
     history <- req(history_fit()$value)
     method <- req(input$hist_method)
@@ -1043,7 +1096,7 @@ server <- function(input, output, session) {
   output$hist_csv <- download("historical-comparison", history_table)
   output$hist_code <- renderText(dashboard_history_code(
     history_rows(), history_safeguard(), input$hist_k, input$hist_n,
-    input$hist_method, input$hist_rope, input$hist_hdi
+    input$hist_method, input$hist_rope, input$hist_hdi, history_noise()
   ))
   planning_prior <- function(id, analysis) {
     label <- req(input[[paste0(id, "_family")]])
@@ -1054,7 +1107,15 @@ server <- function(input, output, session) {
         if (is.null(value)) stop("Fix the past tests CSV under Priors and protocols.")
         value
       } else return(prior_from_input(id))
-    result <- history_fit_for(studies)
+    method <- req(input$assurance_method)
+    matching <- identical(input$hist_preset, if (label == "Your past tests") "Your data" else preset)
+    noise <- NULL
+    if (matching) {
+      saved <- history_noise()
+      keys <- sort(unique(c(studies$protocol, method)))
+      if (all(keys %in% names(saved))) noise <- saved
+    }
+    result <- history_fit_for(list(studies = studies, target = method, noise = noise))
     if (is.null(result$value)) stop(paste(result$messages, collapse = " "))
     if (analysis) dashboard_history_safeguard(result$value, history_safeguard())$prior else
       result$value$map_prior
@@ -1121,8 +1182,15 @@ server <- function(input, output, session) {
   })
   output$assurance_note <- renderText({
     snapshot <- req(assurance_state())
+    opts <- snapshot$options
+    protocols <- unique(unlist(lapply(list(opts$design_prior, opts$analysis_prior), function(prior) {
+      if (inherits(prior, "sensbayes_prior") && !isTRUE(prior$history_noise_calibrated)) {
+        prior$history_protocols
+      }
+    })))
+    notice <- dashboard_history_notice(protocols, opts$method)
     if (is.null(snapshot$curve$frequentist)) {
-      return("This goal concerns interval width, so only Bayesian assurance is shown.")
+      return(trimws(paste("This goal concerns interval width, so only Bayesian assurance is shown.", notice)))
     }
     note <- sprintf("Both approaches test against d′ = %s, not guessing.",
                     dashboard_fmt_d(snapshot$options$delta))
@@ -1130,7 +1198,7 @@ server <- function(input, output, session) {
       note <- paste0(note, " Frequentist evaluates at the fixed mean d′ = ",
                      dashboard_fmt_d(snapshot$curve$design_mean), ".")
     }
-    note
+    trimws(paste(note, notice))
   })
   output$assurance_plot <- renderPlot({
     snapshot <- req(assurance_state())

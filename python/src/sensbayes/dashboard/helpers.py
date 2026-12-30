@@ -1851,17 +1851,62 @@ def generate_sample_size_code(options: Mapping[str, Any]) -> str:
     )
 
 
+def history_noise_items(values: Mapping[str, float]) -> tuple[tuple[str, float], ...]:
+    """An adjustment is active only when the entered noise levels differ."""
+    return tuple(sorted(values.items())) if len(set(values.values())) > 1 else ()
+
+
+def history_protocol_warning(message: Warning | str) -> bool:
+    return "assume equal perceptual noise (Ennis, 2012)" in str(message)
+
+
+def history_protocol_notice(
+    protocols: Sequence[str],
+    method: str,
+    noise_items: tuple[tuple[str, float], ...] = (),
+) -> str:
+    sources = sorted(set(protocols))
+    if not sources or sources == [method]:
+        return ""
+    label = PROTOCOLS_1D_LABELS[method]
+    if noise_items:
+        values = ", ".join(
+            f"{PROTOCOLS_1D_LABELS[key]} = {value:.2f}" for key, value in noise_items
+        )
+        return (
+            f"Past tests are adjusted to the {label} scale using your relative "
+            f"perceptual noise settings ({values})."
+        )
+    names = ", ".join(PROTOCOLS_1D_LABELS[key] for key in sources)
+    return (
+        f"Past tests use {names} while the current test uses {label}. "
+        "Equal perceptual noise across protocols is assumed unless adjusted in Details."
+    )
+
+
 @lru_cache(maxsize=24)
-def _dashboard_history_base(studies: tuple[Study, ...]) -> HistoricalPriorResult:
-    return _fit_historical_prior(studies, robust_weight=0.0)
+def _dashboard_history_base(
+    studies: tuple[Study, ...],
+    target_method: str | None = None,
+    noise_items: tuple[tuple[str, float], ...] = (),
+) -> HistoricalPriorResult:
+    return _fit_historical_prior(
+        studies,
+        robust_weight=0.0,
+        target_method=target_method if noise_items else None,
+        protocol_noise=dict(noise_items) if noise_items else None,
+    )
 
 
 def fit_dashboard_history(
-    studies: tuple[Study, ...], safeguard: float
+    studies: tuple[Study, ...],
+    safeguard: float,
+    target_method: str | None = None,
+    noise_items: tuple[tuple[str, float], ...] = (),
 ) -> tuple[HistoricalPriorResult, tuple[str, ...]]:
     if not math.isfinite(safeguard) or not 0 <= safeguard < 1:
         raise ValueError("Safeguard weight must be at least zero and less than one.")
-    base = _dashboard_history_base(studies)
+    base = _dashboard_history_base(studies, target_method, noise_items)
     history = (
         replace(
             base,
@@ -1878,17 +1923,29 @@ def fit_dashboard_history(
 
 @lru_cache(maxsize=64)
 def dashboard_history_ess(
-    studies: tuple[Study, ...], safeguard: float, protocol: str
+    studies: tuple[Study, ...],
+    safeguard: float,
+    protocol: str,
+    noise_items: tuple[tuple[str, float], ...] = (),
 ) -> PriorESSResult:
-    history, _ = fit_dashboard_history(studies, safeguard)
-    result = prior_ess(history.prior, protocol, return_details=True)
+    history, _ = fit_dashboard_history(studies, safeguard, protocol, noise_items)
+    with _warning_lock, warnings.catch_warnings():
+        warnings.filterwarnings(
+            "ignore", message="Historical protocols .* assume equal perceptual noise"
+        )
+        result = prior_ess(history.prior, protocol, return_details=True)
     assert isinstance(result, PriorESSResult)
     return result
 
 
 @lru_cache(maxsize=64)
-def history_study_size(studies: tuple[Study, ...], protocol: str, delta: float) -> str:
-    history, _ = fit_dashboard_history(studies, 0.0)
+def history_study_size(
+    studies: tuple[Study, ...],
+    protocol: str,
+    delta: float,
+    noise_items: tuple[tuple[str, float], ...] = (),
+) -> str:
+    history, _ = fit_dashboard_history(studies, 0.0, protocol, noise_items)
     curve = compute_assurance_curve(
         method=protocol,
         criterion="difference",
@@ -2086,11 +2143,18 @@ def generate_history_code(
     protocol: str,
     delta: float,
     level: float,
+    noise_items: tuple[tuple[str, float], ...] = (),
 ) -> str:
+    calibration = (
+        f", target_method={protocol!r}, protocol_noise={dict(noise_items)!r}"
+        if noise_items
+        else ""
+    )
     return (
         "from sensbayes import Prior, discrim_bayes, prior_from_history\n\n"
         f"studies = {list(studies)!r}\n"
-        f"history = prior_from_history(studies, robust_weight={safeguard!r})\n"
+        "history = prior_from_history(studies, "
+        f"robust_weight={safeguard!r}{calibration})\n"
         f"new_test = dict(correct={correct}, total={total}, method={protocol!r})\n"
         "conflict = history.evaluate_conflict(**new_test)\n"
         "priors = {'No history': Prior.half_normal(), "

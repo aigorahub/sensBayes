@@ -99,7 +99,9 @@ def _run_section(section: Callable[[], None]) -> None:
         except (ValueError, UnicodeError, ImportError, RuntimeError) as error:
             st.error(str(error))
     for message in dict.fromkeys(
-        _warning_text(warning.message) for warning in messages
+        _warning_text(warning.message)
+        for warning in messages
+        if not h.history_protocol_warning(warning.message)
     ):
         st.warning(message)
 
@@ -157,6 +159,7 @@ def _prior(
     default_scale: float = 1.5,
     on_change: Callable[[], None] | None = None,
     history_role: str | None = None,
+    history_method: str | None = None,
 ) -> Prior:
     historical = (
         *[f"{item} (synthetic)" for item in h.HISTORY_PRESETS],
@@ -174,7 +177,7 @@ def _prior(
     if history_role and family in historical:
         if family == "Your past tests" and _history_text()[1]:
             st.caption("Sample past tests. Replace them with your own CSV.")
-        return _historical_prior(family, history_role)
+        return _historical_prior(family, history_role, history_method)
     loc, scale, lower, upper = 0.0, default_scale, 0.0, 8.0
     if family in ("Normal", "TruncatedNormal"):
         loc = float(
@@ -487,7 +490,7 @@ def _history_editor() -> tuple[tuple[h.Study, ...], bool] | None:
     return (studies, sample) if studies else None
 
 
-def _historical_prior(family: str, role: str) -> Prior:
+def _historical_prior(family: str, role: str, method: str | None) -> Prior:
     name = family.removesuffix(" (synthetic)")
     if name in h.HISTORY_PRESETS:
         studies = h.HISTORY_PRESETS[name]
@@ -501,8 +504,59 @@ def _historical_prior(family: str, role: str) -> Prior:
     safeguard = (
         st.session_state.get("history-safeguard", 0.2) if role == "analysis" else 0.0
     )
-    history, _ = h.fit_dashboard_history(studies, safeguard)
+    preset = name if name in h.HISTORY_PRESETS else "Your data"
+    saved = st.session_state.get("history-calibration")
+    effective = ()
+    if saved and method is not None:
+        saved_preset, saved_studies, noise_items = saved
+        required = {row[2] for row in studies} | {method}
+        if (
+            saved_preset == preset
+            and saved_studies == studies
+            and required <= dict(noise_items).keys()
+        ):
+            effective = noise_items
+    history, _ = h.fit_dashboard_history(studies, safeguard, method, effective)
     return history.prior if role == "analysis" else history.map_prior
+
+
+def _history_noise(
+    preset: str,
+    studies: tuple[h.Study, ...],
+    method: str,
+) -> tuple[tuple[str, float], ...]:
+    archive = (preset, _history_text()[0] if preset == "Your data" else studies)
+    values = st.session_state.get("history-noise-values", {})
+    if st.session_state.get("history-noise-archive") != archive:
+        for key in h.PROTOCOLS_1D_LABELS:
+            st.session_state.pop(f"hist-noise-{key}", None)
+        st.session_state["history-noise-archive"] = archive
+        values = {}
+    protocols = {row[2] for row in studies}
+    active: dict[str, float] = {}
+    if protocols != {method}:
+        st.caption(
+            "Higher values mean more perceptual noise from extra samples, fatigue, "
+            "or memory load. Only ratios matter."
+        )
+        for key in sorted(protocols | {method}):
+            widget = f"hist-noise-{key}"
+            value = st.number_input(
+                f"{h.PROTOCOLS_1D_LABELS[key]} noise",
+                0.25,
+                4.0,
+                value=None if widget in st.session_state else values.get(key, 1.0),
+                step=0.05,
+                format="%.2f",
+                key=widget,
+            )
+            if value is None:
+                raise ValueError("Enter a noise value for each protocol.")
+            active[key] = float(value)
+    st.session_state["history-noise-values"] = {**values, **active}
+    noise_items = h.history_noise_items(active)
+    st.session_state["history-calibration"] = (preset, studies, noise_items)
+    return noise_items
 
 
 def _history(preset: str) -> None:
@@ -578,7 +632,8 @@ def _history(preset: str) -> None:
         st.session_state["history-safeguard"] = safeguard
         level = _interval("hist")
         overlay = st.checkbox("Show historical prior curve", key="hist_overlay")
-    history, messages = h.fit_dashboard_history(studies, safeguard)
+        noise_items = _history_noise(preset, studies, method)
+    history, messages = h.fit_dashboard_history(studies, safeguard, method, noise_items)
     conflict = history.evaluate_conflict(correct, total, method)
     none, guarded, bare = h.HISTORY_MODELS
     priors = {none: Prior.half_normal(), bare: history.map_prior}
@@ -592,12 +647,17 @@ def _history(preset: str) -> None:
     }
     table = h.history_table(fits, conflict, delta, level)
     active = (
-        h.dashboard_history_ess(studies, safeguard, method)
+        h.dashboard_history_ess(studies, safeguard, method, noise_items)
         if conflict.level != "strong"
         else None
     )
     with answers:
         _takeaway(h.history_takeaway(fits, conflict, delta, level), "history")
+        notice = h.history_protocol_notice(
+            tuple(history.source_protocols), method, noise_items
+        )
+        if notice:
+            st.caption(notice)
         chart = st.container()
         with st.container(key="history-table"):
             _table(table)
@@ -622,11 +682,13 @@ def _history(preset: str) -> None:
                     "widen the interval by allowing both explanations."
                 )
         else:
-            st.write(h.history_study_size(studies, method, delta))
+            st.write(h.history_study_size(studies, method, delta, noise_items))
         for message in messages:
             st.caption(message)
-        bare_ess = h.dashboard_history_ess(studies, 0.0, method)
-        with_ess = active or h.dashboard_history_ess(studies, safeguard, method)
+        bare_ess = h.dashboard_history_ess(studies, 0.0, method, noise_items)
+        with_ess = active or h.dashboard_history_ess(
+            studies, safeguard, method, noise_items
+        )
         st.write(
             f"MAP mean {history.map_summary['mean']:.4f}, "
             f"SD {history.map_summary['sd']:.4f}. "
@@ -646,7 +708,7 @@ def _history(preset: str) -> None:
         _download(table, "historical-comparison.csv", index=True)
         st.code(
             h.generate_history_code(
-                studies, safeguard, correct, total, method, delta, level
+                studies, safeguard, correct, total, method, delta, level, noise_items
             ),
             language=None,
         )
@@ -815,13 +877,19 @@ def _assurance() -> None:
         design_prior = st.checkbox("Design prior", key="assurance-design")
         design: Prior | float = (
             _prior(
-                "assurance-design-prior", "Design prior family", history_role="design"
+                "assurance-design-prior",
+                "Design prior family",
+                history_role="design",
+                history_method=method,
             )
             if design_prior
             else expected
         )
         analysis = _prior(
-            "assurance-analysis-prior", "Analysis prior", history_role="analysis"
+            "assurance-analysis-prior",
+            "Analysis prior",
+            history_role="analysis",
+            history_method=method,
         )
         n_min = int(st.number_input("Minimum n", 1, 500, 10, key="assurance-min"))
         target = float(
@@ -890,6 +958,16 @@ def _assurance() -> None:
                 mean = h.format_dprime(curve.design_mean)
                 note += f" Frequentist evaluates at the fixed mean d′ = {mean}."
             st.caption(note)
+
+        sources = {
+            method
+            for prior in (recorded["design_prior"], recorded["analysis_prior"])
+            if isinstance(prior, Prior) and not prior.history_noise_calibrated
+            for method in prior.history_protocols
+        }
+        notice = h.history_protocol_notice(tuple(sources), recorded["method"])
+        if notice:
+            st.caption(notice)
 
 
 @dataclass(frozen=True)

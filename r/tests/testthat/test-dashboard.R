@@ -2202,3 +2202,61 @@ test_that("Ratings preview preserves small positive weights and codegen preserve
     "Reference at d′ = 0"
   )
 })
+
+
+test_that("history calibration controls track the active archive and planning protocol", {
+  skip_on_cran()
+  skip_if_not_installed("shiny")
+  skip_if_not_installed("bslib")
+  app <- new.env(parent = globalenv())
+  sys.source(system.file("shiny", "app.R", package = "sensBayes"), envir = app)
+  app$dashboard_cmdstan_status <- function(...) list(available = FALSE, message = "Mock panel")
+  app$dashboard_ranking_cmdstan_status <- function(...) FALSE
+  shiny::testServer(app$server, {
+    session$setInputs(hist_preset = "Consistent category", hist_method = "tetrad",
+                      hist_n = 31, hist_k = 16, hist_rope = 1.5, hist_hdi = .95)
+    expect_length(history_noise_protocols(), 0)
+    session$setInputs(hist_method = "triangle")
+    expect_identical(history_noise_protocols(), c("tetrad", "triangle"))
+    expect_match(output$hist_protocol_note$html, "Equal perceptual noise across protocols")
+    change_noise <- function(method, value) {
+      do.call(session$setInputs, stats::setNames(list(value), history_noise_id(method)))
+    }
+    change_noise("triangle", 1.2)
+    expect_match(output$hist_protocol_note$html, "Past tests are adjusted")
+    expect_match(output$hist_code, "target_method")
+    result <- new.env()
+    withCallingHandlers(invisible(capture.output(eval(parse(text = output$hist_code), envir = result))),
+      warning = function(w) {
+        if (grepl("Historical mixture l1_error", conditionMessage(w), fixed = TRUE)) {
+          invokeRestart("muffleWarning")
+        }
+      })
+    expect_equal(result$history$map_summary, history_fit()$value$map_summary)
+    expect_equal(result$conflict, history_analysis()$value$conflict)
+    change_noise("tetrad", 1.2)
+    expect_null(history_noise())
+    expect_false(grepl("protocol_noise", output$hist_code, fixed = TRUE))
+    change_noise("tetrad", 1)
+    session$setInputs(assurance_method = "triangle",
+                      assurance_prior_family = "Consistent category (synthetic)")
+    expect_identical(planning_prior("assurance_prior", TRUE)$history_target_method, "triangle")
+    session$setInputs(assurance_method = "hexad")
+    expect_null(planning_prior("assurance_prior", TRUE)$history_target_method)
+    session$setInputs(hist_preset = "Your data", hist_paste = app$dashboard_history_sample)
+    expect_null(history_noise())
+    change_noise("tetrad", 1.2)
+    expect_false(is.null(history_noise()))
+    session$setInputs(hist_paste = sub("12,30,Triangle", "13,30,Triangle",
+                                      app$dashboard_history_sample, fixed = TRUE))
+    expect_null(history_noise())
+    expect_length(history_analysis()$messages, 0)
+    session$setInputs(hist_method = "duotrio")
+    change_noise("duotrio", 1.2)
+    session$setInputs(assurance_method = "triangle",
+                      assurance_prior_family = "Your past tests")
+    planned <- planning_prior("assurance_prior", TRUE)
+    expect_identical(planned$history_target_method, "triangle")
+    expect_true(planned$history_noise_calibrated)
+  })
+})
