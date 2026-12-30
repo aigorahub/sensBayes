@@ -9,6 +9,7 @@
 \alias{interpret.sensbayes_ranking_mle}
 \alias{interpret.sensbayes_ratings_fit}
 \alias{interpret.sensbayes_ratings_mle}
+\alias{interpret.sensbayes_protocol_noise}
 \title{Explain a sensBayes result in plain English}
 \usage{
 interpret(x, ...)
@@ -26,9 +27,11 @@ interpret(x, ...)
 \method{interpret}{sensbayes_ratings_fit}(x, delta = NULL, prob = NULL, ...)
 
 \method{interpret}{sensbayes_ratings_mle}(x, delta = NULL, prob = NULL, ...)
+
+\method{interpret}{sensbayes_protocol_noise}(x, delta = NULL, prob = NULL, ...)
 }
 \arguments{
-\item{x}{A fitted discrimination or ranking result, historical prior, or
+\item{x}{A fitted discrimination or ranking result, protocol calibration, historical prior, or
 prior conflict result.}
 
 \item{...}{Additional arguments passed to methods.}

@@ -262,7 +262,20 @@ prior_mixture <- function(components, weights) {
                  upper = max(vapply(atoms, "[[", numeric(1), "upper")),
                  is_nonnegative = all(vapply(atoms, "[[", logical(1), "is_nonnegative"))),
             class = "sensbayes_prior")
-  if (length(history_dims)) .mark_history_prior(mixture, history_dims[[1L]]) else mixture
+  if (!length(history_dims)) return(mixture)
+  historical <- Filter(function(prior) !is.null(.history_prior_dim(prior)), components)
+  fields <- function(name) lapply(historical, .history_field, name = name)
+  targets <- unique(unlist(fields("history_target_method")))
+  if (length(targets) > 1L) {
+    stop("Cannot mix historical priors with conflicting target_method values.", call. = FALSE)
+  }
+  target <- if (length(targets)) targets[[1L]]
+  protocols <- sort(unique(as.character(unlist(fields("history_protocols")))))
+  calibrated <- all(vapply(historical, function(prior) {
+    isTRUE(.history_field(prior, "history_noise_calibrated")) ||
+      (!is.null(target) && setequal(.history_field(prior, "history_protocols"), target))
+  }, logical(1L)))
+  .mark_history_prior(mixture, history_dims[[1L]], protocols, target, calibrated)
 }
 
 .prior_atoms <- function(prior) {

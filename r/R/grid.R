@@ -1705,6 +1705,34 @@ discrim_bayes <- function(
     dprime_bounds = NULL,
     tau_bounds = NULL,
     hdi_prob = 0.95, dim = 1L) {
+  if (inherits(dprime_prior, "sensbayes_prior") &&
+      (length(.history_field(dprime_prior, "history_protocols")) ||
+       !is.null(.history_field(dprime_prior, "history_target_method")))) {
+    .check_history_protocol(normalize_protocol(method), dprime_prior)
+  }
+  .discrim_bayes(correct, total, method, x1, n1, x2, n2, hits, n_a,
+                false_alarms, n_not_a, data, dprime_prior, tau_prior,
+                dprime_bounds, tau_bounds, hdi_prob, dim)
+}
+
+.discrim_bayes <- function(
+    correct = NULL,
+    total = NULL,
+    method = "triangle",
+    x1 = NULL,
+    n1 = NULL,
+    x2 = NULL,
+    n2 = NULL,
+    hits = NULL,
+    n_a = NULL,
+    false_alarms = NULL,
+    n_not_a = NULL,
+    data = NULL,
+    dprime_prior = NULL,
+    tau_prior = NULL,
+    dprime_bounds = NULL,
+    tau_bounds = NULL,
+    hdi_prob = 0.95, dim = 1L) {
   if (!is.numeric(hdi_prob) || length(hdi_prob) != 1L ||
       !is.finite(hdi_prob) || hdi_prob <= 0 || hdi_prob >= 1) {
     stop("`hdi_prob` must be a single finite number strictly between 0 and 1.", call. = FALSE)
@@ -1727,7 +1755,7 @@ discrim_bayes <- function(
 
     if (dp_prior$family == "mixture") {
       return(.mixture_fit(dp_prior, NULL, bounds, NULL, hdi_prob,
-        function(d, t, db, tb) discrim_bayes(k, n, method = canon,
+        function(d, t, db, tb) .discrim_bayes(k, n, method = canon,
                                              dprime_prior = d, dprime_bounds = db, dim = dim)))
     }
     sol <- .solve_1d_grid(k, n, canon, dp_prior, bounds[1L], bounds[2L], dim)
@@ -1841,12 +1869,12 @@ discrim_bayes <- function(
   if (dp_prior$family == "mixture" || t_prior$family == "mixture") {
     solve <- function(d, t, db, tb) {
       if (canon == "anota") {
-        discrim_bayes(method = canon, hits = c0, n_a = c0 + c1,
+        .discrim_bayes(method = canon, hits = c0, n_a = c0 + c1,
                       false_alarms = c2, n_not_a = c2 + c3,
                       dprime_prior = d, tau_prior = t, dprime_bounds = db, tau_bounds = tb)
       } else {
         counts <- if (canon == "samediff") c(c0, c1, c2, c3) else c(c0, c1, c2)
-        discrim_bayes(method = canon, data = counts, dprime_prior = d, tau_prior = t, dim = dim,
+        .discrim_bayes(method = canon, data = counts, dprime_prior = d, tau_prior = t, dim = dim,
                       dprime_bounds = db, tau_bounds = tb)
       }
     }
