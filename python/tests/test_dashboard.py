@@ -3082,13 +3082,22 @@ def test_history_calibration_cache_and_generated_code():
     noise = h.history_noise_items({"triangle": 1.2, "tetrad": 1.0})
     fit, _ = h.fit_dashboard_history(rows, 0.2, "triangle", noise)
     base, _ = h.fit_dashboard_history(rows, 0.2, "triangle")
+    base_hex, _ = h.fit_dashboard_history(rows, 0.2, "hexad")
     with_safeguard, _ = h.fit_dashboard_history(rows, 0.25, "triangle", noise)
     assert fit.map_prior is with_safeguard.map_prior
+    assert base.map_prior is base_hex.map_prior
     assert fit.noise_calibrated and not base.noise_calibrated
     assert fit.map_summary != base.map_summary
     assert "Tetrad = 1.00, Triangle = 1.20" in h.history_protocol_notice(
         ("tetrad",), "triangle", noise
     )
+    adjusted_plan = h.planning_protocol_notice((fit.prior,), "triangle")
+    assert "adjusted to the Triangle scale" in adjusted_plan
+    assert "Priors and protocols" in adjusted_plan
+    unadjusted_plan = h.planning_protocol_notice((base.prior,), "hexad")
+    assert "Equal perceptual noise is assumed" in unadjusted_plan
+    assert "choose Hexad in Priors and protocols" in unadjusted_plan
+    assert h.planning_protocol_notice((base.prior,), "tetrad") == ""
     with warnings.catch_warnings():
         warnings.filterwarnings("ignore", message="Historical mixture l1_error")
         code = h.generate_history_code(rows, 0.2, 16, 31, "triangle", 1.5, 0.95, noise)
@@ -3125,6 +3134,17 @@ def test_apptest_history_noise_resets_and_refits_sample_size(monkeypatch):
     app.button(key="assurance-compute").click().run()
     prior = app.session_state["assurance-result"][0]["analysis_prior"]
     assert prior.history_target_method == "triangle"
+    assert any(
+        "adjusted to the Triangle scale" in c.value
+        and "Priors and protocols" in c.value
+        for c in app.caption
+    )
+    app.selectbox(key="assurance-method").set_value("hexad").run()
+    app.button(key="assurance-compute").click().run()
+    assert any(
+        "choose Hexad in Priors and protocols" in c.value for c in app.caption
+    )
+    app.selectbox(key="assurance-method").set_value("triangle").run()
     app.selectbox(key="hist_preset").set_value("Your data").run()
     assert app.number_input(key="hist-noise-tetrad").value == 1.0
     assert app.number_input(key="hist-noise-triangle").value == 1.0

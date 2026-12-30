@@ -302,11 +302,12 @@ def _study_edges(
             for drop in (1.0, 4.0, 12.0, 36.0):
 
                 def objective(d: float) -> float:
-                    return float(
+                    val = float(
                         _study_log_kernel(np.array([d * scale]), k, n, method, dim)[0]
                         - center
                         + drop
                     )
+                    return val if math.isfinite(val) else -1e300
 
                 if objective(endpoint) < 0.0:
                     points = sorted((mode, endpoint))
@@ -382,14 +383,24 @@ def _pooled_hyper_edges(
             for m, (k, n) in totals.items()
         )
 
+    def neg_pooled(d: float) -> float:
+        val = pooled(d)
+        return -val if math.isfinite(val) else 1e300
+
     optimum = optimize.minimize_scalar(
-        lambda d: -pooled(d), bounds=(0, 8), method="bounded", options={"xatol": 1e-12}
+        neg_pooled, bounds=(0, 8), method="bounded", options={"xatol": 1e-12}
     )
-    center = max((0.0, float(optimum.x), 8.0), key=pooled)
+    center = max(
+        (0.0, float(optimum.x), 8.0),
+        key=lambda d: v if math.isfinite(v := pooled(d)) else -math.inf,
+    )
     peak = pooled(center)
+    if not math.isfinite(peak):
+        raise ValueError("protocol_noise produces an unresolved likelihood on [0, 8]")
 
     def drop(d: float) -> float:
-        return pooled(d) - peak + 2.0
+        val = pooled(d)
+        return val - peak + 2.0 if math.isfinite(val) else -1e300
 
     wings = [
         abs(optimize.brentq(drop, *sorted((center, end)), xtol=1e-14) - center) / 2
@@ -461,7 +472,21 @@ def _fit_hyperposterior(
 ) -> _HyperFit:
     counts = Counter(studies)
     unique = list(counts)
-    edges, _ = _study_edges(tuple(unique), dim, scales)
+    edges, modes = _study_edges(tuple(unique), dim, scales)
+    peaks = np.array(
+        [
+            float(
+                _study_log_kernel(
+                    np.array([mode * (1.0 if scales is None else scales[m])]),
+                    k,
+                    n,
+                    m,
+                    dim,
+                )[0]
+            )
+            for (k, n, m), mode in zip(unique, modes, strict=True)
+        ]
+    )
     mu_extra, sig_extra = _pooled_hyper_edges(counts, dim, scales)
     mu = _hyper_axis(mu_prior, _MU_EDGES, mu_extra, order)
     sig = _hyper_axis(sig_prior, _SIG_EDGES, sig_extra, order)
@@ -477,7 +502,12 @@ def _fit_hyperposterior(
 
     def likelihood(block: slice) -> tuple[FloatArray, FloatArray, FloatArray]:
         values = np.stack([_count_kernel(k, n, *basis[m]) for k, n, m in unique[block]])
-        values -= np.max(values, axis=1, keepdims=True)
+        row_max = np.max(values, axis=1)
+        if not np.all(np.isfinite(row_max)) or np.any(peaks[block] - row_max > 700.0):
+            raise ValueError(
+                "protocol_noise produces an unresolved likelihood on [0, 8]"
+            )
+        values -= row_max[:, None]
         envelope = np.max(values, axis=0)
         centered = values - envelope
         return envelope, centered, np.exp(centered)
@@ -815,6 +845,13 @@ def _fit_historical_prior(
     )
     if target is not None:
         _check_history_protocol(target, vague, stacklevel=4)
+    else:
+        if vague.history_target_method is not None:
+            raise ValueError(
+                "Set target_method explicitly when robust_prior targets a protocol"
+            )
+        if len(sources) == 1:
+            _check_history_protocol(next(iter(sources)), vague, stacklevel=4)
     mu = _BASE_MU if mu_prior is None else mu_prior
     sigma = _BASE_SIG if sigma_prior is None else sigma_prior
     is_uncertain = isinstance(protocol_noise, ProtocolNoiseResult)
@@ -1124,6 +1161,34 @@ def asymptotic_isopower_limit(
     return (tgt_eff / ref_eff) ** (1 / ref_order) if ref_order == tgt_order else None
 
 
+def _chance_gain(dprime: float, method: str, dim: int) -> float:
+    pg = p_guess(method)
+    if dprime <= 1e-3:
+        order, eff = _efficacy(method, dim)
+        lead = eff * math.sqrt(pg * (1.0 - pg))
+        if method == "threeafc":
+            return lead * dprime + (1.0 / (4.0 * math.pi * math.sqrt(3.0))) * dprime**2
+        if method == "twoafc":
+            return lead * dprime - (lead / 12.0) * dprime**3
+        return lead * (dprime**order)
+    return float(psi(dprime, method, dim)) - pg
+
+
+def _invert_small_gain(goal: float, method: str, dim: int) -> float:
+    pg = p_guess(method)
+    order, eff = _efficacy(method, dim)
+    lead = eff * math.sqrt(pg * (1.0 - pg))
+    if method == "threeafc":
+        quad = 1.0 / (4.0 * math.pi * math.sqrt(3.0))
+        return 2.0 * goal / (lead + math.sqrt(lead * lead + 4.0 * quad * goal))
+    if method == "twoafc":
+        d = goal / lead
+        for _ in range(3):
+            d = goal / (lead * (1.0 - d * d / 12.0))
+        return d
+    return float((goal / lead) ** (1.0 / order))
+
+
 def isopower_threshold(
     reference: str, target: str, dprime: float = 1.0, dim: int = 1
 ) -> float | None:
@@ -1138,18 +1203,27 @@ def isopower_threshold(
     validate_dim(dim, tgt)
     if not isinstance(dprime, Real) or isinstance(dprime, bool) or not 0 < dprime <= 8:
         raise ValueError("dprime must be finite and in (0, 8]")
-    if p_guess(ref) != p_guess(tgt):
+    pg = p_guess(ref)
+    if pg != p_guess(tgt):
         return None
-    if dprime < 1e-4:
-        ref_order, ref_eff = _efficacy(ref, dim)
-        tgt_order, tgt_eff = _efficacy(tgt, dim)
-        factor = (tgt_eff / ref_eff) ** (1 / tgt_order)
-        exponent = 1 - ref_order / tgt_order
-        return (
-            factor / dprime ** (-exponent)
-            if exponent < 0
-            else factor * dprime**exponent
+    if ref == tgt:
+        return 1.0
+    gain_ref = _chance_gain(dprime, ref, dim)
+    if gain_ref <= 0.5 * (1.0 - pg):
+        small_cap = _chance_gain(1e-3, tgt, dim)
+        if gain_ref <= small_cap:
+            return dprime / _invert_small_gain(gain_ref, tgt, dim)
+        if _chance_gain(8.0, tgt, dim) < gain_ref:
+            raise ValueError(
+                "Matched target d-prime exceeds the calibrated [0, 8] domain"
+            )
+        log_d = optimize.brentq(
+            lambda u: _chance_gain(math.exp(u), tgt, dim) - gain_ref,
+            math.log(1e-3),
+            math.log(8.0),
+            xtol=1e-14,
         )
+        return dprime / math.exp(log_d)
     goal = float(log1m_psi(dprime, ref, dim))
 
     def difference(d: float) -> float:
@@ -1300,6 +1374,31 @@ def _paired_counts(
     return tuple(parsed)
 
 
+def _support_segments(prior: Prior, lo: float, hi: float) -> list[tuple[float, float]]:
+    clipped = [
+        (a, b) for atom, _ in prior._atoms() for a, b in [atom._clip(lo, hi)] if b > a
+    ]
+    if not clipped:
+        return []
+    eps = float(np.finfo(float).eps)
+    pts = sorted({x for a, b in clipped for x in (a, b)})
+    segments: list[tuple[float, float]] = []
+    for left, right in zip(pts[:-1], pts[1:], strict=True):
+        if right - left <= 16.0 * eps * max(1.0, abs(left), abs(right)):
+            continue
+        mid = 0.5 * (left + right)
+        if any(a <= mid <= b for a, b in clipped):
+            segments.append((left, right))
+    return segments
+
+
+def _cond_logpdf(
+    prior: Prior, x: FloatArray, lo: float, hi: float, z_m: float, rem_m: float
+) -> FloatArray:
+    z_d, val = prior._density_parts(x, lo, hi)
+    return np.asarray(val + _quadratic_difference(z_d, z_m) - rem_m)
+
+
 def _peak_and_cuts(
     kernel: Callable[[float], float],
     lo: float,
@@ -1308,24 +1407,39 @@ def _peak_and_cuts(
     *,
     knots: Sequence[float] = (),
 ) -> tuple[float, list[float]]:
-    candidates = sorted({lo, hi, *(x for x in seeds if lo < x < hi)})
+    eps = float(np.finfo(float).eps)
+    candidates = sorted({lo, hi, 0.5 * (lo + hi), *(x for x in seeds if lo < x < hi)})
     values = [kernel(x) for x in candidates]
-    j = int(np.argmax(values))
+    finite = [i for i, v in enumerate(values) if math.isfinite(v)]
+    if not finite:
+        return 0.5 * (lo + hi), [lo, hi, *knots]
+    j = max(finite, key=values.__getitem__)
     a, b = candidates[max(0, j - 1)], candidates[min(j + 1, len(candidates) - 1)]
-    optimum = optimize.minimize_scalar(
-        lambda x: -kernel(float(x)),
-        bounds=(a, b),
-        method="bounded",
-        options={"xatol": 1e-13},
-    )
-    peak = max((candidates[j], float(optimum.x)), key=kernel)
-    value = kernel(peak)
+    peak = candidates[j]
+    value = values[j]
+    if b - a > 16.0 * eps * max(1.0, abs(a), abs(b)):
+
+        def neg_kernel(x: float) -> float:
+            v = kernel(float(x))
+            return -v if math.isfinite(v) else 1e300
+
+        optimum = optimize.minimize_scalar(
+            neg_kernel,
+            bounds=(a, b),
+            method="bounded",
+            options={"xatol": 1e-13},
+        )
+        opt_x = float(optimum.x)
+        opt_v = kernel(opt_x)
+        if math.isfinite(opt_v) and opt_v > value:
+            peak, value = opt_x, opt_v
     cuts = [peak]
     for endpoint in (lo, hi):
         for drop in (1.0, 4.0, 12.0, 36.0):
 
             def root(x: float) -> float:
-                return kernel(x) - value + drop
+                v = kernel(x)
+                return v - value + drop if math.isfinite(v) else -1e300
 
             if endpoint != peak and root(endpoint) < 0:
                 cuts.append(
@@ -1397,9 +1511,11 @@ def _paired_log_posterior(
     hi: float,
 ) -> tuple[Callable[[float], float], list[float]]:
     ref_link, tgt_link = _link_scalar(ref, dim), _link_scalar(tgt, dim)
-    inner = _merge_edges([*_D_EDGES, *_prior_panel_edges(dp, 0.0, 8.0)])
-    dp_mass = dp._log_mass_inside(0.0, 8.0)
-    lp_mass = lp._log_mass_inside(lo, hi)
+    dp_edges = _prior_panel_edges(dp, 0.0, 8.0)
+    inner = _merge_edges([*_D_EDGES, *dp_edges])
+    dp_segments = _support_segments(dp, 0.0, 8.0)
+    dp_z, dp_rem = dp._interval_mass_parts(0.0, 8.0)
+    lp_z, lp_rem = lp._interval_mass_parts(lo, hi)
     unique = Counter(rows)
 
     def estimate(k: int, n: int, link: Callable[[float], tuple[float, float]]) -> float:
@@ -1418,7 +1534,7 @@ def _paired_log_posterior(
 
     @lru_cache(maxsize=4096)
     def log_post(u: float) -> float:
-        log_prior = float(lp.logpdf(u)) - lp_mass
+        log_prior = float(_cond_logpdf(lp, np.array([u]), lo, hi, lp_z, lp_rem)[0])
         if not math.isfinite(log_prior):
             return log_prior
         scale_ref, scale_tgt = math.exp(u / 2), math.exp(-u / 2)
@@ -1426,10 +1542,15 @@ def _paired_log_posterior(
         for (k, n, j, m), multiplicity in unique.items():
             a, b = modes[k, n, j, m]
 
-            def ll(g: float) -> float:
+            def integrand(g: float) -> float:
+                dp_val = float(
+                    _cond_logpdf(dp, np.array([g]), 0.0, 8.0, dp_z, dp_rem)[0]
+                )
+                if not math.isfinite(dp_val):
+                    return dp_val
                 pr, qr = ref_link(g * scale_ref)
                 pt, qt = tgt_link(g * scale_tgt)
-                return math.fsum(
+                return dp_val + math.fsum(
                     (
                         k * math.log(pr) if k else 0.0,
                         (n - k) * qr if k < n else 0.0,
@@ -1438,13 +1559,22 @@ def _paired_log_posterior(
                     )
                 )
 
-            _, cuts = _peak_and_cuts(ll, 0.0, 8.0, (a / scale_ref, b / scale_tgt))
-            edges = _merge_edges([*inner, *cuts])
+            all_cuts: list[float] = []
+            for seg_lo, seg_hi in dp_segments:
+                seg_seeds = [
+                    x
+                    for x in (a / scale_ref, b / scale_tgt, *dp_edges)
+                    if seg_lo < x < seg_hi
+                ]
+                _, cuts = _peak_and_cuts(integrand, seg_lo, seg_hi, seg_seeds)
+                all_cuts.extend(cuts)
+            edges = _merge_edges([*inner, *all_cuts])
             g, w = _composite_nodes(edges, _GL32_X, _GL32_W)
             ll_grid = _study_log_kernel(g * scale_ref, k, n, ref, dim)
             ll_grid += _study_log_kernel(g * scale_tgt, j, m, tgt, dim)
-            integral = special.logsumexp(ll_grid + dp.logpdf(g) + np.log(w))
-            values.append(multiplicity * (float(integral) - dp_mass))
+            dp_log = _cond_logpdf(dp, g, 0.0, 8.0, dp_z, dp_rem)
+            integral = special.logsumexp(ll_grid + dp_log + np.log(w))
+            values.append(multiplicity * float(integral))
         return log_prior + math.fsum(values)
 
     return log_post, seeds
@@ -1498,13 +1628,38 @@ def compare_protocols(
         )
     if not math.isfinite(lp._log_mass_inside(lo, hi)):
         raise ValueError("log_ratio_prior must have positive mass within ratio_bounds")
+    if not _support_segments(dp, 0.0, 8.0):
+        raise ValueError("dprime_prior support on [0, 8] is unresolved at float64")
+    lp_segments = _support_segments(lp, lo, hi)
+    if not lp_segments:
+        raise ValueError("ratio_bounds are unresolved at float64 resolution")
 
     log_post, seeds = _paired_log_posterior(rows, ref, tgt, dim, dp, lp, lo, hi)
-    base = [*np.linspace(lo, hi, 17), *_prior_panel_edges(lp, lo, hi)]
-    search = _merge_edges([*base, *(s for s in seeds if lo < s < hi)])
-    centers = (search[1:] + search[:-1]) / 2
-    mode, cuts = _peak_and_cuts(log_post, lo, hi, [*search, *centers])
-    edges = _merge_edges([*base, *cuts])
+    lp_edges = _prior_panel_edges(lp, lo, hi)
+    base = [*np.linspace(lo, hi, 17), *lp_edges]
+    all_cuts: list[float] = []
+    mode = lp_segments[0][0]
+    best_peak = -math.inf
+    for seg_lo, seg_hi in lp_segments:
+        seg_grid = _merge_edges(
+            [
+                seg_lo,
+                seg_hi,
+                *np.linspace(seg_lo, seg_hi, 9),
+                *(x for x in (*lp_edges, *seeds) if seg_lo < x < seg_hi),
+            ]
+        )
+        seg_centers = (seg_grid[1:] + seg_grid[:-1]) / 2
+        seg_mode, seg_cuts = _peak_and_cuts(
+            log_post, seg_lo, seg_hi, [*seg_grid, *seg_centers]
+        )
+        all_cuts.extend(seg_cuts)
+        seg_val = log_post(seg_mode)
+        if math.isfinite(seg_val) and seg_val > best_peak:
+            mode, best_peak = seg_mode, seg_val
+    edges = _merge_edges([*base, *all_cuts])
+    if len(edges) < 2 or not np.all(np.diff(edges) > 0):
+        raise ValueError("ratio_bounds are unresolved at float64 resolution")
     u, w = _composite_nodes(edges, _GL32_X, _GL32_W)
     log_density = np.array([log_post(float(v)) for v in u])
     peak = log_post(mode)
@@ -1619,6 +1774,11 @@ def _noise_settings(
         for value in (*relative.values(), *(8 * value for value in scales.values()))
     ):
         raise ValueError("protocol_noise implies unrepresentable transfer scales")
+    if any(
+        not math.isfinite(float(log1m_psi(8.0 * scales[key], key, dim)))
+        for key in methods
+    ):
+        raise ValueError("protocol_noise produces an unresolved likelihood on [0, 8]")
     return target, {key: relative[key] for key in sorted(methods)}, scales
 
 

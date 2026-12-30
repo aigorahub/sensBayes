@@ -174,7 +174,10 @@
     local <- mode
     for (endpoint in setdiff(c(0, 8), mode)) {
       for (drop in c(1, 4, 12, 36)) {
-        objective <- function(d) .history_log_kernel(scale * d, k, n, method, dim) - center + drop
+        objective <- function(d) {
+          val <- .history_log_kernel(scale * d, k, n, method, dim) - center + drop
+          if (is.finite(val)) val else -1e300
+        }
         if (objective(endpoint) < 0) {
           local <- c(local, stats::uniroot(objective, sort(c(mode, endpoint)), tol = 1e-15)$root)
         }
@@ -228,11 +231,21 @@
     x <- if (is.null(scales)) d else d * scales[[methods[i]]]
     .history_log_kernel(x, k[i, 1L], n[i, 1L], methods[i], dim)
   }, numeric(1L)))
-  center <- stats::optimize(pooled, c(0, 8), maximum = TRUE, tol = 1e-12)$maximum
+  safe_pooled <- function(d) {
+    val <- pooled(d)
+    if (is.finite(val)) val else -1e300
+  }
+  center <- stats::optimize(safe_pooled, c(0, 8), maximum = TRUE, tol = 1e-12)$maximum
   candidates <- c(0, center, 8)
-  center <- candidates[which.max(vapply(candidates, pooled, numeric(1L)))]
+  center <- candidates[which.max(vapply(candidates, safe_pooled, numeric(1L)))]
   peak <- pooled(center)
-  drop <- function(d) pooled(d) - peak + 2
+  if (!is.finite(peak)) {
+    stop("protocol_noise produces an unresolved likelihood on [0, 8].", call. = FALSE)
+  }
+  drop <- function(d) {
+    val <- pooled(d)
+    if (is.finite(val)) val - peak + 2 else -1e300
+  }
   wings <- numeric()
   for (end in setdiff(c(0, 8), center)) {
     if (drop(end) < 0) {
@@ -277,6 +290,11 @@
   distinct <- unique(studies)
   counts <- tabulate(ids, nrow(distinct))
   panels <- .history_study_edges(distinct, dim, scales)
+  peaks <- vapply(seq_len(nrow(distinct)), function(i) {
+    m <- distinct$protocol[i]
+    scale <- if (is.null(scales)) 1 else scales[[m]]
+    .history_log_kernel(panels$modes[i] * scale, distinct$correct[i], distinct$total[i], m, dim)
+  }, numeric(1L))
   extra <- .history_pooled_edges(distinct, counts, dim, scales)
   base_mu <- prior_truncated_normal(0, 2, -4, 8)
   base_sigma <- prior_truncated_normal(0, 1, 0.02, 4)
@@ -296,7 +314,11 @@
       rule <- basis[[distinct$protocol[i]]]
       .history_count_kernel(distinct$correct[i], distinct$total[i], rule$yes, rule$no)
     }, numeric(length(grid$x)))
-    ll <- sweep(ll, 2L, apply(ll, 2L, max), "-")
+    col_max <- apply(ll, 2L, max)
+    if (any(!is.finite(col_max)) || any(peaks[block] - col_max > 700)) {
+      stop("protocol_noise produces an unresolved likelihood on [0, 8].", call. = FALSE)
+    }
+    ll <- sweep(ll, 2L, col_max, "-")
     envelope <- if (ncol(ll) == 1L) ll[, 1L] else ll[cbind(seq_len(nrow(ll)),
       max.col(ll, ties.method = "first"))]
     centered <- ll - envelope
@@ -547,7 +569,14 @@ prior_from_history <- function(studies, method = NULL, mu_prior = NULL,
   source_protocols <- stats::setNames(as.integer(sources), names(sources))
   settings <- .history_noise_settings(names(sources), target_method, protocol_noise, dim)
   target <- settings$target
-  if (!is.null(target)) .check_history_protocol(target, robust_prior)
+  if (!is.null(target)) {
+    .check_history_protocol(target, robust_prior)
+  } else {
+    if (!is.null(.history_field(robust_prior, "history_target_method"))) {
+      stop("Set target_method explicitly when robust_prior targets a protocol.", call. = FALSE)
+    }
+    if (length(sources) == 1L) .check_history_protocol(names(sources)[[1L]], robust_prior)
+  }
   uncertain <- inherits(protocol_noise, "sensbayes_protocol_noise")
   if (uncertain && !identical(names(sources), target)) {
     transfer <- .history_uncertain_transfer(rows, mu_prior, sigma_prior, dim, protocol_noise,
@@ -808,6 +837,34 @@ summary.sensbayes_prior_conflict <- function(object, ...) {
   c(order, lead / sqrt(pg * (1 - pg)))
 }
 
+.history_chance_gain <- function(dprime, method, dim) {
+  pg <- p_guess(method)
+  if (dprime <= 1e-3) {
+    eff <- .history_efficacy(method, dim)
+    lead <- eff[2L] * sqrt(pg * (1 - pg))
+    if (method == "threeafc") return(lead * dprime + (1 / (4 * pi * sqrt(3))) * dprime^2)
+    if (method == "twoafc") return(lead * dprime - (lead / 12) * dprime^3)
+    return(lead * dprime^eff[1L])
+  }
+  psi(dprime, method, dim) - pg
+}
+
+.history_invert_small_gain <- function(goal, method, dim) {
+  pg <- p_guess(method)
+  eff <- .history_efficacy(method, dim)
+  lead <- eff[2L] * sqrt(pg * (1 - pg))
+  if (method == "threeafc") {
+    quad <- 1 / (4 * pi * sqrt(3))
+    return(2 * goal / (lead + sqrt(lead^2 + 4 * quad * goal)))
+  }
+  if (method == "twoafc") {
+    d <- goal / lead
+    for (i in 1:3) d <- goal / (lead * (1 - d^2 / 12))
+    return(d)
+  }
+  (goal / lead)^(1 / eff[1L])
+}
+
 #' Compare protocol power at a fixed sensitivity or near chance
 #'
 #' The finite-sensitivity threshold assumes equal trial counts and significance
@@ -832,11 +889,21 @@ isopower_threshold <- function(reference, target, dprime = 1.0, dim = 1L) {
       !is.finite(dprime) || dprime <= 0 || dprime > 8) {
     stop("dprime must be finite and in (0, 8].", call. = FALSE)
   }
-  if (p_guess(ref) != p_guess(tgt)) return(NULL)
-  if (dprime < 1e-4) {
-    a <- .history_efficacy(ref, dim)
-    b <- .history_efficacy(tgt, dim)
-    return((b[2L] / a[2L])^(1 / b[1L]) * dprime^(1 - a[1L] / b[1L]))
+  pg <- p_guess(ref)
+  if (pg != p_guess(tgt)) return(NULL)
+  if (ref == tgt) return(1)
+  gain_ref <- .history_chance_gain(dprime, ref, dim)
+  if (gain_ref <= 0.5 * (1 - pg)) {
+    small_cap <- .history_chance_gain(1e-3, tgt, dim)
+    if (gain_ref <= small_cap) return(dprime / .history_invert_small_gain(gain_ref, tgt, dim))
+    if (.history_chance_gain(8, tgt, dim) < gain_ref) {
+      stop("Matched target d-prime exceeds the calibrated [0, 8] domain.", call. = FALSE)
+    }
+    log_d <- stats::uniroot(
+      function(u) .history_chance_gain(exp(u), tgt, dim) - gain_ref,
+      c(log(1e-3), log(8)), tol = 1e-14
+    )$root
+    return(dprime / exp(log_d))
   }
   goal <- log1m_psi(dprime, ref, dim)
   objective <- function(d) log1m_psi(d, tgt, dim) - goal
@@ -859,18 +926,57 @@ asymptotic_isopower_limit <- function(reference, target, dim = 1L) {
   (b[2L] / a[2L])^(1 / a[1L])
 }
 
+.prior_support_segments <- function(prior, bounds) {
+  atoms <- .prior_atoms(prior)$components
+  clipped <- Filter(function(b) b[2L] > b[1L], lapply(atoms, .prior_clip, bounds = bounds))
+  if (!length(clipped)) return(list())
+  pts <- sort(unique(unlist(clipped)))
+  segments <- list()
+  for (i in seq_len(length(pts) - 1L)) {
+    left <- pts[i]
+    right <- pts[i + 1L]
+    if (right - left <= 16 * .Machine$double.eps * max(1, abs(left), abs(right))) next
+    mid <- 0.5 * (left + right)
+    if (any(vapply(clipped, function(b) b[1L] <= mid && mid <= b[2L], logical(1L)))) {
+      segments[[length(segments) + 1L]] <- c(left, right)
+    }
+  }
+  segments
+}
+
+.prior_cond_logpdf <- function(x, prior, bounds, mass_parts) {
+  parts <- .prior_density_parts(x, prior, bounds)
+  parts$log_density + .prior_quadratic_difference(parts$z, mass_parts[1L]) - mass_parts[2L]
+}
+
 .calibration_peak <- function(kernel, lo, hi, seeds) {
-  clip <- function(x) max(-.Machine$double.xmax, kernel(x))
-  candidates <- sort(unique(c(lo, hi, seeds[seeds > lo & seeds < hi])))
-  j <- which.max(vapply(candidates, clip, numeric(1L)))
+  clip <- function(x) {
+    val <- kernel(x)
+    if (is.finite(val)) val else -1e300
+  }
+  candidates <- sort(unique(c(lo, hi, 0.5 * (lo + hi), seeds[seeds > lo & seeds < hi])))
+  raw_vals <- vapply(candidates, kernel, numeric(1L))
+  finite_idx <- which(is.finite(raw_vals))
+  if (!length(finite_idx)) return(list(mode = 0.5 * (lo + hi), cuts = c(lo, hi)))
+  j <- finite_idx[which.max(raw_vals[finite_idx])]
   in_range <- candidates[c(max(1L, j - 1L), min(j + 1L, length(candidates)))]
-  mode <- stats::optimize(clip, in_range, maximum = TRUE, tol = 1e-13)$maximum
-  if (clip(candidates[j]) > clip(mode)) mode <- candidates[j]
-  value <- kernel(mode)
+  mode <- candidates[j]
+  value <- raw_vals[j]
+  if (diff(in_range) > 16 * .Machine$double.eps * max(1, abs(in_range))) {
+    opt <- stats::optimize(clip, in_range, maximum = TRUE, tol = 1e-13)$maximum
+    opt_val <- kernel(opt)
+    if (is.finite(opt_val) && opt_val > value) {
+      mode <- opt
+      value <- opt_val
+    }
+  }
   cuts <- mode
   for (end in setdiff(c(lo, hi), mode)) {
     for (drop in c(1, 4, 12, 36)) {
-      objective <- function(x) max(-.Machine$double.xmax, kernel(x) - value + drop)
+      objective <- function(x) {
+        val <- kernel(x)
+        if (is.finite(val)) val - value + drop else -1e300
+      }
       if (objective(end) < 0) {
         cuts <- c(cuts, stats::uniroot(
           objective, sort(c(mode, end)), tol = 1e-15
@@ -924,9 +1030,11 @@ asymptotic_isopower_limit <- function(reference, target, dim = 1L) {
 
 .calibration_posterior <- function(rows, ref, tgt, dim, dp, lp, bounds) {
   links <- list(.calibration_link(ref, dim), .calibration_link(tgt, dim))
-  inner <- .prior_merge_edges(c(.history_d_edges, .prior_support_edges(dp, c(0, 8))))
-  dp_mass <- .prior_log_mass_inside(dp, 0, 8)
-  lp_mass <- .prior_log_mass_inside(lp, bounds[1L], bounds[2L])
+  dp_edges <- .prior_support_edges(dp, c(0, 8))
+  inner <- .prior_merge_edges(c(.history_d_edges, dp_edges))
+  dp_segments <- .prior_support_segments(dp, c(0, 8))
+  dp_mass_parts <- .prior_interval_mass_parts(dp, 0, 8)
+  lp_mass_parts <- .prior_interval_mass_parts(lp, bounds[1L], bounds[2L])
   estimate <- function(k, n, link) {
     if (k / n <= link(0)[1L]) return(0)
     if (k / n >= link(8)[1L]) return(8)
@@ -948,26 +1056,32 @@ asymptotic_isopower_limit <- function(reference, target, dim = 1L) {
     key <- sprintf("%.17g", u)
     previous <- cache[[key]]
     if (!is.null(previous)) return(previous)
-    parts <- .prior_density_parts(u, lp, bounds)
-    log_prior <- parts$log_density + .prior_quadratic_difference(parts$z, 0) - lp_mass
+    log_prior <- .prior_cond_logpdf(u, lp, bounds, lp_mass_parts)
     if (!is.finite(log_prior)) return(log_prior)
     sr <- exp(u / 2)
     st <- exp(-u / 2)
     values <- vapply(seq_len(nrow(distinct)), function(i) {
       r <- unlist(distinct[i, ], use.names = FALSE)
-      ll <- function(g) {
+      integrand <- function(g) {
+        dp_val <- .prior_cond_logpdf(g, dp, c(0, 8), dp_mass_parts)
+        if (!is.finite(dp_val)) return(dp_val)
         a <- links[[1L]](g * sr)
         b <- links[[2L]](g * st)
-        sum(c(.history_count_kernel(r[1L], r[2L], log(a[1L]), a[2L]),
-              .history_count_kernel(r[3L], r[4L], log(b[1L]), b[2L])))
+        dp_val + sum(c(.history_count_kernel(r[1L], r[2L], log(a[1L]), a[2L]),
+                       .history_count_kernel(r[3L], r[4L], log(b[1L]), b[2L])))
       }
-      local <- .calibration_peak(ll, 0, 8, modes[i, ] / c(sr, st))
-      nodes <- .history_nodes(.prior_merge_edges(c(inner, local$cuts)), 32L)
-      density <- .prior_density_parts(nodes$x, dp, c(0, 8))
-      log_density <- density$log_density + .prior_quadratic_difference(density$z, 0)
+      all_cuts <- numeric()
+      for (seg in dp_segments) {
+        seg_seeds <- c(modes[i, ] / c(sr, st), dp_edges)
+        seg_seeds <- seg_seeds[seg_seeds > seg[1L] & seg_seeds < seg[2L]]
+        local <- .calibration_peak(integrand, seg[1L], seg[2L], seg_seeds)
+        all_cuts <- c(all_cuts, local$cuts)
+      }
+      nodes <- .history_nodes(.prior_merge_edges(c(inner, all_cuts)), 32L)
+      log_density <- .prior_cond_logpdf(nodes$x, dp, c(0, 8), dp_mass_parts)
       kernel <- .history_log_kernel(nodes$x * sr, r[1L], r[2L], ref, dim) +
         .history_log_kernel(nodes$x * st, r[3L], r[4L], tgt, dim)
-      counts[i] * (.prior_logsumexp(kernel + log_density + log(nodes$w)) - dp_mass)
+      counts[i] * .prior_logsumexp(kernel + log_density + log(nodes$w))
     }, numeric(1L))
     value <- log_prior + sum(values)
     cache[[key]] <- value
@@ -1043,16 +1157,39 @@ compare_protocols <- function(studies, reference = "triangle", target = "tetrad"
   if (!inherits(lp, "sensbayes_prior") || !is.finite(.prior_log_mass_inside(lp, bounds[1L], bounds[2L]))) {
     stop("log_ratio_prior must have positive mass within ratio_bounds.", call. = FALSE)
   }
+  if (!length(.prior_support_segments(dp, c(0, 8)))) {
+    stop("dprime_prior support on [0, 8] is unresolved at float64 resolution.", call. = FALSE)
+  }
+  lp_segments <- .prior_support_segments(lp, bounds)
+  if (!length(lp_segments)) {
+    stop("ratio_bounds are unresolved at float64 resolution.", call. = FALSE)
+  }
   posterior <- .calibration_posterior(rows, ref, tgt, dim, dp, lp, bounds)
-  base <- c(seq(bounds[1L], bounds[2L], length.out = 17L), .prior_support_edges(lp, bounds))
+  lp_edges <- .prior_support_edges(lp, bounds)
+  base <- c(seq(bounds[1L], bounds[2L], length.out = 17L), lp_edges)
   seeds <- posterior$seeds[posterior$seeds > bounds[1L] & posterior$seeds < bounds[2L]]
-  search <- .prior_merge_edges(c(base, seeds))
-  peak <- .calibration_peak(posterior$log_post, bounds[1L], bounds[2L],
-                            c(search, utils::head(search, -1L) + diff(search) / 2))
-  edges <- .prior_merge_edges(c(base, peak$cuts))
-  if (length(edges) < 2L) stop("ratio_bounds are unresolved at float64 resolution.", call. = FALSE)
+  all_cuts <- numeric()
+  best_mode <- lp_segments[[1L]][1L]
+  best_peak <- -Inf
+  for (seg in lp_segments) {
+    seg_seeds <- c(seq(seg[1L], seg[2L], length.out = 9L), lp_edges, seeds)
+    seg_grid <- .prior_merge_edges(c(seg, seg_seeds[seg_seeds > seg[1L] & seg_seeds < seg[2L]]))
+    seg_centers <- utils::head(seg_grid, -1L) + diff(seg_grid) / 2
+    local <- .calibration_peak(posterior$log_post, seg[1L], seg[2L], c(seg_grid, seg_centers))
+    all_cuts <- c(all_cuts, local$cuts)
+    val <- posterior$log_post(local$mode)
+    if (is.finite(val) && val > best_peak) {
+      best_mode <- local$mode
+      best_peak <- val
+    }
+  }
+  edges <- .prior_merge_edges(c(base, all_cuts))
+  if (length(edges) < 2L || any(diff(edges) <= 0)) {
+    stop("ratio_bounds are unresolved at float64 resolution.", call. = FALSE)
+  }
   nodes <- .history_nodes(edges, 32L)
-  at_mode <- posterior$log_post(peak$mode)
+  at_mode <- posterior$log_post(best_mode)
+  peak <- list(mode = best_mode)
   centered <- vapply(nodes$x, posterior$log_post, numeric(1L)) - at_mode
   log_z <- .prior_logsumexp(centered + log(nodes$w))
   log_pdf <- centered - log_z
@@ -1188,6 +1325,9 @@ summary.sensbayes_protocol_noise <- function(object, ...) {
   relative <- weights / weights[[target]]
   if (any(!is.finite(c(8 * scale, relative)) | c(8 * scale, relative) <= 0)) {
     stop("protocol_noise implies unrepresentable transfer scales.", call. = FALSE)
+  }
+  if (any(!vapply(keys, function(k) is.finite(log1m_psi(8 * scale[[k]], k, dim)), logical(1L)))) {
+    stop("protocol_noise produces an unresolved likelihood on [0, 8].", call. = FALSE)
   }
   list(target = target, relative = relative[keys], scales = scale)
 }

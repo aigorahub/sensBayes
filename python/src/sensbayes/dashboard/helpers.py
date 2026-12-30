@@ -1884,6 +1884,36 @@ def history_protocol_notice(
     )
 
 
+def planning_protocol_notice(priors: Sequence[object], method: str) -> str:
+    label = PROTOCOLS_1D_LABELS[method]
+    adjusted: set[str] = set()
+    unadjusted: set[str] = set()
+    for prior in priors:
+        if not isinstance(prior, Prior) or not prior.history_protocols:
+            continue
+        if set(prior.history_protocols) == {method}:
+            continue
+        if prior.history_noise_calibrated:
+            adjusted.update(prior.history_protocols)
+        else:
+            unadjusted.update(prior.history_protocols)
+    parts: list[str] = []
+    if adjusted:
+        names = ", ".join(PROTOCOLS_1D_LABELS[key] for key in sorted(adjusted))
+        parts.append(
+            f"Past tests use {names}. They are adjusted to the {label} scale "
+            "using your noise settings in Priors and protocols."
+        )
+    if unadjusted:
+        names = ", ".join(PROTOCOLS_1D_LABELS[key] for key in sorted(unadjusted))
+        parts.append(
+            f"Past tests use {names} while the planned test uses {label}. "
+            "Equal perceptual noise is assumed. To change this, choose "
+            f"{label} in Priors and protocols and set the noise in Details there."
+        )
+    return " ".join(parts)
+
+
 @lru_cache(maxsize=24)
 def _dashboard_history_base(
     studies: tuple[Study, ...],
@@ -1906,7 +1936,9 @@ def fit_dashboard_history(
 ) -> tuple[HistoricalPriorResult, tuple[str, ...]]:
     if not math.isfinite(safeguard) or not 0 <= safeguard < 1:
         raise ValueError("Safeguard weight must be at least zero and less than one.")
-    base = _dashboard_history_base(studies, target_method, noise_items)
+    base = _dashboard_history_base(
+        studies, target_method if noise_items else None, noise_items
+    )
     history = (
         replace(
             base,

@@ -2239,10 +2239,22 @@ test_that("history calibration controls track the active archive and planning pr
     expect_false(grepl("protocol_noise", output$hist_code, fixed = TRUE))
     change_noise("tetrad", 1)
     session$setInputs(assurance_method = "triangle",
-                      assurance_prior_family = "Consistent category (synthetic)")
+                      assurance_prior_family = "Consistent category (synthetic)",
+                      assurance_criterion = "difference", assurance_design_enabled = FALSE,
+                      assurance_point = 1.5, assurance_min = 10, assurance_max = 12,
+                      assurance_target = 0.8, assurance_rope = 0.5,
+                      assurance_threshold = 0.95, assurance_width = 1.2,
+                      assurance_hdi = 0.95, assurance_run = 1)
     expect_identical(planning_prior("assurance_prior", TRUE)$history_target_method, "triangle")
-    session$setInputs(assurance_method = "hexad")
+    expect_match(output$assurance_note, "adjusted to the Triangle scale.*Priors and protocols")
+    session$setInputs(assurance_method = "hexad", assurance_run = 2)
     expect_null(planning_prior("assurance_prior", TRUE)$history_target_method)
+    expect_match(output$assurance_note, "choose Hexad in Priors and protocols")
+    change_noise("triangle", NA_real_)
+    expect_false(history_noise_state()$valid)
+    expect_match(output$hist_noise_error$html, "Choose noise values from 0.25 to 4.")
+    change_noise("triangle", 1.2)
+    expect_true(history_noise_state()$valid)
     session$setInputs(hist_preset = "Your data", hist_paste = app$dashboard_history_sample)
     expect_null(history_noise())
     change_noise("tetrad", 1.2)

@@ -844,3 +844,72 @@ def test_target_only_archive_keeps_the_fixed_predictive_fit():
     assert uncertain.protocol_noise == {"tetrad": 1.0}
     assert uncertain.noise_uncertainty
     assert prior_ess(uncertain.prior, "tetrad") == prior_ess(fixed.prior, "tetrad")
+
+
+def test_calibration_extreme_priors_boundaries_gaps_and_isopower_switch():
+    probe = [(59, 124, 65, 124)]
+    shifted = compare_protocols(
+        probe, dprime_prior=Prior.truncated_normal(1e20, 1e10)
+    )
+    assert shifted.log_marginal_likelihood == pytest.approx(-14.03347288, abs=1e-6)
+
+    boundary = compare_protocols(
+        [(1_000_000, 1_000_000, 1_000_000, 1_000_000)],
+        dprime_prior=Prior.uniform(0.0, 0.4),
+        log_ratio_prior=Prior.uniform(-0.5, 0.5),
+    )
+    assert boundary.log_marginal_likelihood == pytest.approx(
+        -2039820.49854, abs=1e-4
+    )
+
+    partial = compare_protocols(probe, log_ratio_prior=Prior.uniform(-1.0, 0.0))
+    assert math.isfinite(partial.log_marginal_likelihood)
+    assert partial.hdi()[1] <= 1.0 + 1e-12
+
+    gapped = compare_protocols(
+        probe,
+        log_ratio_prior=Prior.mixture(
+            [Prior.uniform(-1.0, -0.5), Prior.uniform(0.5, 1.0)], [0.5, 0.5]
+        ),
+    )
+    assert math.isfinite(gapped.log_marginal_likelihood)
+    lo_g, hi_g = gapped.hdi()
+    assert 0.36 <= lo_g < hi_g <= 2.72
+
+    with pytest.raises(ValueError, match="unresolved"):
+        compare_protocols(probe, ratio_bounds=(1.0, math.nextafter(1.0, 2.0)))
+
+    iso_small = isopower_threshold("tetrad", "threeafc", 1e-4)
+    assert iso_small == pytest.approx(15349.900657, rel=1e-7)
+    r_below = isopower_threshold("tetrad", "threeafc", 9.99e-4)
+    r_at = isopower_threshold("tetrad", "threeafc", 1e-3)
+    r_above = isopower_threshold("tetrad", "threeafc", 1.001e-3)
+    assert r_below is not None and r_at is not None and r_above is not None
+    assert r_below > r_at > r_above
+    assert abs((r_above - r_at) / r_at - (-0.001)) < 1e-5
+
+    for proto in ("twoafc", "triangle"):
+        with pytest.raises(ValueError, match="unresolved"):
+            prior_from_history(
+                [(1, 4), (1, 4), (1, 4)],
+                proto,
+                target_method="tetrad",
+                protocol_noise={"tetrad": 1e160, proto: 1.0},
+            )
+
+    tet_atomic = prior_from_history(
+        [(16, 30), (17, 30), (18, 30)],
+        "triangle",
+        target_method="tetrad",
+        protocol_noise={"triangle": 1.0, "tetrad": 1.2},
+        max_components=1,
+        l1_tol=0.5,
+    )
+    assert tet_atomic.map_prior.family != "mixture"
+    with pytest.raises(ValueError, match="target_method"):
+        prior_from_history(
+            [(16, 30), (17, 30), (18, 30)],
+            "triangle",
+            robust_prior=tet_atomic.map_prior,
+            l1_tol=0.5,
+        )

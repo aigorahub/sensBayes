@@ -966,17 +966,33 @@ server <- function(input, output, session) {
         id <- history_noise_id(method)
         numericInput(id, paste(names(dashboard_protocols)[match(method, dashboard_protocols)], "noise"),
                      isolate(input[[id]]) %||% 1, min = .25, max = 4, step = .05)
-      }))
+      })),
+      uiOutput("hist_noise_error")
     )
   })
-  history_noise <- reactive({
+  history_noise_state <- reactive({
     protocols <- history_noise_protocols()
-    weights <- vapply(protocols, function(method) {
-      value <- input[[history_noise_id(method)]] %||% 1
-      if (!is.finite(value) || value < .25 || value > 4) stop("Choose noise values from 0.25 to 4.")
-      as.numeric(value)
-    }, numeric(1L), USE.NAMES = FALSE)
-    dashboard_noise_items(stats::setNames(weights, protocols))
+    if (!length(protocols)) return(list(valid = TRUE, values = numeric(), error = ""))
+    values <- numeric(length(protocols))
+    names(values) <- protocols
+    for (i in seq_along(protocols)) {
+      raw <- input[[history_noise_id(protocols[[i]])]]
+      value <- if (is.null(raw)) 1 else raw
+      if (!is.numeric(value) || length(value) != 1L || !is.finite(value) || value < .25 || value > 4) {
+        return(list(valid = FALSE, values = numeric(), error = "Choose noise values from 0.25 to 4."))
+      }
+      values[[i]] <- as.numeric(value)
+    }
+    list(valid = TRUE, values = values, error = "")
+  })
+  output$hist_noise_error <- renderUI({
+    err <- history_noise_state()$error
+    if (nzchar(err)) tags$p(class = "text-danger small mb-0", err)
+  })
+  history_noise <- reactive({
+    state <- history_noise_state()
+    req(state$valid)
+    dashboard_noise_items(state$values)
   })
   output$hist_protocol_note <- renderUI({
     note <- dashboard_history_notice(history_rows()$protocol, req(input$hist_method), history_noise())
@@ -989,9 +1005,14 @@ server <- function(input, output, session) {
                                     target_method = key$target, protocol_noise = key$noise)
     })
   })
-  history_base <- reactive(history_fit_for(list(
-    studies = history_rows(), target = req(input$hist_method), noise = history_noise()
-  )))
+  history_base <- reactive({
+    noise <- history_noise()
+    history_fit_for(list(
+      studies = history_rows(),
+      target = if (is.null(noise)) NULL else req(input$hist_method),
+      noise = noise
+    ))
+  })
   history_fit <- reactive({
     fit <- history_base()
     if (!is.null(fit$value)) fit$value <- dashboard_history_safeguard(fit$value, history_safeguard())
@@ -1111,11 +1132,17 @@ server <- function(input, output, session) {
     matching <- identical(input$hist_preset, if (label == "Your past tests") "Your data" else preset)
     noise <- NULL
     if (matching) {
-      saved <- history_noise()
+      state <- history_noise_state()
+      if (!state$valid) stop(state$error)
+      saved <- dashboard_noise_items(state$values)
       keys <- sort(unique(c(studies$protocol, method)))
       if (all(keys %in% names(saved))) noise <- saved
     }
-    result <- history_fit_for(list(studies = studies, target = method, noise = noise))
+    result <- history_fit_for(list(
+      studies = studies,
+      target = if (is.null(noise)) NULL else method,
+      noise = noise
+    ))
     if (is.null(result$value)) stop(paste(result$messages, collapse = " "))
     if (analysis) dashboard_history_safeguard(result$value, history_safeguard())$prior else
       result$value$map_prior
@@ -1183,12 +1210,7 @@ server <- function(input, output, session) {
   output$assurance_note <- renderText({
     snapshot <- req(assurance_state())
     opts <- snapshot$options
-    protocols <- unique(unlist(lapply(list(opts$design_prior, opts$analysis_prior), function(prior) {
-      if (inherits(prior, "sensbayes_prior") && !isTRUE(prior$history_noise_calibrated)) {
-        prior$history_protocols
-      }
-    })))
-    notice <- dashboard_history_notice(protocols, opts$method)
+    notice <- dashboard_planning_notice(list(opts$design_prior, opts$analysis_prior), opts$method)
     if (is.null(snapshot$curve$frequentist)) {
       return(trimws(paste("This goal concerns interval width, so only Bayesian assurance is shown.", notice)))
     }

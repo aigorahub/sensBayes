@@ -1124,6 +1124,37 @@ dashboard_history_notice <- function(protocols, method, noise = NULL) {
           paste(label(sources), collapse = ", "), label(method))
 }
 
+dashboard_planning_notice <- function(priors, method) {
+  label <- function(key) names(dashboard_protocols)[match(key, dashboard_protocols)]
+  adjusted <- character()
+  unadjusted <- character()
+  for (prior in priors) {
+    if (!inherits(prior, "sensbayes_prior")) next
+    sources <- sort(unique(prior$history_protocols))
+    if (!length(sources) || identical(sources, method)) next
+    if (isTRUE(prior$history_noise_calibrated)) {
+      adjusted <- union(adjusted, sources)
+    } else {
+      unadjusted <- union(unadjusted, sources)
+    }
+  }
+  parts <- character()
+  if (length(adjusted)) {
+    parts <- c(parts, sprintf(
+      "Past tests use %s. They are adjusted to the %s scale using your noise settings in Priors and protocols.",
+      paste(label(sort(adjusted)), collapse = ", "), label(method)
+    ))
+  }
+  if (length(unadjusted)) {
+    parts <- c(parts, sprintf(
+      paste("Past tests use %s while the planned test uses %s.",
+            "Equal perceptual noise is assumed. To change this, choose %s in Priors and protocols and set the noise in Details there."),
+      paste(label(sort(unadjusted)), collapse = ", "), label(method), label(method)
+    ))
+  }
+  paste(parts, collapse = " ")
+}
+
 dashboard_history_cache <- function(fit, keep = 24L) {
   entries <- list()
   function(studies) {

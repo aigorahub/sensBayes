@@ -134,9 +134,13 @@ fitting a new prior from the original archive.
 
 `compare_protocols()` takes reference correct and total counts and target
 correct and total counts for each pair. The two tests within a pair should
-measure the same product difference. The model estimates one shared noise
-ratio across the pairs. Fit individual pairs or groups of comparable
-products when noise plausibly varies between products.
+measure the same product difference. Compare within unspecified protocols
+(Duo-Trio, Triangle, Tetrad, Hexad) or within specified-direction AFC
+protocols (2-AFC, 3-AFC); mixing unspecified and specified tests conflates
+perceptual noise with task-structure differences and is not advised. The
+model estimates one shared noise ratio across the pairs. Fit individual
+pairs or groups of comparable products when noise plausibly varies between
+products.
 
 ```python
 from sensbayes import compare_protocols

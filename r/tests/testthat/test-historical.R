@@ -460,3 +460,66 @@ test_that("historical transfer normalizes each uncertain predictive density", {
   expect_gt(uncertain$map_summary$sd, fixed$map_summary$sd)
   expect_lte(prior_ess(uncertain$map_prior), prior_ess(fixed$map_prior))
 })
+
+test_that("calibration handles extreme priors, boundary peaks, gaps, isopower switch and robust_prior target", {
+  probe <- data.frame(ref_correct = 59L, ref_total = 124L, target_correct = 65L, target_total = 124L)
+  shifted <- compare_protocols(probe, dprime_prior = prior_truncated_normal(1e20, 1e10))
+  expect_equal(shifted$log_marginal_likelihood, -14.03347288, tolerance = 1e-6)
+
+  boundary <- compare_protocols(
+    data.frame(ref_correct = 1000000L, ref_total = 1000000L, target_correct = 1000000L, target_total = 1000000L),
+    dprime_prior = prior_uniform(0, 0.4),
+    log_ratio_prior = prior_uniform(-0.5, 0.5)
+  )
+  expect_equal(boundary$log_marginal_likelihood, -2039820.49854, tolerance = 1e-4)
+
+  partial <- expect_no_warning(compare_protocols(probe, log_ratio_prior = prior_uniform(-1, 0)))
+  expect_true(is.finite(partial$log_marginal_likelihood))
+  expect_lte(hdi(partial)[2L], 1 + 1e-12)
+
+  gapped <- expect_no_warning(compare_protocols(
+    probe,
+    log_ratio_prior = prior_mixture(list(prior_uniform(-1, -0.5), prior_uniform(0.5, 1)), c(0.5, 0.5))
+  ))
+  expect_true(is.finite(gapped$log_marginal_likelihood))
+  expect_error(compare_protocols(probe, ratio_bounds = c(1, 1 + .Machine$double.eps)), "unresolved")
+
+  expect_equal(isopower_threshold("tetrad", "threeafc", 1e-4), 15349.900657, tolerance = 1e-7)
+  r_below <- isopower_threshold("tetrad", "threeafc", 9.99e-4)
+  r_at <- isopower_threshold("tetrad", "threeafc", 1e-3)
+  r_above <- isopower_threshold("tetrad", "threeafc", 1.001e-3)
+  expect_gt(r_below, r_at)
+  expect_gt(r_at, r_above)
+  expect_lt(abs((r_above - r_at) / r_at + 0.001), 1e-5)
+
+  for (proto in c("twoafc", "triangle")) {
+    expect_error(
+      prior_from_history(
+        data.frame(correct = c(1L, 1L, 1L), total = c(4L, 4L, 4L)),
+        proto,
+        target_method = "tetrad",
+        protocol_noise = stats::setNames(c(1e160, 1), c("tetrad", proto))
+      ),
+      "unresolved"
+    )
+  }
+
+  tet_atomic <- prior_from_history(
+    data.frame(correct = c(16L, 17L, 18L), total = c(30L, 30L, 30L)),
+    "triangle",
+    target_method = "tetrad",
+    protocol_noise = c(triangle = 1, tetrad = 1.2),
+    max_components = 1L,
+    l1_tol = 0.5
+  )
+  expect_false(identical(tet_atomic$map_prior$family, "mixture"))
+  expect_error(
+    prior_from_history(
+      data.frame(correct = c(16L, 17L, 18L), total = c(30L, 30L, 30L)),
+      "triangle",
+      robust_prior = tet_atomic$map_prior,
+      l1_tol = 0.5
+    ),
+    "target_method"
+  )
+})

@@ -959,13 +959,10 @@ def _assurance() -> None:
                 note += f" Frequentist evaluates at the fixed mean d′ = {mean}."
             st.caption(note)
 
-        sources = {
-            method
-            for prior in (recorded["design_prior"], recorded["analysis_prior"])
-            if isinstance(prior, Prior) and not prior.history_noise_calibrated
-            for method in prior.history_protocols
-        }
-        notice = h.history_protocol_notice(tuple(sources), recorded["method"])
+        notice = h.planning_protocol_notice(
+            (recorded["design_prior"], recorded["analysis_prior"]),
+            recorded["method"],
+        )
         if notice:
             st.caption(notice)
 
