@@ -11,9 +11,10 @@ import numpy as np
 from numpy.typing import NDArray
 from scipy import stats
 
-from sensbayes.grid import discrim_bayes
+from sensbayes.grid import _discrim_bayes
 from sensbayes.priors import (
     Prior,
+    _check_history_protocol,
     _composite_nodes,
     _merge_edges,
     _prior_panel_edges,
@@ -164,19 +165,19 @@ def _critical_k_difference(
 ) -> int | None:
     """Find smallest k in [0, n] with P(d' > delta | k, n) >= prob_threshold."""
     if hint_k is not None and 0 <= hint_k <= n:
-        r_prev = discrim_bayes(
+        r_prev = _discrim_bayes(
             hint_k, n, method=protocol, dprime_prior=analysis_prior, dim=dim
         )
         if r_prev.prob_different(delta) >= prob_threshold:
             if hint_k == 0:
                 return 0
-            r_below = discrim_bayes(
+            r_below = _discrim_bayes(
                 hint_k - 1, n, method=protocol, dprime_prior=analysis_prior, dim=dim
             )
             if r_below.prob_different(delta) < prob_threshold:
                 return hint_k
         elif hint_k + 1 <= n:
-            r_next = discrim_bayes(
+            r_next = _discrim_bayes(
                 hint_k + 1, n, method=protocol, dprime_prior=analysis_prior, dim=dim
             )
             if r_next.prob_different(delta) >= prob_threshold:
@@ -186,7 +187,7 @@ def _critical_k_difference(
     first_ok = n + 1
     while lo <= hi:
         mid = (lo + hi) // 2
-        res = discrim_bayes(
+        res = _discrim_bayes(
             mid, n, method=protocol, dprime_prior=analysis_prior, dim=dim
         )
         if res.prob_different(delta) >= prob_threshold:
@@ -208,19 +209,19 @@ def _critical_k_similarity(
 ) -> int | None:
     """Find largest k in [0, n] with P(d' < delta | k, n) >= prob_threshold."""
     if hint_k is not None and 0 <= hint_k <= n:
-        r_cur = discrim_bayes(
+        r_cur = _discrim_bayes(
             hint_k, n, method=protocol, dprime_prior=analysis_prior, dim=dim
         )
         if r_cur.prob_similar(delta) >= prob_threshold:
             if hint_k == n:
                 return n
-            r_up = discrim_bayes(
+            r_up = _discrim_bayes(
                 hint_k + 1, n, method=protocol, dprime_prior=analysis_prior, dim=dim
             )
             if r_up.prob_similar(delta) < prob_threshold:
                 return hint_k
             if hint_k + 2 <= n:
-                r_up2 = discrim_bayes(
+                r_up2 = _discrim_bayes(
                     hint_k + 2, n, method=protocol, dprime_prior=analysis_prior, dim=dim
                 )
                 if r_up2.prob_similar(delta) < prob_threshold:
@@ -230,7 +231,7 @@ def _critical_k_similarity(
     last_ok = -1
     while lo <= hi:
         mid = (lo + hi) // 2
-        res = discrim_bayes(
+        res = _discrim_bayes(
             mid, n, method=protocol, dprime_prior=analysis_prior, dim=dim
         )
         if res.prob_similar(delta) >= prob_threshold:
@@ -310,7 +311,7 @@ def _eval_assurance_exact(
     if criterion == "hdi_width":
         mask = np.zeros(n + 1, dtype=bool)
         for k in range(n + 1):
-            res = discrim_bayes(
+            res = _discrim_bayes(
                 k,
                 n,
                 method=protocol,
@@ -425,6 +426,8 @@ def assurance(
         base_spec = _prior_base_edges(design_prior)
     else:
         raise ValueError("design_prior must be a Prior or a finite scalar d-prime")
+
+    _check_history_protocol(canon, a_prior, *(() if dp_obj is None else (dp_obj,)))
 
     if sample_size is not None:
         if (

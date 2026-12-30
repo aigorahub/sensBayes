@@ -9,7 +9,14 @@ from typing import Any, cast
 from scipy.stats import binom
 
 from sensbayes.assurance import AssuranceResult
-from sensbayes.historical import HistoricalPriorResult, PriorConflictResult, prior_ess
+from sensbayes.historical import (
+    HistoricalPriorResult,
+    PriorConflictResult,
+    PriorESSResult,
+    ProtocolNoiseResult,
+    _prior_ess,
+)
+from sensbayes.priors import Prior
 from sensbayes.ranking import BayesRankingResult, FrequentistRankingResult
 from sensbayes.ratings import BayesRatingsResult, FrequentistRatingsResult
 from sensbayes.results import BayesDiscrimResult
@@ -19,6 +26,7 @@ _Result = (
     BayesDiscrimResult
     | HistoricalPriorResult
     | PriorConflictResult
+    | ProtocolNoiseResult
     | BayesRankingResult
     | FrequentistRankingResult
     | BayesRatingsResult
@@ -317,10 +325,14 @@ def _history(result: HistoricalPriorResult) -> str:
     mean = _dprime(cast(float, result.map_summary["mean"]))
     sd = _dprime(cast(float, result.map_summary["sd"]))
     methods = {method for _, _, method in result.studies}
-    if len(methods) == 1:
-        size = prior_ess(
-            result.prior, next(iter(methods)), return_details=True, dim=result.dim
+    method = result.target_method
+    if method is None and len(methods) == 1:
+        method = next(iter(methods))
+    if method is not None:
+        size = _prior_ess(
+            result.prior, method, Prior.half_normal(), 500, result.dim, True
         )
+        assert isinstance(size, PriorESSResult)
         qualifier = "at least " if size.capped else "about "
         size_text = f"Its prior effective size is {qualifier}{size.ess:.3g} trials."
     else:
@@ -700,6 +712,8 @@ def interpret(
         )
     if isinstance(result, HistoricalPriorResult):
         return _history(result)
+    if isinstance(result, ProtocolNoiseResult):
+        return _protocol_noise(result, 1.0 if delta is None else delta)
     if isinstance(result, PriorConflictResult):
         return _conflict(result)
     if isinstance(result, BayesRankingResult):
@@ -713,3 +727,22 @@ def interpret(
     if isinstance(result, AssuranceResult):
         return _assurance(result)
     raise TypeError("interpret() needs a sensBayes fit, conflict result, or plan")
+
+
+def _protocol_noise(result: ProtocolNoiseResult, dprime: float) -> str:
+    low, high = result.hdi()
+    target = _PROTOCOL_NAMES[result.target]
+    reference = _PROTOCOL_NAMES[result.reference]
+    probability = result.prob_target_more_powerful(dprime)
+    message = (
+        f"The estimated noise with {target} is {result.median:.3g} times the "
+        f"noise with {reference}. The {_interval_percent(result.hdi_prob)} credible "
+        f"interval is {low:.3g} to {high:.3g}."
+    )
+    if probability is not None:
+        message += (
+            f" At a reference d-prime of {dprime:g}, the estimated chance that "
+            f"{target} has higher power at the same trial count is "
+            f"{_percent(probability)}."
+        )
+    return message

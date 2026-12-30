@@ -5,10 +5,10 @@ from __future__ import annotations
 import math
 import warnings
 from collections import Counter
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import asdict, dataclass, field
 from functools import lru_cache
-from numbers import Integral
+from numbers import Integral, Real
 from typing import Literal, NamedTuple, overload
 
 import numpy as np
@@ -20,12 +20,13 @@ from sensbayes.grid import (
     _GL32_W,
     _GL32_X,
     _Q32,
+    _discrim_bayes,
     _legendre_integration_matrix,
     _log_choose,
-    discrim_bayes,
 )
 from sensbayes.priors import (
     Prior,
+    _check_history_protocol,
     _composite_nodes,
     _merge_edges,
     _prior_panel_edges,
@@ -34,6 +35,7 @@ from sensbayes.priors import (
 from sensbayes.results import (
     BayesDiscrimResult,
     _hdi_from_grid,
+    _interp_cdf_hermite,
     _invert_cdf_hermite,
     _result_repr,
 )
@@ -42,6 +44,7 @@ from sensbayes.surrogates import (
     _dimension_metadata,
     log1m_psi,
     normalize_protocol,
+    p_guess,
     psi,
     validate_dim,
 )
@@ -119,6 +122,11 @@ class HistoricalPriorResult:
     d_weights: FloatArray
     max_mass_error: float
     dim: int = field(default=1, repr=False)
+    target_method: str | None = None
+    source_protocols: dict[str, int] = field(default_factory=dict)
+    protocol_noise: dict[str, float] = field(default_factory=dict)
+    noise_calibrated: bool = False
+    noise_uncertainty: bool = False
 
     def summary(self) -> dict[str, object]:
         """Summarize the fitted historical prior and its decision rule."""
@@ -128,6 +136,11 @@ class HistoricalPriorResult:
             "robust_weight": self.robust_weight,
             "l1_error": self.l1_error,
             "max_mass_error": self.max_mass_error,
+            "target_method": self.target_method,
+            "source_protocols": self.source_protocols,
+            "protocol_noise": self.protocol_noise,
+            "noise_calibrated": self.noise_calibrated,
+            "noise_uncertainty": self.noise_uncertainty,
             **_dimension_metadata(self.dim, {row[2] for row in self.studies}),
         }
 
@@ -235,20 +248,27 @@ def _tn_log(
 def _study_log_kernel(
     d: FloatArray, k: int, n: int, method: str, dim: int = 1
 ) -> FloatArray:
-    return np.asarray(
-        k * np.log(psi(d, method, dim)) + (n - k) * log1m_psi(d, method, dim)
-    )
+    return _count_kernel(k, n, np.log(psi(d, method, dim)), log1m_psi(d, method, dim))
+
+
+def _count_kernel(k: int, n: int, yes: FloatArray, no: FloatArray) -> FloatArray:
+    if k == n:
+        return k * yes
+    if k == 0:
+        return n * no
+    return k * yes + (n - k) * no
 
 
 def _study_edges(
-    studies: tuple[Study, ...], dim: int = 1
+    studies: tuple[Study, ...], dim: int = 1, scales: Mapping[str, float] | None = None
 ) -> tuple[FloatArray, list[float]]:
     edges = list(_D_EDGES)
     modes = []
     distinct = dict.fromkeys(studies)
     stencils: list[tuple[float, float]] = []
     for k, n, method in distinct:
-        p0, p8 = psi([0.0, 8.0], method, dim)
+        scale = 1.0 if scales is None else scales[method]
+        p0, p8 = psi([0.0, 8.0 * scale], method, dim)
         rate = k / n
         if rate <= p0:
             mode = 0.0
@@ -256,16 +276,25 @@ def _study_edges(
             mode = 8.0
         else:
             mode = optimize.brentq(
-                lambda d: float(psi(d, method, dim)) - rate, 0.0, 8.0, xtol=1e-13
+                lambda d: float(psi(d * scale, method, dim)) - rate,
+                0.0,
+                8.0,
+                xtol=1e-13,
             )
         modes.append(mode)
         derivative = np.diff(
-            psi([max(0.0, mode - 1e-4), min(8.0, mode + 1e-4)], method, dim)
+            psi(
+                scale * np.array([max(0.0, mode - 1e-4), min(8.0, mode + 1e-4)]),
+                method,
+                dim,
+            )
         )[0]
         se = math.sqrt(rate * (1 - rate) / n) * 2e-4 / max(float(derivative), 1e-20)
         if 0.0 < mode < 8.0 and se >= 0.08:
             continue
-        center = float(_study_log_kernel(np.array([mode]), k, n, method, dim)[0])
+        center = float(
+            _study_log_kernel(np.array([mode * scale]), k, n, method, dim)[0]
+        )
         local = [mode]
         for endpoint in (0.0, 8.0):
             if endpoint == mode:
@@ -274,7 +303,7 @@ def _study_edges(
 
                 def objective(d: float) -> float:
                     return float(
-                        _study_log_kernel(np.array([d]), k, n, method, dim)[0]
+                        _study_log_kernel(np.array([d * scale]), k, n, method, dim)[0]
                         - center
                         + drop
                     )
@@ -332,7 +361,7 @@ def _historical_rule(order: int) -> tuple[FloatArray, FloatArray, FloatArray]:
 
 
 def _pooled_hyper_edges(
-    counts: Counter[Study], dim: int = 1
+    counts: Counter[Study], dim: int = 1, scales: Mapping[str, float] | None = None
 ) -> tuple[list[float], list[float]]:
     number = sum(counts.values())
     totals: dict[str, tuple[int, int]] = {}
@@ -343,7 +372,12 @@ def _pooled_hyper_edges(
     def pooled(d: float) -> float:
         x = np.array([d])
         return sum(
-            float(_study_log_kernel(x, k, n, m, dim)[0]) for m, (k, n) in totals.items()
+            float(
+                _study_log_kernel(x if scales is None else x * scales[m], k, n, m, dim)[
+                    0
+                ]
+            )
+            for m, (k, n) in totals.items()
         )
 
     optimum = optimize.minimize_scalar(
@@ -382,6 +416,8 @@ class _HyperFit(NamedTuple):
     mu_axis: _HyperAxis
     sigma_axis: _HyperAxis
     error: float
+    edges: FloatArray
+    correction: FloatArray
 
 
 def _blocks(length: int, width: int) -> Iterator[slice]:
@@ -419,11 +455,12 @@ def _fit_hyperposterior(
     order: int = 10,
     d_order: int = 32,
     dim: int = 1,
+    scales: Mapping[str, float] | None = None,
 ) -> _HyperFit:
     counts = Counter(studies)
     unique = list(counts)
-    edges, _ = _study_edges(tuple(unique), dim)
-    mu_extra, sig_extra = _pooled_hyper_edges(counts, dim)
+    edges, _ = _study_edges(tuple(unique), dim, scales)
+    mu_extra, sig_extra = _pooled_hyper_edges(counts, dim, scales)
     mu = _hyper_axis(mu_prior, _MU_EDGES, mu_extra, order)
     sig = _hyper_axis(sig_prior, _SIG_EDGES, sig_extra, order)
     joint_mu = np.repeat(mu.x, len(sig.x))
@@ -431,14 +468,13 @@ def _fit_hyperposterior(
     d, dw = _composite_nodes(edges, *_historical_rule(d_order)[:2])
     log_dw = np.log(dw)
     basis = {
-        method: (np.log(psi(d, method, dim)), log1m_psi(d, method, dim))
+        method: (np.log(psi(x, method, dim)), log1m_psi(x, method, dim))
         for method in {row[2] for row in unique}
+        for x in (d if scales is None else d * scales[method],)
     }
 
     def likelihood(block: slice) -> tuple[FloatArray, FloatArray, FloatArray]:
-        values = np.stack(
-            [k * basis[m][0] + (n - k) * basis[m][1] for k, n, m in unique[block]]
-        )
+        values = np.stack([_count_kernel(k, n, *basis[m]) for k, n, m in unique[block]])
         values -= np.max(values, axis=1, keepdims=True)
         envelope = np.max(values, axis=0)
         centered = values - envelope
@@ -472,7 +508,9 @@ def _fit_hyperposterior(
     posterior = np.exp(posterior - special.logsumexp(posterior))
     density = _predictive_density(d, joint_mu, joint_sig, posterior, mass)
     error = float(np.max(abs(np.expm1(mass))))
-    return _HyperFit(d, dw, density, joint_mu, joint_sig, posterior, mu, sig, error)
+    return _HyperFit(
+        d, dw, density, joint_mu, joint_sig, posterior, mu, sig, error, edges, mass
+    )
 
 
 def _tail_moments(alpha: float) -> tuple[float, float]:
@@ -582,9 +620,7 @@ def _em_fit(
 def _fit_predictive_mixture(
     d: FloatArray,
     dm: FloatArray,
-    mu: FloatArray,
-    sig: FloatArray,
-    hyper: FloatArray,
+    density_at: Callable[[FloatArray], FloatArray],
     max_components: int,
     tol: float,
 ) -> tuple[Prior, float]:
@@ -605,7 +641,7 @@ def _fit_predictive_mixture(
                 _GL32_X,
                 _GL32_W,
             )
-            density = _predictive_density(nodes, mu, sig, hyper, np.zeros_like(hyper))
+            density = density_at(nodes)
             err = float(weights @ abs(density - np.exp(prior.logpdf(nodes))))
             err += prior._mass_outside(0.0, 8.0)
             if best is None or err < best[1] - 1e-12:
@@ -675,6 +711,11 @@ def prior_from_history(
     max_components: int = 3,
     l1_tol: float = 0.01,
     dim: int = 1,
+    target_method: str | None = None,
+    protocol_noise: Literal["equal"]
+    | Mapping[str, float]
+    | ProtocolNoiseResult
+    | None = None,
 ) -> HistoricalPriorResult:
     """Fit a sensory MAP prior from historical counts and optional study protocols.
 
@@ -696,6 +737,8 @@ def prior_from_history(
         max_components=max_components,
         l1_tol=l1_tol,
         dim=dim,
+        target_method=target_method,
+        protocol_noise=protocol_noise,
     )
     for message in _historical_fit_messages(result, l1_tol):
         warnings.warn(message, UserWarning, stacklevel=2)
@@ -730,6 +773,11 @@ def _fit_historical_prior(
     max_components: int = 3,
     l1_tol: float = 0.01,
     dim: int = 1,
+    target_method: str | None = None,
+    protocol_noise: Literal["equal"]
+    | Mapping[str, float]
+    | ProtocolNoiseResult
+    | None = None,
 ) -> HistoricalPriorResult:
     rows = _studies(studies, method)
     dim = validate_dim(dim)
@@ -759,18 +807,42 @@ def _fit_historical_prior(
         mu_prior._check_prior_role("mu_prior")
     if sigma_prior is not None:
         sigma_prior._check_prior_role("sigma_prior")
-    fit = _fit_hyperposterior(
-        rows,
-        _BASE_MU if mu_prior is None else mu_prior,
-        _BASE_SIG if sigma_prior is None else sigma_prior,
-        dim=dim,
+    sources = dict(sorted(Counter(row[2] for row in rows).items()))
+    target, relative, scales = _noise_settings(
+        sources, target_method, protocol_noise, dim
     )
-    d, w, pdf, mu, sig, hyper, mu_axis, sigma_axis, error = fit
-    fitted, fit_error = _fit_predictive_mixture(
-        d, w * pdf, mu, sig, hyper, max_components, l1_tol
+    if target is not None:
+        _check_history_protocol(target, vague, stacklevel=4)
+    mu = _BASE_MU if mu_prior is None else mu_prior
+    sigma = _BASE_SIG if sigma_prior is None else sigma_prior
+    is_uncertain = isinstance(protocol_noise, ProtocolNoiseResult)
+    if is_uncertain and set(sources) != {target}:
+        assert isinstance(protocol_noise, ProtocolNoiseResult)
+        d, w, pdf, mixture, hyper_summary, error = _uncertain_transfer(
+            rows, mu, sigma, dim, protocol_noise, target, max_components, l1_tol
+        )
+        fitted, fit_error = mixture
+    else:
+        fit = _fit_hyperposterior(rows, mu, sigma, dim=dim, scales=scales)
+        d, w, pdf = fit.d, fit.w, fit.density
+        joint_mass = fit.posterior.reshape(len(fit.mu_axis.x), len(fit.sigma_axis.x))
+        hyper_summary = {
+            "mu": _hyper_summary(fit.mu_axis, joint_mass.sum(axis=1)),
+            "sigma": _hyper_summary(fit.sigma_axis, joint_mass.sum(axis=0)),
+        }
+        fitted, fit_error = _fit_predictive_mixture(
+            d,
+            w * pdf,
+            lambda x: _predictive_density(
+                x, fit.mu, fit.sigma, fit.posterior, np.zeros_like(fit.posterior)
+            ),
+            max_components,
+            l1_tol,
+        )
+        error = fit.error
+    fitted = fitted._mark_historical(
+        dim, tuple(sources), target, protocol_noise is not None
     )
-    joint_mass = hyper.reshape(len(mu_axis.x), len(sigma_axis.x))
-    fitted = fitted._mark_historical(dim)
     prior = fitted
     if robust_weight:
         prior = Prior.mixture([fitted, vague], [1.0 - robust_weight, robust_weight])
@@ -780,10 +852,7 @@ def _fit_historical_prior(
         vague,
         robust_weight,
         fit_error,
-        {
-            "mu": _hyper_summary(mu_axis, joint_mass.sum(axis=1)),
-            "sigma": _hyper_summary(sigma_axis, joint_mass.sum(axis=0)),
-        },
+        hyper_summary,
         _map_summary(d, w, pdf),
         d,
         pdf,
@@ -791,6 +860,11 @@ def _fit_historical_prior(
         w,
         error,
         dim,
+        target,
+        sources,
+        relative,
+        protocol_noise is not None,
+        is_uncertain,
     )
 
 
@@ -851,6 +925,19 @@ def prior_ess(
 ) -> float | PriorESSResult:
     """Match the prior variance to the first crossing in the reference design."""
     kind = _protocol(method)
+    reference = Prior.half_normal() if reference_prior is None else reference_prior
+    _check_history_protocol(kind, prior, reference)
+    return _prior_ess(prior, kind, reference, n_max, dim, return_details)
+
+
+def _prior_ess(
+    prior: Prior,
+    kind: str,
+    reference: Prior,
+    n_max: int,
+    dim: int,
+    return_details: bool,
+) -> float | PriorESSResult:
     dim = validate_dim(dim, kind)
     prior._check_history_dim(dim)
     if (
@@ -860,7 +947,6 @@ def prior_ess(
     ):
         raise ValueError("n_max must be an integer between 1 and 2000")
     n_max = int(n_max)
-    reference = Prior.half_normal() if reference_prior is None else reference_prior
     reference._check_history_dim(dim)
     x, (lp, lr) = _window_grid(prior, reference)
     p, r = np.exp(lp), np.exp(lr)
@@ -941,8 +1027,8 @@ def _conflict_diagnostics(
         warnings.filterwarnings(
             "ignore", message=".*prior has .* mass outside integration bounds"
         )
-        historical = discrim_bayes(k, n, method=kind, dprime_prior=map_prior, dim=dim)
-        vague = discrim_bayes(k, n, method=kind, dprime_prior=robust_prior, dim=dim)
+        historical = _discrim_bayes(k, n, method=kind, dprime_prior=map_prior, dim=dim)
+        vague = _discrim_bayes(k, n, method=kind, dprime_prior=robust_prior, dim=dim)
     hm, pred = _conditional_evidence(historical, map_prior, k, n, kind, dim)
     vm, _ = _conditional_evidence(vague, robust_prior, k, n, kind, dim)
     log_bf = vm - hm
@@ -973,6 +1059,8 @@ def evaluate_conflict(
     """
     k, n = _counts(correct, total)
     if method is None:
+        method = history.target_method
+    if method is None:
         kinds = {row[2] for row in history.studies}
         if len(kinds) != 1:
             raise ValueError("Set method explicitly for a mixed-protocol history")
@@ -983,6 +1071,9 @@ def evaluate_conflict(
         raise ValueError(f"dim={dim} does not match history.dim={history.dim}")
     for prior in (history.prior, history.map_prior, history.robust_component):
         prior._check_history_dim(dim)
+    _check_history_protocol(
+        kind, history.prior, history.map_prior, history.robust_component
+    )
     log_bf, pred, ratio = _conflict_diagnostics(
         history.map_prior, history.robust_component, k, n, kind, dim
     )
@@ -999,3 +1090,664 @@ def evaluate_conflict(
     return PriorConflictResult(
         bf, log_bf, pred, w, posterior, posterior - w, level, kind, dim
     )
+
+
+def _efficacy(method: str, dim: int) -> tuple[int, float]:
+    guess = p_guess(method)
+    if method in ("twoafc", "threeafc"):
+        order, lead = 1, 1 / (2 * math.sqrt(math.pi))
+    elif method == "hexad":
+        order, lead = 2, 0.173490540775154
+    else:
+        lead = (
+            1 / (2 * math.pi * math.sqrt(3)),
+            1 / (8 * math.sqrt(3)),
+            1 / (3 * math.pi * math.sqrt(3)),
+        )[dim - 1]
+        if method == "tetrad":
+            lead *= (2.0, 5 / (36 * lead), 17 / 9)[dim - 1]
+        order = 2
+    return order, lead / math.sqrt(guess * (1 - guess))
+
+
+def asymptotic_isopower_limit(
+    reference: str, target: str, dim: int = 1
+) -> float | None:
+    """Return the limiting target-to-reference noise ratio at equal local power."""
+    ref, tgt = _protocol(reference), _protocol(target)
+    validate_dim(dim, ref)
+    validate_dim(dim, tgt)
+    ref_order, ref_eff = _efficacy(ref, dim)
+    tgt_order, tgt_eff = _efficacy(tgt, dim)
+    return (tgt_eff / ref_eff) ** (1 / ref_order) if ref_order == tgt_order else None
+
+
+def isopower_threshold(
+    reference: str, target: str, dprime: float = 1.0, dim: int = 1
+) -> float | None:
+    """Return the noise ratio giving equal power at a fixed reference d-prime.
+
+    The comparison uses a common trial count, significance level and nonempty
+    one-sided rejection region. Protocols with different guessing rates have
+    no common threshold under this definition.
+    """
+    ref, tgt = _protocol(reference), _protocol(target)
+    validate_dim(dim, ref)
+    validate_dim(dim, tgt)
+    if not isinstance(dprime, Real) or isinstance(dprime, bool) or not 0 < dprime <= 8:
+        raise ValueError("dprime must be finite and in (0, 8]")
+    if p_guess(ref) != p_guess(tgt):
+        return None
+    if dprime < 1e-4:
+        return asymptotic_isopower_limit(ref, tgt, dim)
+    goal = float(log1m_psi(dprime, ref, dim))
+
+    def difference(d: float) -> float:
+        return float(log1m_psi(d, tgt, dim)) - goal
+
+    if difference(8.0) > 0.0:
+        raise ValueError("Matched target d-prime exceeds the calibrated [0, 8] domain")
+    return dprime / optimize.brentq(difference, 0.0, 8.0, xtol=1e-14)
+
+
+@dataclass(frozen=True)
+class ProtocolNoiseResult:
+    """Posterior noise of the target protocol relative to the reference."""
+
+    reference: str
+    target: str
+    dim: int
+    studies: tuple[tuple[int, int, int, int], ...]
+    ratio_bounds: tuple[float, float]
+    hdi_prob: float
+    mean: float
+    sd: float
+    median: float
+    effect_ratio_mean: float
+    effect_ratio_sd: float
+    effect_ratio_median: float
+    log_marginal_likelihood: float
+    u_grid: FloatArray = field(repr=False)
+    u_weights: FloatArray = field(repr=False)
+    u_log_pdf: FloatArray = field(repr=False)
+    r_grid: FloatArray = field(repr=False)
+    r_pdf: FloatArray = field(repr=False)
+    dprime_prior: Prior
+    log_ratio_prior: Prior
+    _cdf_grid: FloatArray = field(repr=False)
+    _cdf_pdf: FloatArray = field(repr=False)
+    _cdf: FloatArray = field(repr=False)
+    _log_posterior: Callable[[float], float] = field(repr=False, compare=False)
+    _mode: float = field(repr=False)
+
+    def _quantile(self, probability: float) -> float:
+        return float(
+            _invert_cdf_hermite(probability, self._cdf_grid, self._cdf_pdf, self._cdf)
+        )
+
+    def hdi(self, prob: float | None = None) -> tuple[float, float]:
+        """Shortest contiguous credible interval for the noise ratio."""
+        r = np.exp(self._cdf_grid)
+        return _hdi_from_grid(
+            r, self._cdf_pdf / r, self._cdf, self.hdi_prob if prob is None else prob
+        )
+
+    def effect_ratio_hdi(self, prob: float | None = None) -> tuple[float, float]:
+        """Shortest contiguous credible interval for the reciprocal noise ratio."""
+        c = np.exp(-self._cdf_grid[::-1])
+        return _hdi_from_grid(
+            c,
+            self._cdf_pdf[::-1] / c,
+            1 - self._cdf[::-1],
+            self.hdi_prob if prob is None else prob,
+        )
+
+    def prob_noise_below(self, threshold: float) -> float:
+        """Posterior probability that the noise ratio is below a cutoff."""
+        if (
+            not isinstance(threshold, Real)
+            or isinstance(threshold, bool)
+            or not (0 < threshold < math.inf)
+        ):
+            raise ValueError("threshold must be positive and finite")
+        return float(
+            _interp_cdf_hermite(
+                math.log(threshold), self._cdf_grid, self._cdf_pdf, self._cdf
+            )
+        )
+
+    def prob_noise_above(self, threshold: float) -> float:
+        """Posterior probability that the noise ratio is above a cutoff."""
+        self.prob_noise_below(threshold)
+        return float(
+            _interp_cdf_hermite(
+                -math.log(threshold),
+                -self._cdf_grid[::-1],
+                self._cdf_pdf[::-1],
+                1 - self._cdf[::-1],
+            )
+        )
+
+    def isopower_threshold(self, dprime: float = 1.0) -> float | None:
+        return isopower_threshold(self.reference, self.target, dprime, self.dim)
+
+    def prob_target_more_powerful(self, dprime: float = 1.0) -> float | None:
+        threshold = self.isopower_threshold(dprime)
+        return None if threshold is None else self.prob_noise_below(threshold)
+
+    def asymptotic_isopower_limit(self) -> float | None:
+        return asymptotic_isopower_limit(self.reference, self.target, self.dim)
+
+    def summary(self) -> dict[str, object]:
+        """Report posterior moments and intervals on both ratio scales."""
+        return {
+            "reference": self.reference,
+            "target": self.target,
+            "dim": self.dim,
+            "mean": self.mean,
+            "sd": self.sd,
+            "median": self.median,
+            "hdi": self.hdi(),
+            "effect_ratio_mean": self.effect_ratio_mean,
+            "effect_ratio_sd": self.effect_ratio_sd,
+            "effect_ratio_median": self.effect_ratio_median,
+            "effect_ratio_hdi": self.effect_ratio_hdi(),
+            "log_marginal_likelihood": self.log_marginal_likelihood,
+        }
+
+    def interpret(self, dprime: float = 1.0) -> str:
+        """Describe the noise estimate and its implications at a reference effect."""
+        from sensbayes.interpret import _protocol_noise
+
+        return _protocol_noise(self, dprime)
+
+
+def _paired_counts(
+    studies: pd.DataFrame | Sequence[Sequence[int] | Mapping[str, int]],
+) -> tuple[tuple[int, int, int, int], ...]:
+    rows = (
+        studies.to_dict(orient="records")
+        if isinstance(studies, pd.DataFrame)
+        else studies
+    )
+    parsed = []
+    names = ("ref_correct", "ref_total", "target_correct", "target_total")
+    for row in rows:
+        if isinstance(row, Mapping):
+            if any(name not in row for name in names):
+                raise ValueError(
+                    "Paired studies need ref_correct, ref_total, "
+                    "target_correct and target_total"
+                )
+            k, n, j, m = (row[name] for name in names)
+        elif len(row) == 4:
+            k, n, j, m = row
+        else:
+            raise ValueError("Each paired study needs four counts")
+        parsed.append((*_counts(k, n), *_counts(j, m)))
+    if not parsed:
+        raise ValueError("Provide at least one paired study")
+    return tuple(parsed)
+
+
+def _peak_and_cuts(
+    kernel: Callable[[float], float],
+    lo: float,
+    hi: float,
+    seeds: Sequence[float],
+    *,
+    knots: Sequence[float] = (),
+) -> tuple[float, list[float]]:
+    candidates = sorted({lo, hi, *(x for x in seeds if lo < x < hi)})
+    values = [kernel(x) for x in candidates]
+    j = int(np.argmax(values))
+    a, b = candidates[max(0, j - 1)], candidates[min(j + 1, len(candidates) - 1)]
+    optimum = optimize.minimize_scalar(
+        lambda x: -kernel(float(x)),
+        bounds=(a, b),
+        method="bounded",
+        options={"xatol": 1e-13},
+    )
+    peak = max((candidates[j], float(optimum.x)), key=kernel)
+    value = kernel(peak)
+    cuts = [peak]
+    for endpoint in (lo, hi):
+        for drop in (1.0, 4.0, 12.0, 36.0):
+
+            def root(x: float) -> float:
+                return kernel(x) - value + drop
+
+            if endpoint != peak and root(endpoint) < 0:
+                cuts.append(
+                    optimize.brentq(root, *sorted((peak, endpoint)), xtol=1e-15)
+                )
+    return peak, [*cuts, *knots]
+
+
+def _posterior_cdf(
+    edges: FloatArray,
+    x: FloatArray,
+    w: FloatArray,
+    pdf: FloatArray,
+) -> tuple[FloatArray, FloatArray, FloatArray]:
+    """Include both one-sided density limits at every panel boundary."""
+    panel_pdf = pdf.reshape(-1, 32)
+    widths = np.diff(edges)
+    mass = (w * pdf).reshape(-1, 32).sum(axis=1)
+    cumulative = np.r_[0.0, np.cumsum(mass)]
+    interior = cumulative[:-1, None] + (panel_pdf @ _Q32.T) * widths[:, None] / 2
+    # Legendre interpolation at -1 and +1, reusing the GL nodes and weights.
+    vander = np.polynomial.legendre.legvander(_GL32_X, 31)
+    endpoint_rule = (_GL32_W[:, None] * vander) @ (
+        (np.arange(32) + 0.5)[:, None]
+        * np.column_stack(((-1) ** np.arange(32), np.ones(32)))
+    )
+    sides = np.maximum(0.0, panel_pdf @ endpoint_rule)
+    grid = np.column_stack((edges[:-1], x.reshape(-1, 32), edges[1:])).ravel()
+    density = np.column_stack((sides[:, 0], panel_pdf, sides[:, 1])).ravel()
+    cdf = np.column_stack((cumulative[:-1], interior, cumulative[1:])).ravel()
+    cdf = np.maximum.accumulate(np.clip(cdf, 0.0, 1.0))
+    cdf[-1] = 1.0
+    return grid, density, cdf
+
+
+def _link_scalar(method: str, dim: int) -> Callable[[float], tuple[float, float]]:
+    from sensbayes.grid import _DUMMY_COEFFS, _psi_1d_scalar
+    from sensbayes.surrogates import (
+        CHEBYSHEV_PROTOCOLS,
+        PROTO_LOG_SURVIVAL,
+        PROTOCOL_1D_CODES,
+        get_surrogate_spec,
+    )
+
+    code = PROTOCOL_1D_CODES[method]
+    args = (code, _DUMMY_COEFFS, 0.0, 8.0, p_guess(method), 1.0, 1.0)
+    if dim > 1 or method in CHEBYSHEV_PROTOCOLS:
+        spec = get_surrogate_spec(method, dim)
+        args = (
+            code if spec.log_q_max is None else PROTO_LOG_SURVIVAL,
+            spec.coeffs,
+            spec.domain_low,
+            spec.domain_high,
+            spec.p_guess,
+            spec.p_max if spec.log_q_max is None else spec.log_q_max,
+            spec.tail_rate,
+        )
+    return lambda d: _psi_1d_scalar(d, *args)
+
+
+def _paired_log_posterior(
+    rows: tuple[tuple[int, int, int, int], ...],
+    ref: str,
+    tgt: str,
+    dim: int,
+    dp: Prior,
+    lp: Prior,
+    lo: float,
+    hi: float,
+) -> tuple[Callable[[float], float], list[float]]:
+    ref_link, tgt_link = _link_scalar(ref, dim), _link_scalar(tgt, dim)
+    inner = _merge_edges([*_D_EDGES, *_prior_panel_edges(dp, 0.0, 8.0)])
+    dp_mass = dp._log_mass_inside(0.0, 8.0)
+    lp_mass = lp._log_mass_inside(lo, hi)
+    unique = Counter(rows)
+
+    def estimate(k: int, n: int, link: Callable[[float], tuple[float, float]]) -> float:
+        if k / n <= link(0.0)[0]:
+            return 0.0
+        if k / n >= link(8.0)[0]:
+            return 8.0
+        goal = math.log1p(-k / n)
+        return float(optimize.brentq(lambda d: link(d)[1] - goal, 0.0, 8.0, xtol=1e-14))
+
+    modes = {
+        (k, n, j, m): (estimate(k, n, ref_link), estimate(j, m, tgt_link))
+        for k, n, j, m in unique
+    }
+    seeds = [math.log(a / b) for a, b in modes.values() if a > 0 and b > 0]
+
+    @lru_cache(maxsize=4096)
+    def log_post(u: float) -> float:
+        log_prior = float(lp.logpdf(u)) - lp_mass
+        if not math.isfinite(log_prior):
+            return log_prior
+        scale_ref, scale_tgt = math.exp(u / 2), math.exp(-u / 2)
+        values = []
+        for (k, n, j, m), multiplicity in unique.items():
+            a, b = modes[k, n, j, m]
+
+            def ll(g: float) -> float:
+                pr, qr = ref_link(g * scale_ref)
+                pt, qt = tgt_link(g * scale_tgt)
+                return math.fsum(
+                    (
+                        k * math.log(pr) if k else 0.0,
+                        (n - k) * qr if k < n else 0.0,
+                        j * math.log(pt) if j else 0.0,
+                        (m - j) * qt if j < m else 0.0,
+                    )
+                )
+
+            _, cuts = _peak_and_cuts(ll, 0.0, 8.0, (a / scale_ref, b / scale_tgt))
+            edges = _merge_edges([*inner, *cuts])
+            g, w = _composite_nodes(edges, _GL32_X, _GL32_W)
+            ll_grid = _study_log_kernel(g * scale_ref, k, n, ref, dim)
+            ll_grid += _study_log_kernel(g * scale_tgt, j, m, tgt, dim)
+            integral = special.logsumexp(ll_grid + dp.logpdf(g) + np.log(w))
+            values.append(multiplicity * (float(integral) - dp_mass))
+        return log_prior + math.fsum(values)
+
+    return log_post, seeds
+
+
+def compare_protocols(
+    studies: pd.DataFrame | Sequence[Sequence[int] | Mapping[str, int]],
+    reference: str = "triangle",
+    target: str = "tetrad",
+    *,
+    dprime_prior: Prior | None = None,
+    log_ratio_prior: Prior | None = None,
+    ratio_bounds: tuple[float, float] = (0.25, 4.0),
+    dim: int = 1,
+    hdi_prob: float = 0.95,
+) -> ProtocolNoiseResult:
+    """Calibrate a shared noise ratio from paired tests of the same products.
+
+    Each row contains reference correct and total counts followed by target
+    correct and total counts. Responses are conditionally independent given a
+    pair-specific geometric-mean d-prime and a common noise ratio.
+    """
+    ref, tgt = _protocol(reference), _protocol(target)
+    dim = validate_dim(dim, ref)
+    validate_dim(dim, tgt)
+    if ref == tgt:
+        raise ValueError("reference and target must be distinct protocols")
+    rows = _paired_counts(studies)
+    if not 0 < hdi_prob < 1:
+        raise ValueError("hdi_prob must lie strictly between zero and one")
+    if len(ratio_bounds) != 2 or not all(
+        isinstance(r, Real) and not isinstance(r, bool) and 0 < r < math.inf
+        for r in ratio_bounds
+    ):
+        raise ValueError("ratio_bounds must contain two positive finite ratios")
+    low, high = map(float, ratio_bounds)
+    lo, hi = math.log(low), math.log(high)
+    if lo >= hi or any(
+        v <= 0 or not math.isfinite(8 * v) for v in (low, high, 1 / low, 1 / high)
+    ):
+        raise ValueError(
+            "ratio_bounds must be ordered with representable transfer scales"
+        )
+    dp = Prior.half_normal() if dprime_prior is None else dprime_prior
+    lp = Prior.normal(0.0, 0.5) if log_ratio_prior is None else log_ratio_prior
+    dp._check_prior_role("dprime_prior")
+    lp._check_prior_role("log_ratio_prior")
+    if not dp.is_nonnegative or not math.isfinite(dp._log_mass_inside(0.0, 8.0)):
+        raise ValueError(
+            "dprime_prior must be nonnegative with positive mass on [0, 8]"
+        )
+    if not math.isfinite(lp._log_mass_inside(lo, hi)):
+        raise ValueError("log_ratio_prior must have positive mass within ratio_bounds")
+
+    log_post, seeds = _paired_log_posterior(rows, ref, tgt, dim, dp, lp, lo, hi)
+    base = [*np.linspace(lo, hi, 17), *_prior_panel_edges(lp, lo, hi)]
+    search = _merge_edges([*base, *(s for s in seeds if lo < s < hi)])
+    centers = (search[1:] + search[:-1]) / 2
+    mode, cuts = _peak_and_cuts(log_post, lo, hi, [*search, *centers])
+    edges = _merge_edges([*base, *cuts])
+    u, w = _composite_nodes(edges, _GL32_X, _GL32_W)
+    log_density = np.array([log_post(float(v)) for v in u])
+    peak = log_post(mode)
+    log_norm = special.logsumexp(log_density - peak + np.log(w))
+    log_pdf = log_density - peak - log_norm
+    pdf = np.exp(log_pdf)
+    mass = w * pdf
+    mass /= mass.sum()
+    grid, density, cdf = _posterior_cdf(edges, u, w, pdf)
+    median_u = float(_invert_cdf_hermite(0.5, grid, density, cdf))
+    r, c = np.exp(u), np.exp(-u)
+    r_mean, c_mean = float(mass @ r), float(mass @ c)
+    return ProtocolNoiseResult(
+        ref,
+        tgt,
+        dim,
+        rows,
+        (low, high),
+        hdi_prob,
+        r_mean,
+        float(np.linalg.norm(np.sqrt(mass) * (r - r_mean))),
+        math.exp(median_u),
+        c_mean,
+        float(np.linalg.norm(np.sqrt(mass) * (c - c_mean))),
+        math.exp(-median_u),
+        math.fsum(
+            [
+                float(log_norm),
+                peak,
+                *(
+                    value
+                    for k, n, j, m in rows
+                    for value in (_log_choose(n, k), _log_choose(m, j))
+                ),
+            ]
+        ),
+        u,
+        w,
+        log_pdf,
+        r,
+        pdf / r,
+        dp,
+        lp,
+        grid,
+        density,
+        cdf,
+        log_post,
+        mode,
+    )
+
+
+def _noise_settings(
+    sources: Mapping[str, int],
+    target_method: str | None,
+    noise: Literal["equal"] | Mapping[str, float] | ProtocolNoiseResult | None,
+    dim: int,
+) -> tuple[str | None, dict[str, float], dict[str, float]]:
+    target = None if target_method is None else _protocol(target_method)
+    if target is not None:
+        validate_dim(dim, target)
+    methods = set(sources)
+    if isinstance(noise, ProtocolNoiseResult):
+        if noise.dim != dim:
+            raise ValueError("protocol_noise dim must match the historical dim")
+        pair = {noise.reference, noise.target}
+        target = noise.target if target is None else target
+        if target not in pair or not methods <= pair:
+            raise ValueError(
+                "Historical and target protocols must be covered by protocol_noise"
+            )
+        weights = {noise.reference: 1.0, noise.target: noise.median}
+    elif isinstance(noise, Mapping):
+        weights = {}
+        for key, value in noise.items():
+            method = _protocol(key)
+            validate_dim(dim, method)
+            if method in weights:
+                raise ValueError(f"Duplicate protocol_noise key {method!r}")
+            if (
+                not isinstance(value, Real)
+                or isinstance(value, bool)
+                or not 0 < value < math.inf
+            ):
+                raise ValueError(
+                    "protocol_noise values must be positive finite numbers"
+                )
+            weights[method] = float(value)
+        if target is None:
+            if len(methods) == 1 and set(weights) == methods:
+                target = next(iter(methods))
+            else:
+                raise ValueError("Specify target_method for protocol_noise mappings")
+    elif noise is None or noise == "equal":
+        methods.update(() if target is None else (target,))
+        return (
+            target,
+            dict.fromkeys(sorted(methods), 1.0),
+            dict.fromkeys(sorted(methods), 1.0),
+        )
+    else:
+        raise ValueError(
+            'protocol_noise must be "equal", a mapping or a ProtocolNoiseResult'
+        )
+    assert target is not None
+    methods.add(target)
+    if not methods.issubset(weights):
+        raise ValueError("protocol_noise must cover every source and target protocol")
+    relative = {key: weights[key] / weights[target] for key in sorted(weights)}
+    scales = {key: weights[target] / weights[key] for key in sorted(weights)}
+    if any(
+        value <= 0 or not math.isfinite(value)
+        for value in (*relative.values(), *(8 * value for value in scales.values()))
+    ):
+        raise ValueError("protocol_noise implies unrepresentable transfer scales")
+    return target, {key: relative[key] for key in sorted(methods)}, scales
+
+
+def _calibration_rule(
+    fit: ProtocolNoiseResult,
+    order: int = 15,
+    tail_order: int = 8,
+) -> tuple[FloatArray, FloatArray]:
+    lo, hi = map(math.log, fit.ratio_bounds)
+    a, b = fit._quantile(0.0001), fit._quantile(0.9999)
+    if b - a < 1e-9:
+        return np.array([fit._mode]), np.array([1.0])
+    edges = _merge_edges(
+        [lo, a, b, hi, *_prior_panel_edges(fit.log_ratio_prior, lo, hi)]
+    )
+    rules = {n: _historical_rule(n)[:2] for n in {order, tail_order}}
+    nodes: list[float] = []
+    weights: list[float] = []
+    for left, right in zip(edges[:-1], edges[1:], strict=True):
+        if right - left < 1e-12:
+            continue
+        rule = rules[order if left >= a and right <= b else tail_order]
+        x, w = _composite_nodes(np.array([left, right]), *rule)
+        nodes.extend(x)
+        weights.extend(w)
+    u = np.array(nodes)
+    logs = np.array([fit._log_posterior(float(v)) for v in u])
+    logs = logs - np.max(logs) + np.log(weights)
+    mass = np.exp(logs - special.logsumexp(logs))
+    live = mass >= 1e-10
+    return u[live], mass[live] / mass[live].sum()
+
+
+def _axis_edges(axis: _HyperAxis) -> FloatArray:
+    x = axis.x.reshape(-1, axis.order)
+    return np.asarray(np.r_[axis.lo, (x[:-1, -1] + x[1:, 0]) / 2, axis.hi])
+
+
+def _marginal_hyper_summary(
+    fits: Sequence[_HyperFit],
+    mixture: FloatArray,
+    name: Literal["mu", "sigma"],
+) -> dict[str, float | tuple[float, float]]:
+    axes = [fit.mu_axis if name == "mu" else fit.sigma_axis for fit in fits]
+    masses = [
+        fit.posterior.reshape(len(fit.mu_axis.x), len(fit.sigma_axis.x)).sum(
+            axis=1 if name == "mu" else 0
+        )
+        for fit in fits
+    ]
+    mean = math.fsum(
+        weight * float(mass @ axis.x)
+        for axis, mass, weight in zip(axes, masses, mixture, strict=True)
+    )
+    variance = math.fsum(
+        weight * float(mass @ (axis.x - mean) ** 2)
+        for axis, mass, weight in zip(axes, masses, mixture, strict=True)
+    )
+    cdfs = [
+        _spectral_cdf(axis.x, axis.w, mass / axis.w, axis.order, axis.lo, axis.hi)
+        for axis, mass in zip(axes, masses, strict=True)
+    ]
+    merged = np.unique(np.concatenate([_axis_edges(axis) for axis in axes]))
+
+    def quantile(prob: float) -> float:
+        def objective(x: float) -> float:
+            return (
+                math.fsum(
+                    w * _interp_cdf_hermite(x, *cdf)
+                    for cdf, w in zip(cdfs, mixture, strict=True)
+                )
+                - prob
+            )
+
+        return float(
+            optimize.brentq(objective, float(merged[0]), float(merged[-1]), xtol=1e-13)
+        )
+
+    return {
+        "mean": mean,
+        "sd": math.sqrt(variance),
+        "ci_95": (quantile(0.025), quantile(0.975)),
+    }
+
+
+def _uncertain_transfer(
+    rows: tuple[Study, ...],
+    mu: Prior,
+    sigma: Prior,
+    dim: int,
+    calibration: ProtocolNoiseResult,
+    target: str | None,
+    max_components: int,
+    tol: float,
+    *,
+    order: int = 15,
+    tail_order: int = 8,
+) -> tuple[
+    FloatArray,
+    FloatArray,
+    FloatArray,
+    tuple[Prior, float],
+    dict[str, dict[str, float | tuple[float, float]]],
+    float,
+]:
+    u, mass = _calibration_rule(calibration, order, tail_order)
+    fits = []
+    for value in u:
+        mapping = (
+            {calibration.reference: math.exp(value), calibration.target: 1.0}
+            if target == calibration.target
+            else {calibration.reference: 1.0, calibration.target: math.exp(-value)}
+        )
+        fits.append(_fit_hyperposterior(rows, mu, sigma, dim=dim, scales=mapping))
+    edges = _merge_edges([float(x) for fit in fits for x in fit.edges])
+    d, w = _composite_nodes(edges, _GL32_X, _GL32_W)
+
+    def pdf_on(x: FloatArray, fit: _HyperFit) -> FloatArray:
+        return _predictive_density(x, fit.mu, fit.sigma, fit.posterior, fit.correction)
+
+    # Each node is normalized before mixing, so archive outcomes cannot move
+    # the calibration weights.
+    pdf = np.zeros_like(d)
+    normalizers = []
+    for weight, fit in zip(mass, fits, strict=True):
+        conditional = pdf_on(d, fit)
+        norm = float(w @ conditional)
+        normalizers.append(norm)
+        pdf += (weight / norm) * conditional
+
+    def joint_density(x: FloatArray) -> FloatArray:
+        out = np.zeros_like(x)
+        for weight, fit, norm in zip(mass, fits, normalizers, strict=True):
+            out += (weight / norm) * pdf_on(x, fit)
+        return out
+
+    mixture = _fit_predictive_mixture(d, w * pdf, joint_density, max_components, tol)
+    hyper = {
+        "mu": _marginal_hyper_summary(fits, mass, "mu"),
+        "sigma": _marginal_hyper_summary(fits, mass, "sigma"),
+    }
+    return d, w, pdf, mixture, hyper, max(fit.error for fit in fits)

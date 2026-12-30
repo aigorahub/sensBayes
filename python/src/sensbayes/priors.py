@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+import warnings
 from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
 from functools import lru_cache
@@ -52,19 +53,35 @@ class Prior:
 
     history_dim: int | None = field(default=None, compare=False, repr=False)
 
+    history_protocols: tuple[str, ...] = field(default=(), compare=False, repr=False)
+    history_target_method: str | None = field(default=None, compare=False, repr=False)
+    history_noise_calibrated: bool = field(default=False, compare=False, repr=False)
+
     @property
     def _provenance_dim(self) -> int | None:
         if self.history_dim is not None:
             return self.history_dim
         return 1 if self.from_history else None
 
-    def _mark_historical(self, dim: int) -> Prior:
+    def _mark_historical(
+        self,
+        dim: int,
+        protocols: tuple[str, ...] = (),
+        target_method: str | None = None,
+        noise_calibrated: bool = False,
+    ) -> Prior:
         return replace(
             self,
             from_history=True,
             history_dim=dim,
+            history_protocols=protocols,
+            history_target_method=target_method,
+            history_noise_calibrated=noise_calibrated,
             components=tuple(
-                component._mark_historical(dim) for component in self.components
+                component._mark_historical(
+                    dim, protocols, target_method, noise_calibrated
+                )
+                for component in self.components
             ),
         )
 
@@ -202,7 +219,38 @@ class Prior:
             components=tuple(atomic),
             _log_weights=tuple(value - normalization for value in logs),
         )
-        return mixture if history_dim is None else mixture._mark_historical(history_dim)
+        if history_dim is None:
+            return mixture
+        historical = [
+            component
+            for component in components
+            if component._provenance_dim is not None
+        ]
+        targets = {
+            component.history_target_method
+            for component in historical
+            if component.history_target_method is not None
+        }
+        if len(targets) > 1:
+            raise ValueError(
+                "Cannot mix historical priors with conflicting target_method values"
+            )
+        target = next(iter(targets), None)
+        protocols = tuple(
+            sorted(
+                {
+                    name
+                    for component in historical
+                    for name in component.history_protocols
+                }
+            )
+        )
+        calibrated = all(
+            component.history_noise_calibrated
+            or (target is not None and component.history_protocols == (target,))
+            for component in historical
+        )
+        return mixture._mark_historical(history_dim, protocols, target, calibrated)
 
     @property
     def weights(self) -> tuple[float, ...]:
@@ -433,7 +481,37 @@ class Prior:
         if (history_dim := self._provenance_dim) is not None:
             spec["from_history"] = True
             spec["history_dim"] = history_dim
+            spec["history_protocols"] = self.history_protocols
+            spec["history_target_method"] = self.history_target_method
+            spec["history_noise_calibrated"] = self.history_noise_calibrated
         return spec
+
+
+def _check_history_protocol(method: str, *priors: Prior, stacklevel: int = 3) -> None:
+    """Check explicit targets and report a shared equal-noise assumption once."""
+    sources: set[str] = set()
+    for prior in priors:
+        target = prior.history_target_method
+        if target is not None and target != method:
+            raise ValueError(
+                f"method={method!r} does not match historical target_method={target!r}"
+            )
+        protocols = prior.history_protocols
+        if protocols and protocols != (method,) and not prior.history_noise_calibrated:
+            sources.update(protocols)
+    if sources:
+        guidance = 'Supply protocol_noise="equal" to confirm the assumption.'
+        if method not in ("anota", "samediff", "twoac"):
+            guidance = (
+                'Supply target_method and protocol_noise, or protocol_noise="equal".'
+            )
+        warnings.warn(
+            f"Historical protocols {', '.join(sorted(sources))} "
+            f"transferred to {method} "
+            f"assume equal perceptual noise (Ennis, 2012). {guidance}",
+            UserWarning,
+            stacklevel=stacklevel,
+        )
 
 
 def _quadratic_difference(z: float, ref: float) -> float:
