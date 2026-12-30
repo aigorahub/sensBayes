@@ -335,6 +335,7 @@ class _HyperAxis:
     order: int
     lo: float
     hi: float
+    edges: FloatArray
 
 
 def _hyper_axis(
@@ -348,9 +349,10 @@ def _hyper_axis(
     edges = [lo, hi, *(v for v in (*base, *extra) if lo < v < hi)]
     if prior not in (_BASE_MU, _BASE_SIG):
         edges.extend(_prior_panel_edges(prior, lo, hi))
-    x, w = _composite_nodes(_merge_edges(edges), *_historical_rule(order)[:2])
+    panels = _merge_edges(edges)
+    x, w = _composite_nodes(panels, *_historical_rule(order)[:2])
     log_w = np.log(w) + prior._log_kernel_on_interval(x, lo, hi)
-    return _HyperAxis(x, w, log_w - special.logsumexp(log_w), order, lo, hi)
+    return _HyperAxis(x, w, log_w - special.logsumexp(log_w), order, lo, hi, panels)
 
 
 @lru_cache(maxsize=8)
@@ -1650,11 +1652,6 @@ def _calibration_rule(
     return u[live], mass[live] / mass[live].sum()
 
 
-def _axis_edges(axis: _HyperAxis) -> FloatArray:
-    x = axis.x.reshape(-1, axis.order)
-    return np.asarray(np.r_[axis.lo, (x[:-1, -1] + x[1:, 0]) / 2, axis.hi])
-
-
 def _marginal_hyper_summary(
     fits: Sequence[_HyperFit],
     mixture: FloatArray,
@@ -1679,20 +1676,25 @@ def _marginal_hyper_summary(
         _spectral_cdf(axis.x, axis.w, mass / axis.w, axis.order, axis.lo, axis.hi)
         for axis, mass in zip(axes, masses, strict=True)
     ]
-    merged = np.unique(np.concatenate([_axis_edges(axis) for axis in axes]))
+    merged = np.unique(np.concatenate([axis.edges for axis in axes]))
+
+    def probability(x: float) -> float:
+        return math.fsum(
+            w * _interp_cdf_hermite(x, *cdf)
+            for cdf, w in zip(cdfs, mixture, strict=True)
+        )
+
+    cumulative = [probability(float(edge)) for edge in merged]
 
     def quantile(prob: float) -> float:
-        def objective(x: float) -> float:
-            return (
-                math.fsum(
-                    w * _interp_cdf_hermite(x, *cdf)
-                    for cdf, w in zip(cdfs, mixture, strict=True)
-                )
-                - prob
-            )
-
+        index = int(np.searchsorted(cumulative, prob))
         return float(
-            optimize.brentq(objective, float(merged[0]), float(merged[-1]), xtol=1e-13)
+            optimize.brentq(
+                lambda x: probability(x) - prob,
+                float(merged[index - 1]),
+                float(merged[index]),
+                xtol=1e-13,
+            )
         )
 
     return {

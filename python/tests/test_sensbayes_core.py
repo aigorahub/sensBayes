@@ -833,7 +833,7 @@ def test_assurance_reports_disconnected_hdi_width_counts(monkeypatch) -> None:
     def fake_fit(k, n, **kwargs):
         return SimpleNamespace(hdi=lambda prob: (0, 0.1 if k in (0, n) else 1.0))
 
-    monkeypatch.setattr(module, "discrim_bayes", fake_fit)
+    monkeypatch.setattr(module, "_discrim_bayes", fake_fit)
     with pytest.warns(UserWarning, match="disconnected"):
         fit = assurance(sample_size=2, design_prior=np.int64(1), criterion="hdi_width")
     assert fit.reached_target is None

@@ -672,6 +672,15 @@ def test_fixed_calibration_direction_provenance_and_scale():
     rescaled = prior_from_history(
         archive, "triangle", protocol_noise={"triangle": 5.0, "tetrad": 6.0}, **settings
     )
+    opposite = prior_from_history(
+        archive,
+        "tetrad",
+        target_method="triangle",
+        protocol_noise={"triangle": 1.0, "tetrad": 1.2},
+        l1_tol=0.1,
+    )
+    tetrad_source = prior_from_history(archive, "tetrad", l1_tol=0.1)
+    assert opposite.map_summary["mean"] > tetrad_source.map_summary["mean"]
     assert transfer.map_summary["mean"] < source.map_summary["mean"]
     assert transfer.map_summary == rescaled.map_summary
     assert transfer.protocol_noise == {"tetrad": 1.0, "triangle": 1 / 1.2}
@@ -697,7 +706,7 @@ def test_fixed_calibration_direction_provenance_and_scale():
 
 def test_equal_noise_acknowledgement_and_robust_prior_protocol_check():
     rows = [(16, 31), (17, 31), (18, 31)]
-    source = prior_from_history(rows, "triangle", l1_tol=0.1, max_components=1)
+    source = prior_from_history(rows, "triangle", l1_tol=0.5, max_components=1)
     with pytest.warns(UserWarning, match="equal perceptual noise") as caught:
         prior_from_history(
             rows,
@@ -822,3 +831,16 @@ def test_uncertain_calibration_full_support_refinement(
             var_map.append(weight @ (nodes - weight @ nodes) ** 2)
         assert var_map[0] > var_map[1]
         assert prior_ess(map_prior, "tetrad") <= prior_ess(fixed.map_prior, "tetrad")
+
+
+def test_target_only_archive_keeps_the_fixed_predictive_fit():
+    calibration = compare_protocols([_SAUCES[5]])
+    rows = [(16, 31), (17, 31), (18, 31)]
+    uncertain = prior_from_history(
+        rows, "tetrad", protocol_noise=calibration, l1_tol=0.1
+    )
+    fixed = prior_from_history(rows, "tetrad", protocol_noise="equal", l1_tol=0.1)
+    assert uncertain.map_summary == fixed.map_summary
+    assert uncertain.protocol_noise == {"tetrad": 1.0}
+    assert uncertain.noise_uncertainty
+    assert prior_ess(uncertain.prior, "tetrad") == prior_ess(fixed.prior, "tetrad")
