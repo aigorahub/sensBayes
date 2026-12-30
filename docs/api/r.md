@@ -150,7 +150,7 @@ and τ columns.
 prior_from_history(studies, method = NULL, mu_prior = NULL,
                    sigma_prior = NULL, robust_weight = 0.2,
                    robust_prior = NULL, max_components = 3L, l1_tol = 0.01,
-                   dim = 1L)
+                   dim = 1L, target_method = NULL, protocol_noise = NULL)
 prior_ess(prior, method = "tetrad", reference_prior = NULL, n_max = 500L,
           dim = 1L)
 prior_conflict(history, correct, total, method = NULL, dim = NULL)
@@ -158,7 +158,7 @@ prior_conflict(history, correct, total, method = NULL, dim = NULL)
 
 `prior_from_history()` accepts a data frame with `correct`, `total`, and
 an optional `protocol` column. Its `sensbayes_historical_prior` result
-includes the analysis `prior`, unadjusted `map_prior`, `robust_component`,
+includes the analysis `prior`, `map_prior` before the safeguard, `robust_component`,
 `l1_error`, and predictive and hyperparameter summaries. Use `print()`
 or `summary()` to inspect it.
 
@@ -167,8 +167,27 @@ the reference variance. The logical `"capped"` attribute is true only when
 no crossing occurs through `n_max`. `prior_conflict()`
 returns the conditional Bayes factor and predictive tail, the raw-evidence
 update to the safeguard weight, and the conflict level. Set `method`
-explicitly for a mixed-protocol history. See the [historical prior
+explicitly for a mixed-protocol history without a target. See the [historical prior
 guide](../guide/historical-priors.md) for examples and interpretation.
+
+## Paired protocol calibration
+
+```r
+compare_protocols(studies, reference = "triangle", target = "tetrad",
+                  dprime_prior = NULL, log_ratio_prior = NULL,
+                  ratio_bounds = c(0.25, 4.0), dim = 1L, hdi_prob = 0.95)
+isopower_threshold(reference, target, dprime = 1.0, dim = 1L)
+asymptotic_isopower_limit(reference, target, dim = 1L)
+prob_noise_below(x, threshold)
+prob_noise_above(x, threshold)
+prob_target_more_powerful(x, dprime = 1.0)
+effect_ratio_hdi(x, prob = NULL)
+```
+
+Each paired row has `ref_correct`, `ref_total`, `target_correct`, and
+`target_total`. The result supports `print()`, `summary()`, `interpret()`,
+and `hdi()`. Use it as `protocol_noise` in `prior_from_history()`
+to propagate uncertainty in the ratio.
 
 ## S3 Methods for `sensbayes_fit`
 

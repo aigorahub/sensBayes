@@ -1,3 +1,9 @@
+# sensBayes 0.4.0
+
+- Track source and target protocols on historical priors and warn once per call for uncalibrated transfer.
+- Calibrate perceptual noise from paired trials with `compare_protocols()`. Pass fixed ratios or a calibration result to `prior_from_history()`.
+- Report finite and local isopower thresholds and adjust cross-protocol archives in Shiny.
+
 # sensBayes 0.3.3
 
 * Initial CRAN release.

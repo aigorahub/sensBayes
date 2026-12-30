@@ -31,6 +31,24 @@ All top-level symbols are importable directly from `sensbayes` without importing
 See the [historical prior guide](../guide/historical-priors.md) for the
 bounded model, the analysis mixture, and the conflict and prior-size estimands.
 
+## Paired protocol calibration
+
+### `compare_protocols`
+
+::: sensbayes.compare_protocols
+
+### `ProtocolNoiseResult`
+
+::: sensbayes.ProtocolNoiseResult
+
+### `isopower_threshold`
+
+::: sensbayes.isopower_threshold
+
+### `asymptotic_isopower_limit`
+
+::: sensbayes.asymptotic_isopower_limit
+
 ## Ordered-Category Ratings
 
 ### `ratings_mle`

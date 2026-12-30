@@ -1,6 +1,6 @@
 [tool.poetry]
 name = "sensbayes"
-version = "0.3.3"
+version = "0.4.0"
 description = "Bayesian Thurstonian models for sensory discrimination, ratings, and ranking"
 # poetry-core emits only authors[0] into METADATA/PKG-INFO, so both co-authors are combined here.
 authors = ["John M. Ennis, Daniel M. Ennis <john.m.ennis@aigora.com>"]

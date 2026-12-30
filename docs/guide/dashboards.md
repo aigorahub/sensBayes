@@ -62,6 +62,17 @@ Open **Details** to change the prior or interval level, turn on the prior overla
 
 ## Use past tests
 
+When the archive contains a protocol different from the current test,
+the results state the equal-noise assumption. Under **Details**, set
+relative perceptual noise for each protocol if you have a reason to
+adjust it. For example, set Triangle to 1.00 and Tetrad to 1.20 if Tetrad
+is expected to have 20% more perceptual noise. Equal settings at any
+value leave the assumption in effect. A new archive resets the settings.
+**Sample size** fits the history for its own protocol and reuses the
+adjustment when it uses the same archive and has settings for every
+required protocol. [Historical prior guide](historical-priors.md#transfer-across-protocols)
+
+
 In **Priors and protocols**, select **Use past tests**. **Consistent category**
 and **Prior conflict** are synthetic examples. Both start with a new Tetrad
 test of 16 correct out of 31 and a threshold of 1.5. Increase the correct

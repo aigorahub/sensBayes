@@ -83,7 +83,7 @@ sensBayes/
 │   ├── chebyshev_coeffs.json    # Shared degree-32 (dim 1), degree-56 (dim 2/3) and C1 tails
 │   └── test_cases.json          # Shared 1D/2D & hierarchical cross-language fixtures
 ├── python/
-│   ├── pyproject.toml           # sensbayes 0.3.3 (Python >=3.12,<3.15)
+│   ├── pyproject.toml           # sensbayes 0.4.0 (Python >=3.12,<3.15)
 │   ├── src/sensbayes/           # Tier 1 quadrature, assurance, plots, lazy Tier 2 backends
 │   └── tests/                   # Quadrature, model, and backend tests
 ├── r/
@@ -161,6 +161,11 @@ sensBayes::run_app()
 In **Priors and protocols**, open **Use past tests** to compare a new test with a historical library. In **Sample size**, compare exact Frequentist power and Bayesian assurance through a chosen maximum trial count.
 
 Use `Prior.mixture()` in Python or `prior_mixture()` in R to specify a mixture for Tier 1. In either language, `prior_from_history()` fits a bounded sensory prior and `prior_ess()` estimates its trial-equivalent size. Evaluate agreement with `history.evaluate_conflict()` in Python or `prior_conflict()` in R. [Historical prior guide](https://aigorahub.github.io/sensBayes/guide/historical-priors/)
+
+Use `compare_protocols()` on paired studies to estimate the relative
+perceptual noise of two protocols. Historical priors can use that estimate
+when the new study changes protocols. [Protocol transfer guide](https://aigorahub.github.io/sensBayes/guide/historical-priors/#transfer-across-protocols)
+
 
 In **Ratings**, choose one of seven presets or paste or upload a wide (`product,<cat1>,...`) or long (`product,rating[,count,weight,subject_id]`) CSV on hedonic or intensity, JAR, or relative-to-reference scales. Aggregate studies preview the frequentist MLE without a sampler; install an optional sampler and choose **Run ratings model** for Bayesian or hierarchical subject scale-usage fits.
 
