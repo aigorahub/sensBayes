@@ -1139,7 +1139,15 @@ def isopower_threshold(
     if p_guess(ref) != p_guess(tgt):
         return None
     if dprime < 1e-4:
-        return asymptotic_isopower_limit(ref, tgt, dim)
+        ref_order, ref_eff = _efficacy(ref, dim)
+        tgt_order, tgt_eff = _efficacy(tgt, dim)
+        factor = (tgt_eff / ref_eff) ** (1 / tgt_order)
+        exponent = 1 - ref_order / tgt_order
+        return (
+            factor / dprime ** (-exponent)
+            if exponent < 0
+            else factor * dprime**exponent
+        )
     goal = float(log1m_psi(dprime, ref, dim))
 
     def difference(d: float) -> float:
