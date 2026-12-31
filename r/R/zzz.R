@@ -5,7 +5,7 @@
 #' Compute n-point Gauss-Legendre nodes, weights, and spectral CDF matrix
 #'
 #' Uses the Golub-Welsch symmetric tridiagonal eigendecomposition on `[-1, 1]`
-#' so pure base R needs zero external quadrature packages.
+#' so pure R needs zero external quadrature packages.
 #'
 #' @noRd
 .make_gl_rule <- function(n) {

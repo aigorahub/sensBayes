@@ -418,6 +418,7 @@ hierarchical_discrim <- function(
       cmdstan_fit = fit,
       diagnostics = list(
         summary_table = diag_tbl,
+        divergences = num_div,
         num_divergent = num_div,
         n_chains = actual_chains,
         max_rhat = max_rhat,

@@ -73,7 +73,7 @@ summaries (\code{mean}, \code{sd}, \code{median}, \code{hdi_95}), quadrature gri
 metadata, and prior/bound settings.
 }
 \description{
-Computes exact deterministic posteriors in pure base R using mode-centered
+Computes exact deterministic posteriors in pure R using mode-centered
 adaptive composite Gauss-Legendre quadrature (no MCMC or C++ toolchain
 required). Supports all six 1D protocols (\code{"twoAFC"}, \code{"threeAFC"},
 \code{"duotrio"}, \code{"triangle"}, \code{"tetrad"}, \code{"hexad"}) and all three 2D protocols

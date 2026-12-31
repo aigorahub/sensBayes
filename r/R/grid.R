@@ -1,5 +1,5 @@
 # Tier 1 exact deterministic Bayesian inference via vectorized mode-centered
-# adaptive composite Gauss-Legendre quadrature (pure base R, zero C++).
+# adaptive composite Gauss-Legendre quadrature (pure R, zero C++).
 
 .GOLDEN_RATIO <- 0.5 * (sqrt(5) - 1)
 
@@ -836,7 +836,7 @@
   }
 }
 
-# Vectorized per-d' conditional adaptive tau integration in pure base R.
+# Vectorized per-d' conditional adaptive tau integration in pure R.
 .eval_log_marg_d_vec <- function(
     d_vec, canon, c0, c1, c2, c3, d_prior, t_prior, t_lo, t_hi,
     z_hint1, z_hint2, gl_t, compute_moments = FALSE) {
@@ -1637,7 +1637,7 @@
 
 #' Exact Bayesian Inference for Unreplicated Sensory Discrimination Tests (Tier 1)
 #'
-#' Computes exact deterministic posteriors in pure base R using mode-centered
+#' Computes exact deterministic posteriors in pure R using mode-centered
 #' adaptive composite Gauss-Legendre quadrature (no MCMC or C++ toolchain
 #' required). Supports all six 1D protocols (`"twoAFC"`, `"threeAFC"`,
 #' `"duotrio"`, `"triangle"`, `"tetrad"`, `"hexad"`) and all three 2D protocols

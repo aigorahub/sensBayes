@@ -86,6 +86,7 @@ test_that("hierarchical_discrim converges and recovers truth on small and medium
     seed = 20264L
   )
   expect_s3_class(fit_med, "sensbayes_fit")
+  expect_identical(fit_med$diagnostics$divergences, 0L)
   expect_identical(fit_med$diagnostics$num_divergent, 0L)
   expect_lt(fit_med$diagnostics$max_rhat, 1.01)
 
@@ -116,6 +117,7 @@ test_that("hierarchical_discrim converges and recovers truth on small and medium
     adapt_delta = 0.95,
     seed = 20265L
   )
+  expect_identical(fit_sm$diagnostics$divergences, 0L)
   expect_identical(fit_sm$diagnostics$num_divergent, 0L)
   expect_lt(fit_sm$diagnostics$max_rhat, 1.01)
   s_sm <- summary(fit_sm)
@@ -140,6 +142,7 @@ test_that("hierarchical_discrim supports session_id random effect and unconstrai
     adapt_delta = 0.95,
     seed = 20266L
   )
+  expect_identical(fit_sess$diagnostics$divergences, 0L)
   expect_identical(fit_sess$diagnostics$num_divergent, 0L)
   s_sess <- summary(fit_sess)
   expect_true("sigma_session" %in% rownames(s_sess))
@@ -159,6 +162,7 @@ test_that("hierarchical_discrim supports session_id random effect and unconstrai
     adapt_delta = 0.95,
     seed = 20267L
   )
+  expect_identical(fit_null$diagnostics$divergences, 0L)
   expect_identical(fit_null$diagnostics$num_divergent, 0L)
   expect_no_warning(p_low <- prob_similar(fit_null, 0.5))
   expect_gt(p_low, 0.05)

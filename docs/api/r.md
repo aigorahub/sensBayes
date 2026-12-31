@@ -123,7 +123,7 @@ hierarchical_discrim(
 | `chains`, `iter_warmup`, `iter_sampling`, `parallel_chains`, `adapt_delta`, `seed`, `refresh` | NUTS sampling controls forwarded to `cmdstanr`. |
 | `dim` | Whole numeric scalar sensory dimension in `{1, 2, 3}` (default `1L`). Values `2` and `3` are supported for `tetrad` (summed squared-distance rule), `triangle`, and `duotrio`. |
 
-**Returns:** An S3 object of class `"sensbayes_fit"` with `engine = "stan"`, `is_hierarchical = TRUE`, `draws` (`posterior::draws_df`), `cmdstan_fit`, and `diagnostics` (`summary_table`, `num_divergent`, `max_rhat`, `max_rhat_all`, `min_ess_bulk`, `min_ess_tail`, `compile_sec`, `sample_sec`).
+**Returns:** An S3 object of class `"sensbayes_fit"` with `engine = "stan"`, `is_hierarchical = TRUE`, `draws` (`posterior::draws_df`), `cmdstan_fit`, and `diagnostics` (`summary_table`, `divergences`, `num_divergent`, `max_rhat`, `max_rhat_all`, `min_ess_bulk`, `min_ess_tail`, `compile_sec`, `sample_sec`).
 
 ---
 
