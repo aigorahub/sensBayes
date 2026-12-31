@@ -62,6 +62,13 @@ Open **Details** to change the prior or interval level, turn on the prior overla
 
 ## Use past tests
 
+In **Priors and protocols**, select **Use past tests**. **Consistent category**
+and **Prior conflict** are synthetic examples. Both start with a new Tetrad
+test of 16 correct out of 31 and a threshold of 1.5. Increase the correct
+count to see how disagreement with the historical library changes its
+weight. In **Details**, set **Safeguard weight** to zero to compare only
+**No history** and **History, no safeguard**.
+
 When the archive contains a protocol different from the current test,
 the results state the equal-noise assumption. Under **Details**, set
 relative perceptual noise for each protocol if you have a reason to
@@ -71,14 +78,6 @@ value leave the assumption in effect. A new archive resets the settings.
 **Sample size** fits the history for its own protocol and reuses the
 adjustment when it uses the same archive and has settings for every
 required protocol. [Historical prior guide](historical-priors.md#transfer-across-protocols)
-
-
-In **Priors and protocols**, select **Use past tests**. **Consistent category**
-and **Prior conflict** are synthetic examples. Both start with a new Tetrad
-test of 16 correct out of 31 and a threshold of 1.5. Increase the correct
-count to see how disagreement with the historical library changes its
-weight. In **Details**, set **Safeguard weight** to zero to compare only
-**No history** and **History, no safeguard**.
 
 Choose **Your data** to edit or upload a UTF-8 CSV. Use exactly the three
 columns shown below, one study per row, up to 500 rows and 1 MB.

@@ -367,6 +367,7 @@ test_that("protocol_id is metadata and never a partially matched protocol column
 )
 
 test_that("paired protocol calibration agrees with Ennis examples and swaps exactly", {
+  skip_on_cran()
   forward <- compare_protocols(.calibration_sauces)
   swapped <- .calibration_sauces[c(3L, 4L, 1L, 2L)]
   names(swapped) <- names(.calibration_sauces)
@@ -387,6 +388,7 @@ test_that("paired protocol calibration agrees with Ennis examples and swaps exac
 })
 
 test_that("calibration resolves concentrated likelihood and prior windows", {
+  skip_on_cran()
   n <- 2147483647
   large <- compare_protocols(data.frame(ref_correct = 897748398, ref_total = n,
                                        target_correct = 1060445523, target_total = n))
@@ -410,6 +412,7 @@ test_that("calibration resolves concentrated likelihood and prior windows", {
 })
 
 test_that("protocol provenance is serialized and warnings are counted once", {
+  skip_on_cran()
   rows <- data.frame(correct = 16:18, total = 31L)
   archive <- prior_from_history(rows, "triangle", max_components = 1L, l1_tol = .5)
   atomic <- archive$map_prior
@@ -462,6 +465,7 @@ test_that("historical transfer normalizes each uncertain predictive density", {
 })
 
 test_that("calibration handles extreme priors, boundary peaks, gaps, isopower switch and robust_prior target", {
+  skip_on_cran()
   probe <- data.frame(ref_correct = 59L, ref_total = 124L, target_correct = 65L, target_total = 124L)
   shifted <- compare_protocols(probe, dprime_prior = prior_truncated_normal(1e20, 1e10))
   expect_equal(shifted$log_marginal_likelihood, -14.03347288, tolerance = 1e-6)
@@ -522,4 +526,42 @@ test_that("calibration handles extreme priors, boundary peaks, gaps, isopower sw
     ),
     "target_method"
   )
+
+  narrow_lp <- prior_mixture(list(prior_uniform(-1, 1), prior_uniform(0, 1e-13)), c(0.5, 0.5))
+  narrow_fit <- compare_protocols(probe, log_ratio_prior = narrow_lp)
+  rule <- sensBayes:::.calibration_rule(narrow_fit)
+  expect_equal(sum(rule$w * exp(rule$x)), narrow_fit$mean, tolerance = 1e-6)
+
+  expect_error(
+    compare_protocols(
+      probe,
+      log_ratio_prior = prior_mixture(list(prior_uniform(-1, 1), prior_uniform(0, 1e-16)), c(0.5, 0.5))
+    ),
+    "unresolved"
+  )
+  expect_error(
+    compare_protocols(
+      probe,
+      dprime_prior = prior_mixture(list(prior_uniform(0, 3), prior_uniform(1, 1 + 1e-15)), c(0.5, 0.5))
+    ),
+    "unresolved"
+  )
+})
+
+test_that("isopower thresholds and Pitman limits handle extreme small effects cleanly", {
+  expect_equal(isopower_threshold("triangle", "tetrad"), 1.4238620452, tolerance = 1e-10)
+  expect_equal(isopower_threshold("triangle", "tetrad", 1e-180), sqrt(2), tolerance = 1e-14)
+  expect_equal(isopower_threshold("tetrad", "threeafc", 1e-180), (sqrt(3 * pi) / 2) / 1e-180, tolerance = 1e-14)
+  expect_equal(isopower_threshold("tetrad", "threeafc", 1e-4), 15349.900657, tolerance = 1e-7)
+  for (center in c(1e-3, 2e-3, 5e-3)) {
+    v_lo <- isopower_threshold("tetrad", "threeafc", center - 1e-11)
+    v_mid <- isopower_threshold("tetrad", "threeafc", center)
+    v_hi <- isopower_threshold("tetrad", "threeafc", center + 1e-11)
+    expect_gt(v_lo, v_mid)
+    expect_gt(v_mid, v_hi)
+  }
+  expect_equal(asymptotic_isopower_limit("triangle", "hexad"), 1.722441150, tolerance = 1e-8)
+  expect_equal(asymptotic_isopower_limit("tetrad", "hexad"), 1.217949817, tolerance = 1e-8)
+  expect_null(isopower_threshold("triangle", "hexad"))
+  expect_null(asymptotic_isopower_limit("triangle", "twoafc"))
 })

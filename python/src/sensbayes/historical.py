@@ -1161,32 +1161,71 @@ def asymptotic_isopower_limit(
     return (tgt_eff / ref_eff) ** (1 / ref_order) if ref_order == tgt_order else None
 
 
-def _chance_gain(dprime: float, method: str, dim: int) -> float:
-    pg = p_guess(method)
-    if dprime <= 1e-3:
-        order, eff = _efficacy(method, dim)
-        lead = eff * math.sqrt(pg * (1.0 - pg))
-        if method == "threeafc":
-            return lead * dprime + (1.0 / (4.0 * math.pi * math.sqrt(3.0))) * dprime**2
-        if method == "twoafc":
-            return lead * dprime - (lead / 12.0) * dprime**3
-        return lead * (dprime**order)
-    return float(psi(dprime, method, dim)) - pg
-
-
-def _invert_small_gain(goal: float, method: str, dim: int) -> float:
+def _small_gain_coeffs(method: str, dim: int) -> tuple[int, float, float, float]:
     pg = p_guess(method)
     order, eff = _efficacy(method, dim)
     lead = eff * math.sqrt(pg * (1.0 - pg))
     if method == "threeafc":
-        quad = 1.0 / (4.0 * math.pi * math.sqrt(3.0))
-        return 2.0 * goal / (lead + math.sqrt(lead * lead + 4.0 * quad * goal))
+        return 1, lead, 1.0 / (4.0 * math.pi * math.sqrt(3.0)), -lead / 12.0
     if method == "twoafc":
-        d = goal / lead
-        for _ in range(3):
-            d = goal / (lead * (1.0 - d * d / 12.0))
-        return d
-    return float((goal / lead) ** (1.0 / order))
+        return 1, lead, -lead / 12.0, lead / 160.0
+    if method == "triangle":
+        c4 = (-lead / 12.0, -0.004100667718, -0.002552896874)[dim - 1]
+    elif method == "tetrad":
+        c4 = (-(5.0 / 36.0) * lead, -0.012732943247, -0.007601207888)[dim - 1]
+    elif method == "duotrio":
+        c4 = (-lead / 9.0, -0.006015044246, -0.004084436699)[dim - 1]
+    else:
+        c4 = 0.0
+    return 2, lead, c4, 0.0
+
+
+def _small_gain(dprime: float, method: str, dim: int) -> float:
+    order, c1, c2, c3 = _small_gain_coeffs(method, dim)
+    if method == "threeafc":
+        return dprime * (c1 + dprime * (c2 + dprime * c3))
+    if method == "twoafc":
+        d2 = dprime * dprime
+        return dprime * (c1 + d2 * (c2 + d2 * c3))
+    d2 = dprime * dprime
+    return d2 * (c1 + d2 * c2)
+
+
+def _chance_gain(dprime: float, method: str, dim: int) -> float:
+    if dprime <= 2e-3:
+        return _small_gain(dprime, method, dim)
+    sur = float(psi(dprime, method, dim)) - p_guess(method)
+    if dprime >= 5e-3:
+        return sur
+    t = (dprime - 2e-3) / 3e-3
+    s = t * t * (3.0 - 2.0 * t)
+    return (1.0 - s) * _small_gain(dprime, method, dim) + s * sur
+
+
+def _invert_small_gain(goal: float, method: str, dim: int) -> float:
+    order, c1, c2, c3 = _small_gain_coeffs(method, dim)
+    if method == "threeafc":
+        d = 2.0 * goal / (c1 + math.sqrt(c1 * c1 + 4.0 * c2 * goal))
+        for _ in range(4):
+            f = d * (c1 + d * (c2 + d * c3)) - goal
+            df = c1 + d * (2.0 * c2 + 3.0 * d * c3)
+            d -= f / df
+        return float(d)
+    if method == "twoafc":
+        d = goal / c1
+        for _ in range(4):
+            d2 = d * d
+            f = d * (c1 + d2 * (c2 + d2 * c3)) - goal
+            df = c1 + d2 * (3.0 * c2 + 5.0 * d2 * c3)
+            d -= f / df
+        return float(d)
+    d = math.sqrt(goal / c1)
+    for _ in range(4):
+        d2 = d * d
+        f = d2 * (c1 + d2 * c2) - goal
+        df = d * (2.0 * c1 + 4.0 * d2 * c2)
+        d -= f / df
+    return float(d)
 
 
 def isopower_threshold(
@@ -1208,9 +1247,17 @@ def isopower_threshold(
         return None
     if ref == tgt:
         return 1.0
+    if dprime <= 1e-10:
+        ref_order, ref_eff = _efficacy(ref, dim)
+        tgt_order, tgt_eff = _efficacy(tgt, dim)
+        if ref_order == tgt_order:
+            return float((tgt_eff / ref_eff) ** (1.0 / tgt_order))
+        if ref_order == 2 and tgt_order == 1:
+            return float((tgt_eff / ref_eff) / dprime)
+        return float(math.sqrt(tgt_eff / ref_eff) * math.sqrt(dprime))
     gain_ref = _chance_gain(dprime, ref, dim)
     if gain_ref <= 0.5 * (1.0 - pg):
-        small_cap = _chance_gain(1e-3, tgt, dim)
+        small_cap = _chance_gain(2e-3, tgt, dim)
         if gain_ref <= small_cap:
             return dprime / _invert_small_gain(gain_ref, tgt, dim)
         if _chance_gain(8.0, tgt, dim) < gain_ref:
@@ -1219,7 +1266,7 @@ def isopower_threshold(
             )
         log_d = optimize.brentq(
             lambda u: _chance_gain(math.exp(u), tgt, dim) - gain_ref,
-            math.log(1e-3),
+            math.log(2e-3),
             math.log(8.0),
             xtol=1e-14,
         )
@@ -1263,6 +1310,27 @@ class ProtocolNoiseResult:
     _cdf: FloatArray = field(repr=False)
     _log_posterior: Callable[[float], float] = field(repr=False, compare=False)
     _mode: float = field(repr=False)
+
+    def __getstate__(self) -> dict[str, object]:
+        state = dict(self.__dict__)
+        state.pop("_log_posterior", None)
+        return state
+
+    def __setstate__(self, state: dict[str, object]) -> None:
+        for key, value in state.items():
+            object.__setattr__(self, key, value)
+        lo, hi = map(math.log, self.ratio_bounds)
+        log_post, _ = _paired_log_posterior(
+            self.studies,
+            self.reference,
+            self.target,
+            self.dim,
+            self.dprime_prior,
+            self.log_ratio_prior,
+            lo,
+            hi,
+        )
+        object.__setattr__(self, "_log_posterior", log_post)
 
     def _quantile(self, probability: float) -> float:
         return float(
@@ -1372,6 +1440,23 @@ def _paired_counts(
     if not parsed:
         raise ValueError("Provide at least one paired study")
     return tuple(parsed)
+
+
+def _validate_resolved_atoms(prior: Prior, lo: float, hi: float, label: str) -> None:
+    eps = float(np.finfo(float).eps)
+    for atom, _ in prior._atoms():
+        a, b = atom._clip(lo, hi)
+        if b <= a:
+            continue
+        if b - a <= 16.0 * eps * max(1.0, abs(a), abs(b)):
+            raise ValueError(
+                f"{label} contains an unresolved component at float64 resolution"
+            )
+        nodes = 0.5 * (a + b) + 0.5 * (b - a) * _GL32_X
+        if not (a < nodes[0] and nodes[-1] < b and bool(np.all(np.diff(nodes) > 0))):
+            raise ValueError(
+                f"{label} contains an unresolved component at float64 resolution"
+            )
 
 
 def _support_segments(prior: Prior, lo: float, hi: float) -> list[tuple[float, float]]:
@@ -1628,6 +1713,8 @@ def compare_protocols(
         )
     if not math.isfinite(lp._log_mass_inside(lo, hi)):
         raise ValueError("log_ratio_prior must have positive mass within ratio_bounds")
+    _validate_resolved_atoms(dp, 0.0, 8.0, "dprime_prior")
+    _validate_resolved_atoms(lp, lo, hi, "log_ratio_prior")
     if not _support_segments(dp, 0.0, 8.0):
         raise ValueError("dprime_prior support on [0, 8] is unresolved at float64")
     lp_segments = _support_segments(lp, lo, hi)
@@ -1798,7 +1885,7 @@ def _calibration_rule(
     nodes: list[float] = []
     weights: list[float] = []
     for left, right in zip(edges[:-1], edges[1:], strict=True):
-        if right - left < 1e-12:
+        if right <= left:
             continue
         rule = rules[order if left >= a and right <= b else tail_order]
         x, w = _composite_nodes(np.array([left, right]), *rule)
@@ -1893,7 +1980,13 @@ def _uncertain_transfer(
             else {calibration.reference: 1.0, calibration.target: math.exp(-value)}
         )
         fits.append(_fit_hyperposterior(rows, mu, sigma, dim=dim, scales=mapping))
-    edges = _merge_edges([float(x) for fit in fits for x in fit.edges])
+    all_edges = _merge_edges([float(x) for fit in fits for x in fit.edges])
+    thinned = [float(all_edges[0])]
+    for edge in all_edges[1:-1]:
+        if edge - thinned[-1] >= 0.02:
+            thinned.append(float(edge))
+    thinned.append(float(all_edges[-1]))
+    edges = _merge_edges([*_D_EDGES, *thinned])
     d, w = _composite_nodes(edges, _GL32_X, _GL32_W)
 
     def pdf_on(x: FloatArray, fit: _HyperFit) -> FloatArray:

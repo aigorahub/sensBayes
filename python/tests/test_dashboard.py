@@ -3158,6 +3158,10 @@ def test_apptest_history_noise_resets_and_refits_sample_size(monkeypatch):
     app.selectbox(key="assurance-analysis-prior").set_value("Your past tests").run()
     app.button(key="assurance-compute").click().run()
     prior = app.session_state["assurance-result"][0]["analysis_prior"]
+    assert prior.history_target_method is None and not prior.history_noise_calibrated
+    app.number_input(key="hist-noise-tetrad").set_value(1.2).run()
+    app.button(key="assurance-compute").click().run()
+    prior = app.session_state["assurance-result"][0]["analysis_prior"]
     assert prior.history_target_method == "triangle" and prior.history_noise_calibrated
     assert not app.error and not app.exception
     assert not any("equal perceptual noise" in w.value.lower() for w in app.warning)

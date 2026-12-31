@@ -506,16 +506,17 @@ def _historical_prior(family: str, role: str, method: str | None) -> Prior:
     )
     preset = name if name in h.HISTORY_PRESETS else "Your data"
     saved = st.session_state.get("history-calibration")
-    effective = ()
+    effective: tuple[tuple[str, float], ...] = ()
     if saved and method is not None:
         saved_preset, saved_studies, noise_items = saved
         required = {row[2] for row in studies} | {method}
+        noise_map = dict(noise_items)
         if (
             saved_preset == preset
             and saved_studies == studies
-            and required <= dict(noise_items).keys()
+            and required <= noise_map.keys()
         ):
-            effective = noise_items
+            effective = h.history_noise_items({k: noise_map[k] for k in required})
     history, _ = h.fit_dashboard_history(studies, safeguard, method, effective)
     return history.prior if role == "analysis" else history.map_prior
 
@@ -910,8 +911,26 @@ def _assurance() -> None:
             prob_threshold=threshold,
             max_hdi_width=width,
         )
+        def _opt_key(opts: dict[str, Any]) -> tuple[Any, ...]:
+            def _prov(p: Any) -> Any:
+                return (
+                    (
+                        p.history_protocols,
+                        p.history_target_method,
+                        p.history_noise_calibrated,
+                    )
+                    if isinstance(p, Prior)
+                    else None
+                )
+
+            return (
+                opts,
+                _prov(opts["design_prior"]),
+                _prov(opts["analysis_prior"]),
+            )
+
         snapshot = st.session_state.get("assurance-result")
-        if not snapshot or (update and snapshot[0] != options):
+        if not snapshot or (update and _opt_key(snapshot[0]) != _opt_key(options)):
             bar = results.progress(0.0, text="Evaluating sample sizes")
 
             def advance(value: float) -> None:
@@ -930,7 +949,7 @@ def _assurance() -> None:
         _download(curve.curves, "sample-sizes.csv", index=True)
         st.code(h.generate_sample_size_code(recorded), language=None)
     with results:
-        if recorded != options:
+        if _opt_key(recorded) != _opt_key(options):
             st.warning("Inputs changed. Update the sample size to recalculate.")
         _takeaway(h.comparison_takeaway(curve, **recorded), "assurance")
         _chart(

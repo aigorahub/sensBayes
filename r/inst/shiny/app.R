@@ -1136,7 +1136,7 @@ server <- function(input, output, session) {
       if (!state$valid) stop(state$error)
       saved <- dashboard_noise_items(state$values)
       keys <- sort(unique(c(studies$protocol, method)))
-      if (all(keys %in% names(saved))) noise <- saved
+      if (all(keys %in% names(saved))) noise <- dashboard_noise_items(saved[keys])
     }
     result <- history_fit_for(list(
       studies = studies,

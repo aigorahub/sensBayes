@@ -2267,6 +2267,10 @@ test_that("history calibration controls track the active archive and planning pr
     change_noise("duotrio", 1.2)
     session$setInputs(assurance_method = "triangle",
                       assurance_prior_family = "Your past tests")
+    unadjusted <- planning_prior("assurance_prior", TRUE)
+    expect_null(unadjusted$history_target_method)
+    expect_false(isTRUE(unadjusted$history_noise_calibrated))
+    change_noise("tetrad", 1.2)
     planned <- planning_prior("assurance_prior", TRUE)
     expect_identical(planned$history_target_method, "triangle")
     expect_true(planned$history_noise_calibrated)

@@ -913,3 +913,51 @@ def test_calibration_extreme_priors_boundaries_gaps_and_isopower_switch():
             robust_prior=tet_atomic.map_prior,
             l1_tol=0.5,
         )
+
+    # Astra R2 blockers: narrow panel transfer, unresolved narrow atoms,
+    # tiny-dpower factoring, strict one-sided continuity, and pickling.
+    import copy
+    import pickle
+
+    from sensbayes.historical import _calibration_rule
+
+    narrow_lp = Prior.mixture(
+        [Prior.uniform(-1.0, 1.0), Prior.uniform(0.0, 1e-13)], [0.5, 0.5]
+    )
+    narrow_fit = compare_protocols(probe, log_ratio_prior=narrow_lp)
+    u_rule, w_rule = _calibration_rule(narrow_fit)
+    assert float(w_rule @ np.exp(u_rule)) == pytest.approx(narrow_fit.mean, abs=1e-6)
+    roundtrip = pickle.loads(pickle.dumps(narrow_fit))
+    assert roundtrip.mean == pytest.approx(narrow_fit.mean, abs=1e-15)
+    assert float(roundtrip._log_posterior(0.0)) == pytest.approx(
+        float(narrow_fit._log_posterior(0.0)), abs=1e-15
+    )
+    assert copy.deepcopy(narrow_fit).mean == pytest.approx(narrow_fit.mean, abs=1e-15)
+
+    with pytest.raises(ValueError, match="unresolved"):
+        compare_protocols(
+            probe,
+            log_ratio_prior=Prior.mixture(
+                [Prior.uniform(-1.0, 1.0), Prior.uniform(0.0, 1e-16)], [0.5, 0.5]
+            ),
+        )
+    with pytest.raises(ValueError, match="unresolved"):
+        compare_protocols(
+            probe,
+            dprime_prior=Prior.mixture(
+                [Prior.uniform(0.0, 3.0), Prior.uniform(1.0, 1.0 + 1e-15)], [0.5, 0.5]
+            ),
+        )
+
+    assert isopower_threshold("triangle", "tetrad", 1e-180) == pytest.approx(
+        math.sqrt(2.0), rel=1e-14
+    )
+    assert isopower_threshold("tetrad", "threeafc", 1e-180) == pytest.approx(
+        (math.sqrt(3.0 * math.pi) / 2.0) / 1e-180, rel=1e-14
+    )
+    for center in (1e-3, 2e-3, 5e-3):
+        v_lo = isopower_threshold("tetrad", "threeafc", center - 1e-11)
+        v_mid = isopower_threshold("tetrad", "threeafc", center)
+        v_hi = isopower_threshold("tetrad", "threeafc", center + 1e-11)
+        assert v_lo is not None and v_mid is not None and v_hi is not None
+        assert v_lo > v_mid > v_hi

@@ -837,32 +837,75 @@ summary.sensbayes_prior_conflict <- function(object, ...) {
   c(order, lead / sqrt(pg * (1 - pg)))
 }
 
-.history_chance_gain <- function(dprime, method, dim) {
-  pg <- p_guess(method)
-  if (dprime <= 1e-3) {
-    eff <- .history_efficacy(method, dim)
-    lead <- eff[2L] * sqrt(pg * (1 - pg))
-    if (method == "threeafc") return(lead * dprime + (1 / (4 * pi * sqrt(3))) * dprime^2)
-    if (method == "twoafc") return(lead * dprime - (lead / 12) * dprime^3)
-    return(lead * dprime^eff[1L])
-  }
-  psi(dprime, method, dim) - pg
-}
-
-.history_invert_small_gain <- function(goal, method, dim) {
+.history_small_gain_coeffs <- function(method, dim) {
   pg <- p_guess(method)
   eff <- .history_efficacy(method, dim)
   lead <- eff[2L] * sqrt(pg * (1 - pg))
   if (method == "threeafc") {
-    quad <- 1 / (4 * pi * sqrt(3))
-    return(2 * goal / (lead + sqrt(lead^2 + 4 * quad * goal)))
+    return(c(1, lead, 1 / (4 * pi * sqrt(3)), -lead / 12))
   }
   if (method == "twoafc") {
-    d <- goal / lead
-    for (i in 1:3) d <- goal / (lead * (1 - d^2 / 12))
+    return(c(1, lead, -lead / 12, lead / 160))
+  }
+  c4 <- if (method == "triangle") {
+    c(-lead / 12, -0.004100667718, -0.002552896874)[dim]
+  } else if (method == "tetrad") {
+    c(-(5 / 36) * lead, -0.012732943247, -0.007601207888)[dim]
+  } else if (method == "duotrio") {
+    c(-lead / 9, -0.006015044246, -0.004084436699)[dim]
+  } else 0
+  c(2, lead, c4, 0)
+}
+
+.history_small_gain <- function(dprime, method, dim) {
+  c <- .history_small_gain_coeffs(method, dim)
+  if (method == "threeafc") return(dprime * (c[2L] + dprime * (c[3L] + dprime * c[4L])))
+  if (method == "twoafc") {
+    d2 <- dprime * dprime
+    return(dprime * (c[2L] + d2 * (c[3L] + d2 * c[4L])))
+  }
+  d2 <- dprime * dprime
+  d2 * (c[2L] + d2 * c[3L])
+}
+
+.history_chance_gain <- function(dprime, method, dim) {
+  if (dprime <= 2e-3) return(.history_small_gain(dprime, method, dim))
+  sur <- psi(dprime, method, dim) - p_guess(method)
+  if (dprime >= 5e-3) return(sur)
+  t <- (dprime - 2e-3) / 3e-3
+  s <- t * t * (3 - 2 * t)
+  (1 - s) * .history_small_gain(dprime, method, dim) + s * sur
+}
+
+.history_invert_small_gain <- function(goal, method, dim) {
+  c <- .history_small_gain_coeffs(method, dim)
+  if (method == "threeafc") {
+    d <- 2 * goal / (c[2L] + sqrt(c[2L]^2 + 4 * c[3L] * goal))
+    for (i in 1:4) {
+      f <- d * (c[2L] + d * (c[3L] + d * c[4L])) - goal
+      df <- c[2L] + d * (2 * c[3L] + 3 * d * c[4L])
+      d <- d - f / df
+    }
     return(d)
   }
-  (goal / lead)^(1 / eff[1L])
+  if (method == "twoafc") {
+    d <- goal / c[2L]
+    for (i in 1:4) {
+      d2 <- d * d
+      f <- d * (c[2L] + d2 * (c[3L] + d2 * c[4L])) - goal
+      df <- c[2L] + d2 * (3 * c[3L] + 5 * d2 * c[4L])
+      d <- d - f / df
+    }
+    return(d)
+  }
+  d <- sqrt(goal / c[2L])
+  for (i in 1:4) {
+    d2 <- d * d
+    f <- d2 * (c[2L] + d2 * c[3L]) - goal
+    df <- d * (2 * c[2L] + 4 * d2 * c[3L])
+    d <- d - f / df
+  }
+  d
 }
 
 #' Compare protocol power at a fixed sensitivity or near chance
@@ -892,16 +935,23 @@ isopower_threshold <- function(reference, target, dprime = 1.0, dim = 1L) {
   pg <- p_guess(ref)
   if (pg != p_guess(tgt)) return(NULL)
   if (ref == tgt) return(1)
+  if (dprime <= 1e-10) {
+    a <- .history_efficacy(ref, dim)
+    b <- .history_efficacy(tgt, dim)
+    if (a[1L] == b[1L]) return((b[2L] / a[2L])^(1 / b[1L]))
+    if (a[1L] == 2 && b[1L] == 1) return((b[2L] / a[2L]) / dprime)
+    return(sqrt(b[2L] / a[2L]) * sqrt(dprime))
+  }
   gain_ref <- .history_chance_gain(dprime, ref, dim)
   if (gain_ref <= 0.5 * (1 - pg)) {
-    small_cap <- .history_chance_gain(1e-3, tgt, dim)
+    small_cap <- .history_chance_gain(2e-3, tgt, dim)
     if (gain_ref <= small_cap) return(dprime / .history_invert_small_gain(gain_ref, tgt, dim))
     if (.history_chance_gain(8, tgt, dim) < gain_ref) {
       stop("Matched target d-prime exceeds the calibrated [0, 8] domain.", call. = FALSE)
     }
     log_d <- stats::uniroot(
       function(u) .history_chance_gain(exp(u), tgt, dim) - gain_ref,
-      c(log(1e-3), log(8)), tol = 1e-14
+      c(log(2e-3), log(8)), tol = 1e-14
     )$root
     return(dprime / exp(log_d))
   }
@@ -924,6 +974,23 @@ asymptotic_isopower_limit <- function(reference, target, dim = 1L) {
   b <- .history_efficacy(tgt, dim)
   if (a[1L] != b[1L]) return(NULL)
   (b[2L] / a[2L])^(1 / a[1L])
+}
+
+.validate_resolved_atoms <- function(prior, bounds, label) {
+  gl <- .historical_gl(32L)$x
+  for (atom in .prior_atoms(prior)$components) {
+    clipped <- .prior_clip(atom, bounds)
+    if (clipped[2L] <= clipped[1L]) next
+    a <- clipped[1L]
+    b <- clipped[2L]
+    if (b - a <= 16 * .Machine$double.eps * max(1, abs(a), abs(b))) {
+      stop(sprintf("%s contains an unresolved component at float64 resolution.", label), call. = FALSE)
+    }
+    nodes <- 0.5 * (a + b) + 0.5 * (b - a) * gl
+    if (!(a < nodes[1L] && nodes[length(nodes)] < b && all(diff(nodes) > 0))) {
+      stop(sprintf("%s contains an unresolved component at float64 resolution.", label), call. = FALSE)
+    }
+  }
 }
 
 .prior_support_segments <- function(prior, bounds) {
@@ -1107,15 +1174,13 @@ asymptotic_isopower_limit <- function(reference, target, dim = 1L) {
 #' @param dim Number of sensory dimensions, as a whole numeric scalar.
 #' @param hdi_prob Default credible interval mass strictly between zero and one.
 #' @return A sensbayes_protocol_noise fit with summaries of both ratio scales.
-#' @examples
+#' @examplesIf interactive()
 #' fit <- compare_protocols(data.frame(
 #'   ref_correct = 79, ref_total = 132, target_correct = 92, target_total = 132
 #' ))
 #' prob_target_more_powerful(fit)
-#' \donttest{
 #' archive <- data.frame(correct = c(17, 19, 18), total = 30)
 #' prior_from_history(archive, "triangle", protocol_noise = fit, l1_tol = 0.1)
-#' }
 #' @export
 compare_protocols <- function(studies, reference = "triangle", target = "tetrad",
                               dprime_prior = NULL, log_ratio_prior = NULL,
@@ -1157,6 +1222,8 @@ compare_protocols <- function(studies, reference = "triangle", target = "tetrad"
   if (!inherits(lp, "sensbayes_prior") || !is.finite(.prior_log_mass_inside(lp, bounds[1L], bounds[2L]))) {
     stop("log_ratio_prior must have positive mass within ratio_bounds.", call. = FALSE)
   }
+  .validate_resolved_atoms(dp, c(0, 8), "dprime_prior")
+  .validate_resolved_atoms(lp, bounds, "log_ratio_prior")
   if (!length(.prior_support_segments(dp, c(0, 8)))) {
     stop("dprime_prior support on [0, 8] is unresolved at float64 resolution.", call. = FALSE)
   }
@@ -1340,7 +1407,7 @@ summary.sensbayes_protocol_noise <- function(object, ...) {
   edges <- .prior_merge_edges(c(bounds, bracket, .prior_support_edges(fit$log_ratio_prior, bounds)))
   l <- utils::head(edges, -1L)
   r <- edges[-1L]
-  panels <- lapply(which(r - l >= 1e-12), function(i) {
+  panels <- lapply(which(r > l), function(i) {
     n <- if (l[i] >= bracket[1L] && r[i] <= bracket[2L]) order else tail_order
     .history_nodes(c(l[i], r[i]), n)
   })
@@ -1389,7 +1456,15 @@ summary.sensbayes_protocol_noise <- function(object, ...) {
     values <- if (target == calibration$target) c(exp(u), 1) else c(1, exp(-u))
     .history_hyperposterior(rows, mu, sigma, dim = dim, scales = stats::setNames(values, keys))
   })
-  edges <- .prior_merge_edges(unlist(lapply(fits, "[[", "edges")))
+  all_edges <- .prior_merge_edges(unlist(lapply(fits, "[[", "edges")))
+  thinned <- all_edges[1L]
+  if (length(all_edges) > 2L) {
+    for (edge in all_edges[2L:(length(all_edges) - 1L)]) {
+      if (edge - thinned[length(thinned)] >= 0.02) thinned <- c(thinned, edge)
+    }
+  }
+  thinned <- c(thinned, all_edges[length(all_edges)])
+  edges <- .prior_merge_edges(c(.history_d_edges, thinned))
   d <- .history_nodes(edges, 32L)
   pdf_on <- function(x, fit) {
     .history_predictive_density(x, fit$mu, fit$sigma, fit$posterior, fit$correction)

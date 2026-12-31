@@ -42,12 +42,12 @@ shared target-to-reference noise ratio. Analyze separate groups if the noise
 ratio is expected to vary by product.
 }
 \examples{
+\dontshow{if (interactive()) withAutoprint(\{ # examplesIf}
 fit <- compare_protocols(data.frame(
   ref_correct = 79, ref_total = 132, target_correct = 92, target_total = 132
 ))
 prob_target_more_powerful(fit)
-\donttest{
 archive <- data.frame(correct = c(17, 19, 18), total = 30)
 prior_from_history(archive, "triangle", protocol_noise = fit, l1_tol = 0.1)
-}
+\dontshow{\}) # examplesIf}
 }
