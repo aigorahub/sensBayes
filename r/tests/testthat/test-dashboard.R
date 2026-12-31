@@ -862,6 +862,8 @@ test_that("Shiny historical analysis preserves the library and clears invalid re
     expect_equal(history_table()[["Weight on history"]], c("—", "87%", "100%"))
     expect_match(output$hist_footnote, "25 past tests", fixed = TRUE)
     session$setInputs(hist_k = 27)
+    expect_match(output$hist_footnote, "Mild tension", fixed = TRUE)
+    session$setInputs(hist_k = 28)
     expect_match(output$hist_footnote, "Strong conflict", fixed = TRUE)
     expect_false(grepl("Before this result", output$hist_footnote, fixed = TRUE))
     session$setInputs(hist_safeguard = 0)

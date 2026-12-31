@@ -1379,11 +1379,7 @@ def _report(
         }
         if delta is not None:
             similar = float(np.sum(mass[np.abs(samples) <= delta]))
-            far = (
-                np.abs(samples) >= delta
-                if marginal is not None
-                else np.abs(samples) > delta
-            )
+            far = np.abs(samples) > delta
             row.update(prob_similar=similar, prob_different=float(np.sum(mass[far])))
         pairs.append(row)
     sizes = {group.items.shape[1] for group in data.groups}
@@ -1808,7 +1804,11 @@ def ranking_bayes(
     random_seed: int | None = None,
     cores: int | None = None,
 ) -> BayesRankingResult:
-    """Fit aggregate hard, soft, or combined Thurstonian ranking observations."""
+    """Fit aggregate hard, soft, or combined Thurstonian ranking observations.
+
+    With the native NumPyro backend, ``diagnostics["sample_sec"]`` includes the
+    JAX JIT compilation performed during the sampling run.
+    """
     data = _prepare(
         rankings, counts, weights, soft_pmfs, products, reference, dependency, order
     )
@@ -1850,7 +1850,11 @@ def hierarchical_ranking_bayes(
     random_seed: int | None = None,
     cores: int | None = None,
 ) -> BayesRankingResult:
-    """Fit population locations and isotropic subject variation on the d′ scale."""
+    """Fit population locations and isotropic subject variation on the d′ scale.
+
+    With the native NumPyro backend, ``diagnostics["sample_sec"]`` includes the
+    JAX JIT compilation performed during the sampling run.
+    """
     data = _prepare(
         rankings,
         counts,

@@ -51,6 +51,7 @@ class AssuranceResult:
     n_min: int | None = None
     n_max: int | None = None
     dim: int = field(default=1, repr=False)
+    require_stable: bool = False
 
     def summary(self) -> dict[str, object]:
         """Summarize the design and its decision rule."""
@@ -364,6 +365,7 @@ def assurance(
     n_min: int = 10,
     n_max: int = 500,
     dim: int = 1,
+    require_stable: bool = False,
 ) -> AssuranceResult:
     """Compute Bayesian assurance or find exact minimum n achieving target assurance.
 
@@ -373,7 +375,10 @@ def assurance(
     concentration and the binomial transition around ``k_crit / n``, and
     sample-size search scans ``[n_min, n_max]`` sequentially with warm-started
     critical counts so discrete binomial sawtooth non-monotonicity never misses
-    the true minimum qualifying ``n``. A fixed-size evaluation has
+    the true minimum qualifying ``n``. Set ``require_stable=True`` to choose
+    the first size that meets the target at every subsequent size through
+    ``n_max``. If no such size exists, return the best assurance seen.
+    A fixed-size evaluation has
     ``reached_target=None``. If HDI-width acceptance counts are disconnected,
     the result warns and leaves ``critical_k_range`` unset. Use the same
     sensory ``dim`` for planning and analysis.
@@ -392,6 +397,8 @@ def assurance(
         )
     if (sample_size is None) == (target_assurance is None):
         raise ValueError("Provide exactly one of sample_size or target_assurance")
+    if not isinstance(require_stable, bool):
+        raise ValueError("require_stable must be a boolean")
     if criterion not in ("difference", "similarity", "hdi_width"):
         raise ValueError("criterion must be 'difference', 'similarity', or 'hdi_width'")
 
@@ -463,6 +470,7 @@ def assurance(
             hdi_prob=hdi_prob,
             reached_target=None,
             critical_k_range=k_range,
+            require_stable=require_stable,
         )
 
     assert target_assurance is not None
@@ -475,6 +483,7 @@ def assurance(
     best_seen_n = n_max
     best_seen_val = -1.0
     best_seen_range: tuple[int, int] | None = None
+    qualifying: tuple[int, float, tuple[int, int] | None] | None = None
 
     for cand in range(n_min, n_max + 1):
         val_c, range_c, hint_k = _eval_assurance_exact(
@@ -493,38 +502,30 @@ def assurance(
             hint_k=hint_k,
         )
         if val_c >= target_assurance:
-            return AssuranceResult(
-                protocol=canon,
-                dim=dim,
-                criterion=criterion,
-                sample_size=cand,
-                assurance=val_c,
-                target_assurance=target_assurance,
-                delta=delta if criterion != "hdi_width" else None,
-                prob_threshold=prob_threshold if criterion != "hdi_width" else None,
-                max_hdi_width=max_hdi_width if criterion == "hdi_width" else None,
-                hdi_prob=hdi_prob,
-                reached_target=True,
-                critical_k_range=range_c,
-                n_min=n_min,
-                n_max=n_max,
-            )
+            if qualifying is None:
+                qualifying = cand, val_c, range_c
+            if not require_stable:
+                break
+        else:
+            qualifying = None
         if val_c > best_seen_val:
             best_seen_n, best_seen_val, best_seen_range = cand, val_c, range_c
 
+    chosen = qualifying or (best_seen_n, best_seen_val, best_seen_range)
     return AssuranceResult(
         protocol=canon,
         dim=dim,
         criterion=criterion,
-        sample_size=best_seen_n,
-        assurance=best_seen_val,
+        sample_size=chosen[0],
+        assurance=chosen[1],
         target_assurance=target_assurance,
         delta=delta if criterion != "hdi_width" else None,
         prob_threshold=prob_threshold if criterion != "hdi_width" else None,
         max_hdi_width=max_hdi_width if criterion == "hdi_width" else None,
         hdi_prob=hdi_prob,
-        reached_target=False,
-        critical_k_range=best_seen_range,
+        reached_target=qualifying is not None,
+        critical_k_range=chosen[2],
         n_min=n_min,
         n_max=n_max,
+        require_stable=require_stable,
     )

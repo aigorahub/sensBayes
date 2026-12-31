@@ -83,7 +83,7 @@ sensBayes/
 │   ├── chebyshev_coeffs.json    # Shared degree-32 (dim 1), degree-56 (dim 2/3) and C1 tails
 │   └── test_cases.json          # Shared 1D/2D & hierarchical cross-language fixtures
 ├── python/
-│   ├── pyproject.toml           # sensbayes 0.4.0 (Python >=3.12,<3.15)
+│   ├── pyproject.toml           # sensbayes 0.4.1 (Python >=3.12,<3.15)
 │   ├── src/sensbayes/           # Tier 1 quadrature, assurance, plots, lazy Tier 2 backends
 │   └── tests/                   # Quadrature, model, and backend tests
 ├── r/

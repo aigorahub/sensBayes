@@ -1271,3 +1271,52 @@ def test_protocol_guide_rounds_errors_from_shipped_coefficients():
             row for row in guide.splitlines() if row.startswith(f"| **{name}**")
         )
         assert coefficient + r" \times 10^{-15}" in line
+
+
+@pytest.mark.parametrize(
+    ("method", "counts"),
+    [
+        ("anota", dict(hits=5, n_a=10, false_alarms=2, n_not_a=12)),
+        ("samediff", dict(data=(16, 4, 7, 13))),
+        ("twoac", dict(data=(5, 2, 10))),
+    ],
+)
+@pytest.mark.parametrize("extra", [{"correct": 0}, {"total": 1}])
+def test_2d_rejects_binomial_count_arguments(method, counts, extra) -> None:
+    with pytest.raises(ValueError, match="anota|does not accept correct or total"):
+        discrim_bayes(method=method, **counts, **extra)
+
+
+def test_samediff_named_counts_and_ambiguity() -> None:
+    counts = dict(nsamesame=16, ndiffsame=4, nsamediff=7, ndiffdiff=13)
+    for dim in (1, 2):
+        named = discrim_bayes(method="samediff", **counts, dim=dim)
+        vector = discrim_bayes(method="samediff", data=(16, 4, 7, 13), dim=dim)
+        assert named.data == vector.data
+        assert named.mean == vector.mean
+        assert named.tau_summary == vector.tau_summary
+        assert named.log_marginal_likelihood == vector.log_marginal_likelihood
+    with pytest.raises(ValueError, match="data or named counts"):
+        discrim_bayes(method="samediff", data=(16, 4, 7, 13), nsamesame=0)
+    with pytest.raises(ValueError, match="keyword-only"):
+        discrim_bayes(method="anota", data=(5, 10, 2, 12))
+
+
+def test_assurance_stable_target_follows_final_qualifying_run() -> None:
+    setup = dict(
+        method="tetrad", design_prior=0.5, delta=1.5, criterion="similarity", n_min=10
+    )
+    first = assurance(**setup, target_assurance=0.8, n_max=22)
+    stable = assurance(**setup, target_assurance=0.8, n_max=22, require_stable=True)
+    missed = assurance(**setup, target_assurance=0.8, n_max=18, require_stable=True)
+    assert first.reached_target and first.sample_size == 13 and not first.require_stable
+    assert stable.reached_target and stable.sample_size == 19 and stable.require_stable
+    assert first.assurance == pytest.approx(0.8193441993700176, abs=1e-12)
+    assert stable.assurance == pytest.approx(0.8636585009610911, abs=1e-12)
+    assert stable.critical_k_range == (0, 9)
+    assert missed.reached_target is False and missed.sample_size == 17
+    assert missed.assurance == pytest.approx(0.8506396656584789, abs=1e-12)
+    assert "holds from 19 trials" in stable.interpret()
+    assert "did not hold through the end" in missed.interpret()
+    with pytest.raises(ValueError, match="require_stable"):
+        assurance(sample_size=19, require_stable=1)

@@ -1,3 +1,11 @@
+# sensBayes 0.4.1
+
+- Warn when protocol calibration or historical pooling crosses decision-rule families.
+- Report uncertainty only when the historical fit propagates a noise calibration.
+- Refine conflict thresholds and flag increases in reference posterior variance during prior effective-size searches.
+- Add scripted assurance with first-crossing and stable-target searches.
+- Align two-dimensional count validation with Python and warn when weights temper the ratings posterior.
+
 # sensBayes 0.4.0
 
 - Track source and target protocols on historical priors and warn once per call for uncalibrated transfer.

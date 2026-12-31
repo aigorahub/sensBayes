@@ -58,7 +58,11 @@ discrim_bayes(
   dprime_bounds = NULL,
   tau_bounds = NULL,
   hdi_prob = 0.95,
-  dim = 1L
+  dim = 1L,
+  nsamesame = NULL,
+  ndiffsame = NULL,
+  nsamediff = NULL,
+  ndiffdiff = NULL
 )
 ```
 
@@ -69,6 +73,7 @@ discrim_bayes(
 | `x1`, `n1`, `x2`, `n2` | Counts for `method = "AnotA"` following `sensR::AnotA`: `x1` = `"A"` responses on A-samples out of `n1`, `x2` = `"A"` responses on Not-A samples out of `n2`. |
 | `hits`, `n_a`, `false_alarms`, `n_not_a` | Explicit aliases for `x1`, `n1`, `x2`, `n2` in `A-not-A`. |
 | `data` | Integer count vector for `samediff` (`c(ss, ds, sd, dd)`) or `twoAC` (`c(n_a, n_no_pref, n_b)`). |
+| `nsamesame`, `ndiffsame`, `nsamediff`, `ndiffdiff` | Named same-different counts in the same order as the count vector. Supply either these four names or `data`. |
 | `dprime_prior` | `sensbayes_prior` for $d'$ (default `prior_half_normal(1.5)`). |
 | `tau_prior` | `sensbayes_prior` for $\tau$ in 2D protocols (default `prior_normal(0, 2)` for `A-not-A`; `prior_half_normal(2)` for `samediff` and `twoAC`). |
 | `dprime_bounds`, `tau_bounds` | Optional length-2 numeric integration bounds intersected with prior support. |
@@ -144,6 +149,22 @@ and after updating are `prior_component_weights` and
 prefix. When both axes mix, the `joint_` weights are matrices with d′ rows
 and τ columns.
 
+## Bayesian assurance
+
+```r
+assurance(method = "triangle", design_prior = 1.5, analysis_prior = NULL,
+          sample_size = NULL, target_assurance = NULL,
+          criterion = "difference", delta = 0.5, prob_threshold = 0.95,
+          max_hdi_width = 0.5, hdi_prob = 0.95,
+          n_min = 10L, n_max = 500L, dim = 1L, require_stable = FALSE)
+```
+
+Use `sample_size` for a fixed trial count or `target_assurance` to search.
+Set `require_stable = TRUE` to choose the first count from which the target
+holds through `n_max`. If no count qualifies, the result returns the best
+count seen with `reached_target = FALSE`. The result includes the probability
+and the critical count range when that range is contiguous.
+
 ## Historical priors
 
 ```r
@@ -164,10 +185,10 @@ or `summary()` to inspect it.
 
 `prior_ess()` returns the trial-equivalent size on [0, 8] with zero when the prior variance is at least
 the reference variance. The logical `"capped"` attribute is true only when
-no crossing occurs through `n_max`. `prior_conflict()`
+no crossing occurs through `n_max`. The logical `non_monotone` attribute records a rise in expected reference posterior variance during the scan, which also triggers a warning. `prior_conflict()`
 returns the conditional Bayes factor and predictive tail, the raw-evidence
 update to the safeguard weight, and the conflict level. Set `method`
-explicitly for a mixed-protocol history without a target. See the [historical prior
+explicitly for a mixed-protocol history without a target. The conflict cutoffs are a predictive tail below 0.01 or a Bayes factor of at least 10 for strong conflict, and below 0.05 or at least 3 for mild conflict. See the [historical prior
 guide](../guide/historical-priors.md) for examples and interpretation.
 
 ## Paired protocol calibration

@@ -14,6 +14,9 @@ All top-level symbols are importable directly from `sensbayes` without importing
 
 ### `assurance`
 
+Set `require_stable=True` to find the first size from which assurance
+stays at or above target through `n_max`. The default returns the first crossing.
+
 ::: sensbayes.assurance
 
 ### `prior_from_history`

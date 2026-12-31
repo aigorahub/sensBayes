@@ -264,3 +264,16 @@ test_that("soft_pmfs weight sweep, validation, S3 methods, and interpret work", 
   ]
   expect_equal(p_cat1, stats::pnorm(1 / sqrt(5)), tolerance = 1e-12)
 })
+
+test_that("non-unit human weights warn in both Bayesian ratings entry points", {
+  testthat::local_mocked_bindings(.ratings_stan = function(data, ...) data)
+  aggregate <- list(product = c("A", "B", "A", "B"), rating = c(1, 2, 2, 1),
+                    weights = c(2, 1, 1, 1))
+  expect_warning(fit <- do.call(ratings_bayes, aggregate),
+                 "tempered cross-entropy pseudo-posterior")
+  expect_true(fit$weighted && !fit$has_soft_ratings)
+  expect_warning(fit <- do.call(hierarchical_ratings_bayes, c(aggregate,
+    list(subject_id = c("S1", "S1", "S2", "S2")))),
+    "tempered cross-entropy pseudo-posterior")
+  expect_true(fit$weighted && !fit$has_soft_ratings)
+})

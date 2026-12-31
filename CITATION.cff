@@ -1,6 +1,6 @@
 cff-version: 1.2.0
 title: "sensBayes: Bayesian Thurstonian Models for Sensory Discrimination, Ratings, and Ranking in Python and R"
-version: "0.4.0"
+version: "0.4.1"
 date-released: 2026-12-30
 repository-code: "https://github.com/aigorahub/sensBayes"
 url: "https://aigorahub.github.io/sensBayes/"

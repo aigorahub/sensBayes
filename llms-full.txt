@@ -1,6 +1,6 @@
 # sensBayes single-fetch reference
 
-This reference covers the Python package `sensbayes` and the R package `sensBayes`.
+This 0.4.1 reference covers the Python package `sensbayes` and the R package `sensBayes`.
 The examples use invented counts. Set the action standard before applying them to data.
 
 ## Installation
@@ -58,7 +58,7 @@ in the input when the analysis needs subject-level variation.
 - In same-different, the first letter is the response and the second is truth.
   `ss` means same on a same pair, `ds` different on a same pair,
   `sd` same on a different pair, and `dd` different on a different pair.
-  Python also accepts `nsamesame, ndiffsame, nsamediff, ndiffdiff`.
+  Both languages also accept `nsamesame, ndiffsame, nsamediff, ndiffdiff`.
   In R use `data=c(ss, ds, sd, dd)`.
 - For 2-AC, use `data=[n_a, n_no_pref, n_b]` in Python and
   `data=c(n_a, n_no_pref, n_b)` in R. Keep the middle count. Positive d-prime
@@ -109,7 +109,7 @@ evaluate_conflict(history, correct, total, method=None, *, dim=None)
 prior_ess(prior, method="tetrad", reference_prior=None, n_max=500, *, dim=1, return_details=False)
 assurance(*, method="triangle", design_prior=1.5, analysis_prior=None, sample_size=None,
           target_assurance=None, criterion="difference", delta=0.5, prob_threshold=0.95,
-          max_hdi_width=0.5, hdi_prob=0.95, n_min=10, n_max=500, dim=1)
+          max_hdi_width=0.5, hdi_prob=0.95, n_min=10, n_max=500, dim=1, require_stable=False)
 ranking_bayes(rankings=None, *, counts=None, weights=None, soft_pmfs=None,
               products=None, reference=None, dependency="equal", order="low_to_high",
               dprime_prior=None, r_concentration=2.0, delta=None, hdi_prob=0.95,
@@ -178,7 +178,8 @@ below also works in an R script.
 discrim_bayes(correct=NULL, total=NULL, method="triangle", x1=NULL, n1=NULL,
               x2=NULL, n2=NULL, hits=NULL, n_a=NULL, false_alarms=NULL,
               n_not_a=NULL, data=NULL, dprime_prior=NULL, tau_prior=NULL,
-              dprime_bounds=NULL, tau_bounds=NULL, hdi_prob=0.95, dim=1L)
+              dprime_bounds=NULL, tau_bounds=NULL, hdi_prob=0.95, dim=1L,
+              nsamesame=NULL, ndiffsame=NULL, nsamediff=NULL, ndiffdiff=NULL)
 hierarchical_discrim(correct, total, method="triangle", panelist_id=NULL,
                      session_id=NULL, batch_id=NULL, product_pair=NULL,
                      mu_prior=NULL, sigma_prior=NULL, re_prior=NULL, chains=4L,
@@ -196,6 +197,9 @@ prob_noise_below(x, threshold); prob_noise_above(x, threshold)
 prob_target_more_powerful(x, dprime=1.0); effect_ratio_hdi(x, prob=NULL)
 prior_conflict(history, correct, total, method=NULL, dim=NULL)
 prior_ess(prior, method="tetrad", reference_prior=NULL, n_max=500L, dim=1L)
+assurance(method="triangle", design_prior=1.5, analysis_prior=NULL, sample_size=NULL,
+          target_assurance=NULL, criterion="difference", delta=0.5, prob_threshold=0.95,
+          max_hdi_width=0.5, hdi_prob=0.95, n_min=10L, n_max=500L, dim=1L, require_stable=FALSE)
 ranking_bayes(rankings=NULL, counts=NULL, weights=NULL, soft_pmfs=NULL, products=NULL,
               reference=NULL, dependency="equal", order="low_to_high", dprime_prior=NULL,
               r_concentration=2, delta=NULL, hdi_prob=.95, backend="auto", iter_warmup=1000L,
@@ -257,8 +261,9 @@ supply rows with ref_correct, ref_total, target_correct, target_total. Pass the
 result of `compare_protocols()` as `protocol_noise` to propagate its uncertainty.
 The noise ratio is target divided by reference. The paired studies estimate
 one shared ratio. Use separate fits when it varies by product. Python's
-`prior_ess(..., return_details=True)` exposes `ess` and `capped`. In R, check
-`attr(size, "capped")`.
+`prior_ess(..., return_details=True)` exposes `ess`, `capped`, and `non_monotone`. In R, check
+the `capped` and `non_monotone` attributes. Conflict is strong for predictive p < 0.01 or BF >= 10,
+and mild for p < 0.05 or BF >= 3. Mixing unspecified and specified-direction protocols warns.
 
 ## Recipes
 
@@ -377,25 +382,12 @@ plan = assurance(method="tetrad", design_prior=1.5, delta=0.5, target_assurance=
 print(plan.interpret())
 ```
 
-In R, `sensBayes::run_app()` opens on Compare. Select Sample size for interactive assurance, exact power, and boundary risk. In a script, the fixed-design assurance scan below sums the binomial probabilities of the counts that meet the Bayesian rule. Both scripts stop at the first crossing. The dashboard also checks whether the target holds through the end of the scan.
+In R, `sensBayes::run_app()` opens on Compare. Select Sample size for assurance, exact power, and boundary risk. In either language the default returns the first crossing. Set `require_stable=True` in Python or `require_stable=TRUE` in R to require the target to hold through `n_max`.
 
 ```r
 library(sensBayes)
-
-for (n in 10:60) {
-  counts <- 0:n
-  eligible <- vapply(counts, function(k) {
-    fit <- discrim_bayes(k, n, method = "tetrad")
-    prob_different(fit, delta = .5) >= .95
-  }, logical(1))
-  chance <- sum(dbinom(counts[eligible], n, psi(1.5, "tetrad")))
-  if (chance >= .8) {
-    risk <- sum(dbinom(counts[eligible], n, psi(.5, "tetrad")))
-    print(c(trials = n, assurance = chance, boundary_risk = risk))
-    break
-  }
-}
-if (chance < .8) message("The target was not reached in this scan.")
+plan <- assurance(method = "tetrad", design_prior = 1.5, delta = 0.5, target_assurance = 0.8)
+print(plan[c("sample_size", "assurance", "critical_k_range")])
 ```
 
 ### Compare rankings and sweep soft weights

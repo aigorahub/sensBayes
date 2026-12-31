@@ -502,3 +502,26 @@ test_that("Tetrad boundary scans resolve both posterior modes", {
   # Independent adaptive integration of the likelihood times the prior.
   expect_lt(abs(fit$mean - 0.5840096683356668), 1e-8)
 })
+
+test_that("two-dimensional count arguments match the Python conventions", {
+  counts <- list(
+    anota = list(hits = 5L, n_a = 10L, false_alarms = 2L, n_not_a = 12L),
+    samediff = list(data = c(16L, 4L, 7L, 13L)),
+    twoac = list(data = c(5L, 2L, 10L))
+  )
+  for (method in names(counts)) {
+    for (extra in list(list(correct = 0L), list(total = 1L))) {
+      expect_error(do.call(discrim_bayes, c(list(method = method), counts[[method]], extra)),
+                   "does not accept correct or total")
+    }
+  }
+  expect_error(discrim_bayes(method = "anota", data = c(5, 10, 2, 12)), "named counts")
+  for (dim in 1:2) {
+    named <- discrim_bayes(method = "samediff", nsamesame = 16L, ndiffsame = 4L,
+                          nsamediff = 7L, ndiffdiff = 13L, dim = dim)
+    vector <- discrim_bayes(method = "samediff", data = c(16L, 4L, 7L, 13L), dim = dim)
+    expect_identical(named, vector)
+  }
+  expect_error(discrim_bayes(method = "samediff", data = c(16, 4, 7, 13),
+                            nsamesame = 0L), "data or named counts")
+})

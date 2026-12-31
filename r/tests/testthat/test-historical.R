@@ -1,3 +1,11 @@
+.cross_family_isopower <- function(reference, target, dprime) {
+  warnings <- testthat::capture_warnings(
+    value <- isopower_threshold(reference, target, dprime))
+  expect_length(warnings, 1L)
+  expect_match(warnings, "noise ratio diverges")
+  value
+}
+
 test_that("mixtures normalize, flatten, and preserve disconnected support", {
   left <- prior_uniform(0, 1)
   right <- prior_uniform(2, 2.1)
@@ -121,7 +129,7 @@ test_that("historical MAP, conflict, and prior size agree with Python", {
   expect_equal(h$map_summary$mean, 0.8809677043632074, tolerance = 1e-6)
   expect_equal(h$map_summary$sd, 0.411504183968589, tolerance = 1e-6)
   expect_lt(abs(h$l1_error - 0.01508682531798752), 1e-8)
-  expect_equal(prior_ess(h$prior), structure(5.640661552205339, capped = FALSE), tolerance = 1e-4)
+  expect_equal(prior_ess(h$prior), structure(5.640661552205339, capped = FALSE, non_monotone = FALSE), tolerance = 1e-4)
   conflict <- prior_conflict(h, 16, 31)
   expect_identical(conflict$level, "none")
   expect_equal(conflict$bf_conflict, 0.5754728902437553, tolerance = 1e-6)
@@ -129,10 +137,27 @@ test_that("historical MAP, conflict, and prior size agree with Python", {
   expected <- utils::tail(discrim_bayes(16, 31, method = "tetrad",
                           dprime_prior = h$prior)$posterior_component_weights, 1)
   expect_equal(conflict$posterior_robust_weight, expected, tolerance = 1e-10)
-  expect_identical(prior_conflict(h, 27, 31)$level, "strong")
+  mild <- prior_conflict(h, 24, 31)
+  expect_equal(mild$bf_conflict, 3.2742297043, tolerance = 1e-6)
+  expect_gt(mild$p_predictive, 0.05)
+  expect_identical(mild$level, "mild")
+  expect_identical(prior_conflict(h, 27, 31)$level, "mild")
+  expect_identical(prior_conflict(h, 28, 31)$level, "strong")
+  conflict_rows <- data.frame(
+    correct = c(21, 22, 25, 21, 22, 26, 23, 21, 24, 25, 16, 21, 29, 19, 27, 20, 22, 25, 20, 24),
+    total = c(27, 27, 29, 27, 31, 35, 31, 29, 27, 29, 25, 29, 33, 26, 32, 27, 29, 28, 31, 30)
+  )
+  conflict_history <- prior_from_history(conflict_rows, "tetrad")
+  far <- prior_conflict(conflict_history, 16, 31)
+  expect_equal(far$bf_conflict, 14.7537333891, tolerance = 1e-6)
+  expect_gt(far$p_predictive, 0.01)
+  expect_identical(far$level, "strong")
   expect_error(prior_from_history(transform(studies, protocol = "hexad"), "tetrad"), "must agree")
-  mixed <- prior_from_history(data.frame(correct = c(8, 10, 15), total = 20,
-      protocol = c("hexad", "tetrad", "2-AFC")), robust_weight = 0, l1_tol = 0.5)
+  mixed_warnings <- testthat::capture_warnings(
+    mixed <- prior_from_history(data.frame(correct = c(8, 10, 15), total = 20,
+      protocol = c("hexad", "tetrad", "2-AFC")), robust_weight = 0, l1_tol = 0.5))
+  expect_length(mixed_warnings, 1L)
+  expect_match(mixed_warnings, "mixes unspecified")
   expect_identical(mixed$prior, mixed$map_prior)
   expect_equal(mixed$studies$protocol, c("hexad", "tetrad", "twoafc"))
   expect_error(prior_conflict(mixed, 16, 31), "explicitly")
@@ -150,11 +175,11 @@ test_that("window conditioning and sequential first crossing remain stable", {
   expect_equal(conflict$posterior_robust_weight, 1, tolerance = 1e-12)
   expect_equal(.prior_log_mass_inside(history$map_prior, 0, 8), log(8 / 1e20))
   expect_equal(prior_ess(prior_uniform(0.500001, 0.500002), n_max = 4),
-               structure(4, capped = TRUE))
+               structure(4, capped = TRUE, non_monotone = FALSE))
   mix <- function(means, w) prior_mixture(lapply(means, prior_truncated_normal, scale = 0.001), w)
   expect_equal(prior_ess(mix(c(1, 2.75), c(0.7, 0.3)), "twoafc",
                          mix(c(0.25, 4), c(0.15, 0.85)), 4),
-               structure(2.495522, capped = FALSE), tolerance = 1e-5)
+               structure(2.495522, capped = FALSE, non_monotone = FALSE), tolerance = 1e-5)
 })
 
 test_that("bounded moments, constrained EM, and extreme counts are resolved", {
@@ -402,7 +427,7 @@ test_that("calibration resolves concentrated likelihood and prior windows", {
                "representable")
   expect_equal(isopower_threshold("triangle", "tetrad"), 1.4238620452, tolerance = 1e-10)
   expect_equal(isopower_threshold("triangle", "tetrad", 1e-8), sqrt(2), tolerance = 1e-13)
-  expect_equal(isopower_threshold("triangle", "threeafc", 1e-8), sqrt(3 * pi) / 1e-8,
+  expect_equal(.cross_family_isopower("triangle", "threeafc", 1e-8), sqrt(3 * pi) / 1e-8,
                tolerance = 1e-13)
   expect_null(isopower_threshold("triangle", "hexad"))
   expect_null(asymptotic_isopower_limit("triangle", "twoafc"))
@@ -461,7 +486,14 @@ test_that("historical transfer normalizes each uncertain predictive density", {
   expect_equal(uncertain$protocol_noise, c(tetrad = 1, triangle = 1 / calibration$median))
   expect_lt(abs(sum(uncertain$d_weights * uncertain$map_pdf_exact) - 1), 1e-12)
   expect_gt(uncertain$map_summary$sd, fixed$map_summary$sd)
-  expect_lte(prior_ess(uncertain$map_prior), prior_ess(fixed$map_prior))
+  sizes <- lapply(list(uncertain$map_prior, fixed$map_prior), function(prior) {
+    caught <- testthat::capture_warnings(size <- prior_ess(prior))
+    non_monotone <- attr(size, "non_monotone")
+    expect_length(caught, as.integer(non_monotone))
+    if (non_monotone) expect_match(caught, "reference posterior variance rose")
+    as.numeric(size)
+  })
+  expect_lte(sizes[[1L]], sizes[[2L]])
 })
 
 test_that("calibration handles extreme priors, boundary peaks, gaps, isopower switch and robust_prior target", {
@@ -488,10 +520,10 @@ test_that("calibration handles extreme priors, boundary peaks, gaps, isopower sw
   expect_true(is.finite(gapped$log_marginal_likelihood))
   expect_error(compare_protocols(probe, ratio_bounds = c(1, 1 + .Machine$double.eps)), "unresolved")
 
-  expect_equal(isopower_threshold("tetrad", "threeafc", 1e-4), 15349.900657, tolerance = 1e-7)
-  r_below <- isopower_threshold("tetrad", "threeafc", 9.99e-4)
-  r_at <- isopower_threshold("tetrad", "threeafc", 1e-3)
-  r_above <- isopower_threshold("tetrad", "threeafc", 1.001e-3)
+  expect_equal(.cross_family_isopower("tetrad", "threeafc", 1e-4), 15349.900657, tolerance = 1e-7)
+  r_below <- .cross_family_isopower("tetrad", "threeafc", 9.99e-4)
+  r_at <- .cross_family_isopower("tetrad", "threeafc", 1e-3)
+  r_above <- .cross_family_isopower("tetrad", "threeafc", 1.001e-3)
   expect_gt(r_below, r_at)
   expect_gt(r_at, r_above)
   expect_lt(abs((r_above - r_at) / r_at + 0.001), 1e-5)
@@ -551,12 +583,12 @@ test_that("calibration handles extreme priors, boundary peaks, gaps, isopower sw
 test_that("isopower thresholds and Pitman limits handle extreme small effects cleanly", {
   expect_equal(isopower_threshold("triangle", "tetrad"), 1.4238620452, tolerance = 1e-10)
   expect_equal(isopower_threshold("triangle", "tetrad", 1e-180), sqrt(2), tolerance = 1e-14)
-  expect_equal(isopower_threshold("tetrad", "threeafc", 1e-180), (sqrt(3 * pi) / 2) / 1e-180, tolerance = 1e-14)
-  expect_equal(isopower_threshold("tetrad", "threeafc", 1e-4), 15349.900657, tolerance = 1e-7)
+  expect_equal(.cross_family_isopower("tetrad", "threeafc", 1e-180), (sqrt(3 * pi) / 2) / 1e-180, tolerance = 1e-14)
+  expect_equal(.cross_family_isopower("tetrad", "threeafc", 1e-4), 15349.900657, tolerance = 1e-7)
   for (center in c(1e-3, 2e-3, 5e-3)) {
-    v_lo <- isopower_threshold("tetrad", "threeafc", center - 1e-11)
-    v_mid <- isopower_threshold("tetrad", "threeafc", center)
-    v_hi <- isopower_threshold("tetrad", "threeafc", center + 1e-11)
+    v_lo <- .cross_family_isopower("tetrad", "threeafc", center - 1e-11)
+    v_mid <- .cross_family_isopower("tetrad", "threeafc", center)
+    v_hi <- .cross_family_isopower("tetrad", "threeafc", center + 1e-11)
     expect_gt(v_lo, v_mid)
     expect_gt(v_mid, v_hi)
   }
@@ -564,4 +596,62 @@ test_that("isopower thresholds and Pitman limits handle extreme small effects cl
   expect_equal(asymptotic_isopower_limit("tetrad", "hexad"), 1.217949817, tolerance = 1e-8)
   expect_null(isopower_threshold("triangle", "hexad"))
   expect_null(asymptotic_isopower_limit("triangle", "twoafc"))
+})
+
+test_that("cross-family calibration and historical targets warn once", {
+  skip_on_cran()
+  pair <- data.frame(ref_correct = 16L, ref_total = 31L,
+                     target_correct = 22L, target_total = 31L)
+  caught <- testthat::capture_warnings(fit <- compare_protocols(pair, "Triangle", "3-AFC"))
+  expect_length(caught, 1L)
+  expect_match(caught, "mixes unspecified")
+  expect_identical(fit$target, "threeafc")
+  rows <- data.frame(correct = 16:18, total = 31)
+  caught <- testthat::capture_warnings(h <- prior_from_history(
+    rows, "triangle", target_method = "threeafc", protocol_noise = "equal", l1_tol = 0.1))
+  expect_length(caught, 1L)
+  expect_match(caught, "mixes unspecified")
+  expect_identical(h$target_method, "threeafc")
+  expect_null(.cross_family_isopower("triangle", "twoafc", 1))
+  same <- prior_from_history(rows, "threeafc", protocol_noise = fit, l1_tol = 0.1)
+  equal <- prior_from_history(rows, "threeafc", protocol_noise = "equal", l1_tol = 0.1)
+  expect_true(same$noise_calibrated)
+  expect_false(same$noise_uncertainty)
+  expect_identical(same$map_summary, equal$map_summary)
+})
+
+test_that("prior ESS records rises in expected reference posterior variance", {
+  prior <- prior_truncated_normal(4, 0.6, 0, 8)
+  expect_warning(found <- prior_ess(prior, "triangle", n_max = 30),
+                 "reference posterior variance rose")
+  expect_equal(found, structure(24.756793676, capped = FALSE, non_monotone = TRUE),
+               tolerance = 1e-8)
+  expect_warning(capped <- prior_ess(prior, "triangle", n_max = 10),
+                 "reference posterior variance rose")
+  expect_identical(capped, structure(10, capped = TRUE, non_monotone = TRUE))
+  expect_false(attr(prior_ess(prior_half_normal()), "non_monotone"))
+})
+
+test_that("fourth-order gains splice smoothly to the multidimensional surrogates", {
+  coefficients <- list(
+    triangle = c(-(1 - 1 / pi) / (96 * sqrt(3)), -1 / (72 * pi * sqrt(3))),
+    tetrad = c(-11 / 864, -67 / (1620 * pi * sqrt(3))),
+    duotrio = c(-1 / (96 * sqrt(3)), -1 / (45 * pi * sqrt(3)))
+  )
+  points <- c(1e-4, 2e-3 + c(-1e-9, 0, 1e-9), 5e-3 + c(-1e-9, 0, 1e-9), 1e-2)
+  for (dim in 2:3) {
+    for (method in names(coefficients)) {
+      expect_identical(.history_small_gain_coeffs(method, dim)[3L], coefficients[[method]][dim - 1L])
+      gains <- vapply(points, .history_chance_gain, numeric(1L), method, dim)
+      expect_true(all(diff(gains) > 0))
+      expect_lt(max(abs(gains - (psi(points, method, dim) - p_guess(method)))), 2e-14)
+    }
+    for (edge in c(2e-3, 5e-3)) {
+      ratio <- vapply(edge + c(-1e-9, 0, 1e-9), function(d) {
+        isopower_threshold("triangle", "tetrad", d, dim)
+      }, numeric(1L))
+      expect_lt(max(abs(ratio - ratio[2L])), 1e-8)
+    }
+  }
+  for (d in points) expect_null(isopower_threshold("triangle", "hexad", d))
 })

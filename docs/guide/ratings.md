@@ -177,7 +177,7 @@ Both `ratings_mle()` and `ratings_bayes()` accept:
     )
     ```
 
-Whenever active `soft_pmfs` or non-unit `weights` are present, `is_weighted_likelihood` is `True` (`TRUE`). Always compare weighted fits against human-only data (`weight = 0`) as a sensitivity check. In `ratings_mle()`, weighted fits emit a note and omit frequentist p-values, AIC, BIC, and omnibus tests.
+Whenever active `soft_pmfs` or non-unit `weights` are present, `is_weighted_likelihood` is `True` (`TRUE`). Always compare weighted fits against human-only data (`weight = 0`) as a sensitivity check. In `ratings_mle()`, weighted fits emit a note and omit frequentist p-values, AIC, BIC, and omnibus tests. The Bayesian ratings functions warn that their credible intervals depend on the selected weights.
 
 ## Frequentist diagnostics and Bayesian regularization
 

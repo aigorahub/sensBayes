@@ -2029,6 +2029,15 @@ def _fit_ratings_bayes(
             stacklevel=3,
         )
 
+    if data.weighted:
+        warnings.warn(
+            "Scalar weights or soft PMFs produce a tempered cross-entropy "
+            "pseudo-posterior. Credible intervals depend on the chosen weights "
+            "rather than an independent human sample size.",
+            UserWarning,
+            stacklevel=3,
+        )
+
     engine = backend.strip().lower()
     if engine == "auto":
         if sampler is not None and sampler.strip().lower() == "nuts":
@@ -2101,6 +2110,7 @@ def ratings_bayes(
     Just-About-Right / Relative scales (``scale_type="jar"`` or ``"relative"``),
     including zero-variance or separated products, empty categories, and
     weighted ``soft_pmfs`` (such as probabilistic SSR category distributions).
+    Non-unit weights and active soft PMFs trigger a pseudo-posterior warning.
     """
     prep = _prepare_ratings(
         counts=counts,
@@ -2161,7 +2171,8 @@ def hierarchical_ratings_bayes(
     Models individual-level panelist scale-usage shifts via a non-centered
     random intercept ``u_subject = tau_subject * z_subject`` alongside
     population product locations on the d′ scale and ordered category boundaries.
-    Requires at least two active subjects.
+    Requires at least two active subjects. Non-unit weights and active soft
+    PMFs trigger a pseudo-posterior warning.
     """
     prep = _prepare_ratings(
         counts=None,

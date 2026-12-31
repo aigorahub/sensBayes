@@ -1331,6 +1331,8 @@ def test_apptest_history_csv_conflict_and_cross_tab_selection(monkeypatch):
     assert not app.exception and not app.error and not app.warning
     assert any("No conflict with past tests." in item.value for item in app.markdown)
     app.number_input(key="hist_k").set_value(27).run()
+    assert any("Mild tension" in item.value for item in app.caption)
+    app.number_input(key="hist_k").set_value(28).run()
     assert any("Strong conflict" in item.value for item in app.caption)
     app.slider(key="hist_safeguard").set_value(0.0).run()
     assert any("safeguard is off" in item.value for item in app.markdown)

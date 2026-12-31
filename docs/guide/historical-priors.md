@@ -70,7 +70,7 @@ Tier 1 fits report `log_marginal_likelihood` for the complete observed counts, i
 
 ## Interpreting agreement and prior size
 
-The conflict check conditions each component on d′ in [0, 8]. `bf_conflict` is the conditional predictive likelihood of the new count under the safeguard divided by the likelihood under the historical prior. The inclusive predictive-tail probability is $\min(1, 2 \min(P[K \le k], P[K \ge k]))$. A tail below 0.05 or a Bayes factor of at least 3 is labeled strong conflict. The mild thresholds are 0.15 and 1.5. The posterior safeguard weight uses the raw bounded evidences with the original mixture weights, matching the corresponding component of the analysis fit. At zero initial safeguard weight, the conflict diagnostics still run. The posterior safeguard weight is zero, and the analysis fit has no fallback component.
+The conflict check conditions each component on d′ in [0, 8]. `bf_conflict` is the conditional predictive likelihood of the new count under the safeguard divided by the likelihood under the historical prior. The inclusive predictive-tail probability is $\min(1, 2 \min(P[K \le k], P[K \ge k]))$. A predictive tail below 0.01 or a Bayes factor of at least 10 gives strong conflict. If neither condition holds, a tail below 0.05 or a Bayes factor of at least 3 gives mild conflict. These Bayes-factor cutoffs follow the evidence categories of Kass and Raftery (1995). The posterior safeguard weight uses the raw bounded evidences with the original mixture weights, matching the corresponding component of the analysis fit. At zero initial safeguard weight, the conflict diagnostics still run. The posterior safeguard weight is zero, and the analysis fit has no fallback component.
 
 `prior_ess()` is a pre-data estimate of how many trials under the selected protocol would supply comparable precision. It conditions both priors on [0, 8]. For each trial count $n$ it calculates the predictive average of the reference posterior variance,
 
@@ -80,7 +80,7 @@ V_{\rm ref}(n) =
 \operatorname{Var}_{\rm ref}(d'\mid K=k,n).
 $$
 
-The default reference is HalfNormal(1.5). If the analysis prior variance is at least the reference prior variance, the effective size is zero. Otherwise the search checks trial counts in order and interpolates the first time $V_{\rm ref}(n)$ reaches the analysis prior's variance. If no crossing occurs through `n_max`, Python sets `capped` when `return_details=True`, and R sets the `"capped"` attribute. The estimate depends on the protocol, prior, and reference.
+The default reference is HalfNormal(1.5). If the analysis prior variance is at least the reference prior variance, the effective size is zero. Otherwise the search checks trial counts in order and interpolates the first time $V_{\rm ref}(n)$ reaches the analysis prior's variance. If no crossing occurs through `n_max`, Python sets `capped` when `return_details=True`, and R sets the `"capped"` attribute. If the expected reference variance rises during the scan, both packages warn and record `non_monotone`. The estimate depends on the protocol, prior, and reference.
 
 The expected local information ratio proposed by [Neuenschwander et al. (2020)](https://doi.org/10.1111/biom.13252) divides prior information by Fisher information. That denominator approaches zero quadratically at chance for Triangle, Tetrad, Duo-trio, and Hexad. The expected ratio can diverge when the prior density and prior information are positive there. Variance matching gives a bounded-window comparison that can be used with those protocols.
 
@@ -100,7 +100,7 @@ equal-noise warning per fit or planning call. Use `protocol_noise="equal"`
 in Python or `protocol_noise = "equal"` in R when equal noise is a
 deliberate assumption. For a fixed adjustment, give each protocol a
 positive relative standard deviation and set `target_method`. The ratios
-between those values determine the calibration.
+between those values determine the calibration. Pooling or transferring across unspecified and specified-direction protocols also warns because their decision rules and sensitivity near chance differ. A paired calibration contributes uncertainty only when the history is transferred across protocols.
 
 ```python
 from sensbayes import discrim_bayes, prior_from_history

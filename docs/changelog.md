@@ -5,6 +5,13 @@ All notable changes to `sensBayes` will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.1] - 2026-12-30
+
+- Protocol comparisons and historical fits warn when they mix unspecified and specified-direction tests. Historical fits report calibration uncertainty only when it was propagated.
+- Historical diagnostics use stronger conflict thresholds and flag rises in reference variance during the prior effective-size scan.
+- Python and R can choose an assurance target that holds through the end of the search. R now exposes `assurance()` for scripted use.
+- Two-dimensional count validation agrees across languages. Weighted ratings fits warn how weights affect credible intervals, and native NumPyro ranking reports sampling time.
+
 ## [0.4.0] - 2026-12-30
 
 - Historical priors record their source and target protocols. Changing protocols without a calibration emits an equal-noise warning.
