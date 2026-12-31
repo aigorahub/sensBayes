@@ -171,8 +171,7 @@ For missed targets, check `reached_target` before using `sample_size`.
 ## R signatures
 
 Load `sensBayes`. For CmdStan ranking, use `backend="cmdstan"`.
-Use the R dashboard's Sample size tab for assurance. The fixed-design recipe
-below also works in an R script.
+Use `assurance()` in R scripts or open the dashboard's Sample size tab.
 
 ```text
 discrim_bayes(correct=NULL, total=NULL, method="triangle", x1=NULL, n1=NULL,

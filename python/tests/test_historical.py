@@ -999,6 +999,10 @@ def test_cross_family_calibration_and_historical_target_warn_once():
         calibration = compare_protocols([(16, 31, 22, 31)], "Triangle", "3-AFC")
     assert len(caught) == 1
     assert calibration.target == "threeafc"
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        assert "higher power" in calibration.interpret()
     with pytest.warns(UserWarning, match="mixes unspecified") as caught:
         history = prior_from_history(
             [(16, 31), (17, 31), (18, 31)],

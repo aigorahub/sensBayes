@@ -103,7 +103,7 @@ At a correct-response rate of 55% on Tetrad, the implied $d'$ rises from **1.195
     }
     ```
 
-Use `dim` in `assurance()` (Python), historical borrowing, and `hierarchical_discrim()` for Tetrad, Triangle, and Duo-Trio. Same-Different uses its two response rows in Tier 1 `discrim_bayes()`. Directional 2-AFC, 3-AFC, A-not-A and 2-AC use `dim=1`. Hexad currently uses `dim=1`.
+Use `dim` in `assurance()`, historical borrowing, and `hierarchical_discrim()` for Tetrad, Triangle, and Duo-Trio. Same-Different uses its two response rows in Tier 1 `discrim_bayes()`. Directional 2-AFC, 3-AFC, A-not-A and 2-AC use `dim=1`. Hexad currently uses `dim=1`.
 
 ### Sources
 

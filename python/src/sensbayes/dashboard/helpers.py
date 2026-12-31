@@ -45,8 +45,9 @@ from sensbayes import (
 )
 from sensbayes.assurance import (
     _build_prior_quadrature,
+    _design_bounds,
     _eval_assurance_exact,
-    _prior_base_edges,
+    _warn_disconnected,
 )
 from sensbayes.grid import _GL32_W, _GL32_X
 from sensbayes.historical import (
@@ -663,7 +664,7 @@ def compute_assurance_curve(
         raise ValueError("Choose a valid assurance criterion.")
     prior = design_prior if isinstance(design_prior, Prior) else None
     if prior is not None:
-        base = _prior_base_edges(prior)
+        base = _design_bounds(prior)
         point_p = None
     elif (
         isinstance(design_prior, Real)
@@ -700,12 +701,11 @@ def compute_assurance_curve(
             (result.critical_k_range,),
         )
     # Reuse the core fixed-n evaluator to keep the scan and its curve in one pass.
-    values: list[float] = []
-    ranges: list[tuple[int, int] | None] = []
+    rows = []
     first = None
     hint = None
     for n in range(n_min, n_max + 1):
-        value, k_range, hint = _eval_assurance_exact(
+        row = _eval_assurance_exact(
             n,
             method,
             criterion,
@@ -719,20 +719,23 @@ def compute_assurance_curve(
             hdi_prob,
             hint_k=hint,
         )
-        values.append(value)
-        ranges.append(k_range)
-        if first is None and value >= target_assurance:
+        rows.append(row)
+        hint = row.hint
+        if first is None and row.assurance >= target_assurance:
             first = n
         if progress is not None:
             progress((n - n_min + 1) / (n_max - n_min + 1))
+    values = [row.assurance for row in rows]
     best = first if first is not None else n_min + int(np.argmax(values))
+    selected = rows[best - n_min]
+    _warn_disconnected(selected)
     table = pd.DataFrame({"n": range(n_min, n_max + 1), "Assurance": values})
     return AssuranceCurve(
         table.set_index("n"),
         best,
         first is not None,
-        ranges[best - n_min],
-        tuple(ranges),
+        selected.critical_k_range,
+        tuple(row.critical_k_range for row in rows),
     )
 
 
@@ -1498,7 +1501,7 @@ def _window_design(
         return float(design), float(
             design > delta if criterion == "difference" else design < delta
         )
-    d, mass = _build_prior_quadrature(design, *_prior_base_edges(design), [delta])
+    d, mass = _build_prior_quadrature(design, *_design_bounds(design), [delta])
     on_side = d > delta if criterion == "difference" else d < delta
     return float(mass @ d), float(np.clip(mass[on_side].sum(), 0, 1))
 
@@ -1965,6 +1968,14 @@ def dashboard_history_ess(
         warnings.filterwarnings(
             "ignore", message="Historical protocols .* assume equal perceptual noise"
         )
+        warnings.filterwarnings(
+            "ignore",
+            message=(
+                "Expected reference posterior variance rose during"
+                r" the prior ESS scan\."
+            ),
+            category=UserWarning,
+        )
         result = prior_ess(history.prior, protocol, return_details=True)
     assert isinstance(result, PriorESSResult)
     return result
@@ -2146,7 +2157,7 @@ def make_history_figure(
         )
         if priors is not None and name in priors:
             prior = priors[name]
-            x, mass = _build_prior_quadrature(prior, *_prior_base_edges(prior))
+            x, mass = _build_prior_quadrature(prior, *_design_bounds(prior))
             mean = float(x @ mass)
             upper = max(upper, mean + 4 * math.sqrt(float(mass @ (x - mean) ** 2)))
             figure.add_scatter(

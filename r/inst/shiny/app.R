@@ -1022,14 +1022,14 @@ server <- function(input, output, session) {
   history_sizing <- reactive(dashboard_history_study_size(
     req(history_bare()), req(input$hist_method), dashboard_positive_delta(input$hist_rope)
   )) |> bindCache(history_rows(), input$hist_method, history_noise(), input$hist_rope, cache = "session")
-  history_ess <- reactive(dashboard_without_protocol_warning(function() {
+  history_ess <- reactive({
     active <- req(history_fit()$value)
     bare <- req(history_bare())
     method <- req(input$hist_method)
-    list(active = sensBayes::prior_ess(active$prior, method),
-         bare = if (active$robust_weight == 0) sensBayes::prior_ess(active$prior, method) else
-           sensBayes::prior_ess(bare$map_prior, method))
-  })) |> bindCache(history_rows(), history_safeguard(), input$hist_method, history_noise(), cache = "session")
+    size <- dashboard_history_ess(active$prior, method)
+    list(active = size, bare = if (active$robust_weight == 0) size else
+           dashboard_history_ess(bare$map_prior, method))
+  }) |> bindCache(history_rows(), history_safeguard(), input$hist_method, history_noise(), cache = "session")
   history_analysis <- reactive({
     history <- req(history_fit()$value)
     method <- req(input$hist_method)

@@ -468,15 +468,15 @@ dashboard_assurance_scan <- function(method, criterion, design_prior, analysis_p
   }
   dashboard_validate_assurance(criterion, n_min, n_max, delta,
                                prob_threshold, max_hdi_width, hdi_prob)
-  dashboard_design_bounds(design_prior)
+  bounds <- dashboard_design_bounds(design_prior)
   method <- sensBayes::normalize_protocol(method)
   if (!method %in% dashboard_protocols) stop("Assurance requires a one-dimensional protocol.")
   if (!inherits(analysis_prior, "sensbayes_prior")) stop("Choose a valid analysis prior.")
   sizes <- seq.int(n_min, n_max)
   hint <- NULL
   results <- lapply(seq_along(sizes), function(i) {
-    value <- dashboard_assurance_at_n(sizes[i], method, criterion, design_prior,
-      analysis_prior, delta, prob_threshold, max_hdi_width, hdi_prob, hint = hint)
+    value <- sensBayes:::.assurance_at_n(sizes[i], method, criterion, design_prior,
+      analysis_prior, delta, prob_threshold, max_hdi_width, hdi_prob, bounds, hint)
     hint <<- value$hint
     if (!is.null(progress)) progress(i / length(sizes))
     value
@@ -980,6 +980,17 @@ dashboard_without_protocol_warning <- function(eval) {
   })
 }
 
+dashboard_history_ess <- function(prior, method) {
+  dashboard_without_protocol_warning(function() {
+    withCallingHandlers(sensBayes::prior_ess(prior, method), warning = function(w) {
+      if (startsWith(conditionMessage(w),
+                     "Expected reference posterior variance rose during the prior ESS scan.")) {
+        invokeRestart("muffleWarning")
+      }
+    })
+  })
+}
+
 dashboard_noise_items <- function(values) {
   if (length(unique(values)) > 1L) values[sort(names(values))] else NULL
 }
@@ -1122,9 +1133,7 @@ dashboard_window_design <- function(design, delta, criterion) {
     side <- if (criterion == "difference") design > delta else design < delta
     return(list(mean = design, side = as.numeric(side)))
   }
-  edges <- c(dashboard_prior_edges(design, bounds),
-             delta[delta > bounds[1L] & delta < bounds[2L]])
-  node <- dashboard_weighted_design(design, bounds, edges)
+  node <- dashboard_weighted_design(design, bounds, delta)
   on_side <- if (criterion == "difference") node$x > delta else node$x < delta
   list(mean = sum(node$x * node$w), side = min(1, max(0, sum(node$w[on_side]))))
 }
@@ -1461,7 +1470,7 @@ dashboard_plot_history <- function(fits, delta, priors = NULL) {
     prior <- priors[[name]]
     bounds <- c(0, 8)
     d <- sort(unique(c(seq(0, 8, length.out = 401L), dashboard_prior_edges(prior, bounds))))
-    nodes <- dashboard_weighted_design(prior, bounds, dashboard_prior_edges(prior, bounds))
+    nodes <- dashboard_weighted_design(prior, dashboard_design_bounds(prior))
     mean <- sum(nodes$x * nodes$w)
     upper <- max(upper, mean + 4 * sqrt(sum(nodes$w * (nodes$x - mean)^2)))
     label <- overlay_labels[[name]]

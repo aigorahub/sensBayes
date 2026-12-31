@@ -1293,19 +1293,25 @@ def isopower_threshold(
     families warn because, at a shared guessing rate, the equal-power ratio
     tends to zero or diverges near zero d-prime, depending on direction.
     """
+    return _isopower_threshold(reference, target, dprime, dim, warn_cross_family=True)
+
+
+def _isopower_threshold(
+    reference: str, target: str, dprime: float, dim: int, *, warn_cross_family: bool
+) -> float | None:
     ref, tgt = _protocol(reference), _protocol(target)
     validate_dim(dim, ref)
     validate_dim(dim, tgt)
     if not isinstance(dprime, Real) or isinstance(dprime, bool) or not 0 < dprime <= 8:
         raise ValueError("dprime must be finite and in (0, 8]")
-    if _mixes_protocol_families((ref, tgt)):
+    if warn_cross_family and _mixes_protocol_families((ref, tgt)):
         warnings.warn(
             _CROSS_FAMILY_MESSAGE
             + " At the same guessing rate, the equal-power noise ratio diverges "
             "as d-prime approaches zero for an unspecified reference and tends "
             "to zero in the reverse comparison.",
             UserWarning,
-            stacklevel=2,
+            stacklevel=3,
         )
     pg = p_guess(ref)
     if pg != p_guess(tgt):
@@ -1446,7 +1452,9 @@ class ProtocolNoiseResult:
         )
 
     def isopower_threshold(self, dprime: float = 1.0) -> float | None:
-        return isopower_threshold(self.reference, self.target, dprime, self.dim)
+        return _isopower_threshold(
+            self.reference, self.target, dprime, self.dim, warn_cross_family=False
+        )
 
     def prob_target_more_powerful(self, dprime: float = 1.0) -> float | None:
         threshold = self.isopower_threshold(dprime)

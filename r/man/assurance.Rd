@@ -50,15 +50,17 @@ distances. Summed unsquared distances and closest-pair-first can select
 other pairings.}
 
 \item{require_stable}{Logical. If true, choose the first trial count that
-meets the target at every subsequent count through \code{n_max}. By default
-the search stops when the target is first met.}
+meets the target at every subsequent count through \code{n_max}. Set \code{n_max}
+comfortably above the expected sample size to check for dips after the first
+crossing. By default the search stops when the target is first met.}
 }
 \value{
 A list with the chosen \code{sample_size}, its \code{assurance}, the
 \code{critical_k_range}, and the design settings. For a search with no qualifying
 size, \code{reached_target} is false and the best tried size is returned. For a
-fixed size, \code{reached_target} is NULL. Disconnected HDI-width acceptance
-counts trigger a warning and leave \code{critical_k_range} NULL.
+fixed size, \code{reached_target} is NULL. If the selected size has disconnected
+HDI-width acceptance counts, it triggers a warning and leaves
+\code{critical_k_range} NULL.
 }
 \description{
 Evaluate the chance that a future forced-choice test will meet a posterior

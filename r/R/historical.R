@@ -960,6 +960,10 @@ summary.sensbayes_prior_conflict <- function(object, ...) {
 #' asymptotic_isopower_limit("triangle", "hexad")
 #' @export
 isopower_threshold <- function(reference, target, dprime = 1.0, dim = 1L) {
+  .isopower_threshold(reference, target, dprime, dim, warn_cross_family = TRUE)
+}
+
+.isopower_threshold <- function(reference, target, dprime, dim, warn_cross_family = FALSE) {
   ref <- .history_protocol(reference)
   tgt <- .history_protocol(target)
   dim <- .validate_dim(dim, ref)
@@ -968,7 +972,7 @@ isopower_threshold <- function(reference, target, dprime = 1.0, dim = 1L) {
       !is.finite(dprime) || dprime <= 0 || dprime > 8) {
     stop("dprime must be finite and in (0, 8].", call. = FALSE)
   }
-  if (.history_mixes_protocol_families(c(ref, tgt))) {
+  if (warn_cross_family && .history_mixes_protocol_families(c(ref, tgt))) {
     warning(paste(.history_cross_family_message,
       "At the same guessing rate, the equal-power noise ratio diverges",
       "as d-prime approaches zero for an unspecified reference and tends",
@@ -1398,7 +1402,7 @@ prob_noise_above <- function(x, threshold) {
 #' @rdname prob_noise_below
 #' @export
 prob_target_more_powerful <- function(x, dprime = 1.0) {
-  threshold <- isopower_threshold(x$reference, x$target, dprime, x$dim)
+  threshold <- .isopower_threshold(x$reference, x$target, dprime, x$dim)
   if (!is.null(threshold)) prob_noise_below(x, threshold)
 }
 

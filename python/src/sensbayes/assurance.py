@@ -6,18 +6,21 @@ import math
 import warnings
 from dataclasses import asdict, dataclass, field
 from numbers import Integral, Real
+from typing import NamedTuple
 
 import numpy as np
 from numpy.typing import NDArray
-from scipy import stats
+from scipy import special, stats
 
 from sensbayes.grid import _discrim_bayes
+from sensbayes.historical import _validate_resolved_atoms
 from sensbayes.priors import (
     Prior,
     _check_history_protocol,
     _composite_nodes,
     _merge_edges,
     _prior_panel_edges,
+    _quadratic_difference,
     default_dprime_prior,
 )
 from sensbayes.results import _result_repr
@@ -70,45 +73,73 @@ class AssuranceResult:
         return interpret(self, delta, prob)
 
 
-def _prior_base_edges(design_prior: Prior) -> tuple[float, float, list[float]]:
-    """Return clipped [lo, hi] support and prior-centered base panel edges."""
+def _design_bounds(design_prior: Prior) -> tuple[float, float]:
+    """Validate each atom on its own retained support before building panels."""
     sup_lo, sup_hi = design_prior.support
-    lo = max(0.0, sup_lo) if math.isfinite(sup_lo) else 0.0
-    hi = min(8.0, sup_hi) if math.isfinite(sup_hi) else 8.0
+    lo, hi = max(0.0, sup_lo), min(8.0, sup_hi)
     if lo >= hi:
         raise ValueError(
             f"design_prior support {design_prior.support} has empty intersection "
             "with [0, 8]"
         )
-
-    return lo, hi, _prior_panel_edges(design_prior, lo, hi)
+    for atom, _ in design_prior._atoms():
+        a, b = atom._clip(lo, hi)
+        if a < b:
+            _validate_resolved_atoms(atom, a, b, "Design prior")
+    return lo, hi
 
 
 def _build_prior_quadrature(
     design_prior: Prior,
     lo: float,
     hi: float,
-    raw_edges: list[float],
     extra_edges: list[float] | None = None,
 ) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
-    """Build normalized composite GL nodes and weights for ``design_prior``."""
-    edges = _merge_edges([*raw_edges, *(e for e in extra_edges or [] if lo < e < hi)])
-    d_nodes, w_nodes = _composite_nodes(edges, _ASSURANCE_GL_X, _ASSURANCE_GL_W)
+    """Integrate each atom on its own panels and weight by its retained mass."""
+    nodes, conditional, offsets, log_mass = [], [], [], []
+    for atom, log_weight in design_prior._atoms():
+        a, b = atom._clip(lo, hi)
+        if a >= b:
+            continue
+        edges = _merge_edges(
+            [
+                *_prior_panel_edges(atom, a, b),
+                *(e for e in extra_edges or [] if a < e < b),
+            ]
+        )
+        x, w = _composite_nodes(edges, _ASSURANCE_GL_X, _ASSURANCE_GL_W)
+        log_p = atom._log_kernel_on_interval(x, a, b)
+        if log_p.size == 0 or not np.isfinite(log_p.max()):
+            raise ValueError("Design prior quadrature has no finite mass")
+        weighted = w * np.exp(log_p - log_p.max())
+        total = float(weighted.sum())
+        if not math.isfinite(total) or total <= 0:
+            raise ValueError("Design prior quadrature has no finite mass")
+        nodes.append(x)
+        conditional.append(weighted / total)
+        if design_prior.family == "mixture":
+            offset, mass = atom._interval_mass_parts(a, b)
+            offsets.append(offset)
+            log_mass.append(log_weight + mass)
 
-    log_p = design_prior._log_kernel_on_interval(d_nodes, lo, hi)
-    if (
-        d_nodes.size == 0
-        or not np.any(np.isfinite(log_p))
-        or np.any(np.isnan(log_p) | np.isposinf(log_p))
-        or not np.all(np.isfinite(d_nodes))
-        or not np.all(np.isfinite(w_nodes))
-    ):
-        raise ValueError("Design prior quadrature has empty or non-finite mass")
-    weighted = w_nodes * np.exp(log_p - np.max(log_p))
-    total = float(np.sum(weighted))
-    if not math.isfinite(total) or total <= 0:
-        raise ValueError("Design prior quadrature has zero or non-finite mass")
-    return d_nodes, weighted / total
+    if len(nodes) == 1:
+        return nodes[0], conditional[0]
+    if not nodes:
+        raise ValueError("Design prior quadrature has no finite mass")
+    reference = min(offsets)
+    relative = np.array(
+        [
+            mass + _quadratic_difference(offset, reference)
+            for offset, mass in zip(offsets, log_mass, strict=True)
+        ]
+    )
+    normalizer = special.logsumexp(relative)
+    if not np.isfinite(normalizer):
+        raise ValueError("Design prior quadrature has no finite mass")
+    weights = np.exp(relative - normalizer)
+    return np.concatenate(nodes), np.concatenate(
+        [weight * w for weight, w in zip(weights, conditional, strict=True)]
+    )
 
 
 def _invert_psi(
@@ -243,13 +274,30 @@ def _critical_k_similarity(
     return last_ok if last_ok >= 0 else None
 
 
+class _AssuranceAtN(NamedTuple):
+    assurance: float
+    critical_k_range: tuple[int, int] | None
+    hint: int | None
+    disconnected: bool = False
+
+
+def _warn_disconnected(result: _AssuranceAtN) -> None:
+    if result.disconnected:
+        warnings.warn(
+            "HDI-width acceptance counts are disconnected; "
+            "critical_k_range is undefined.",
+            UserWarning,
+            stacklevel=3,
+        )
+
+
 def _eval_assurance_exact(
     n: int,
     protocol: str,
     criterion: str,
     design_prior: Prior | None,
     point_probability: NDArray[np.float64] | None,
-    base_spec: tuple[float, float, list[float]] | None,
+    bounds: tuple[float, float] | None,
     analysis_prior: Prior,
     delta: float,
     prob_threshold: float,
@@ -257,7 +305,7 @@ def _eval_assurance_exact(
     hdi_prob: float,
     hint_k: int | None = None,
     dim: int = 1,
-) -> tuple[float, tuple[int, int] | None, int | None]:
+) -> _AssuranceAtN:
     """Compute exact Bayesian assurance for fixed sample size n."""
 
     def _nodes_for_transitions(
@@ -265,11 +313,11 @@ def _eval_assurance_exact(
     ) -> tuple[NDArray[np.float64], NDArray[np.float64]]:
         if point_probability is not None:
             return point_probability, np.array([1.0], dtype=np.float64)
-        assert design_prior is not None and base_spec is not None
-        lo, hi, raw_edges = base_spec
+        assert design_prior is not None and bounds is not None
+        lo, hi = bounds
         extra = _transition_edges_for_k(k_trans, n, protocol, lo, hi, dim)
         d_nodes, weights = _build_prior_quadrature(
-            design_prior, lo, hi, raw_edges, extra_edges=extra
+            design_prior, lo, hi, extra_edges=extra
         )
         if dim > 1:
             # Count failures directly when the probability of success rounds to one.
@@ -281,7 +329,7 @@ def _eval_assurance_exact(
             n, protocol, analysis_prior, delta, prob_threshold, hint_k=hint_k, dim=dim
         )
         if k_min is None:
-            return 0.0, None, None
+            return _AssuranceAtN(0.0, None, None)
         p_nodes, weights = _nodes_for_transitions([k_min] if k_min > 0 else [])
         if dim > 1:
             cond_prob = stats.binom.cdf(n - k_min, n, p_nodes)
@@ -292,14 +340,14 @@ def _eval_assurance_exact(
                 else np.ones_like(p_nodes)
             )
         val = float(np.sum(weights * cond_prob))
-        return min(max(val, 0.0), 1.0), (k_min, n), k_min
+        return _AssuranceAtN(min(max(val, 0.0), 1.0), (k_min, n), k_min)
 
     if criterion == "similarity":
         k_max = _critical_k_similarity(
             n, protocol, analysis_prior, delta, prob_threshold, hint_k=hint_k, dim=dim
         )
         if k_max is None:
-            return 0.0, None, None
+            return _AssuranceAtN(0.0, None, None)
         p_nodes, weights = _nodes_for_transitions([k_max + 1] if k_max < n else [])
         cond_prob = (
             stats.binom.sf(n - k_max - 1, n, p_nodes)
@@ -307,7 +355,7 @@ def _eval_assurance_exact(
             else stats.binom.cdf(k_max, n, p_nodes)
         )
         val = float(np.sum(weights * cond_prob))
-        return min(max(val, 0.0), 1.0), (0, k_max), k_max
+        return _AssuranceAtN(min(max(val, 0.0), 1.0), (0, k_max), k_max)
 
     if criterion == "hdi_width":
         mask = np.zeros(n + 1, dtype=bool)
@@ -325,16 +373,9 @@ def _eval_assurance_exact(
                 mask[k] = True
         k_ok = np.flatnonzero(mask)
         if len(k_ok) == 0:
-            return 0.0, None, None
-        k_range: tuple[int, int] | None = (int(k_ok[0]), int(k_ok[-1]))
-        if np.any(np.diff(k_ok) > 1):
-            warnings.warn(
-                "HDI-width acceptance counts are disconnected; "
-                "critical_k_range is undefined.",
-                UserWarning,
-                stacklevel=3,
-            )
-            k_range = None
+            return _AssuranceAtN(0.0, None, None)
+        disconnected = bool(np.any(np.diff(k_ok) > 1))
+        k_range = None if disconnected else (int(k_ok[0]), int(k_ok[-1]))
         # Detect transition boundaries where mask flips between 0 and 1.
         transitions = [int(idx) for idx in np.flatnonzero(np.diff(mask)) + 1]
         p_nodes, weights = _nodes_for_transitions(transitions)
@@ -342,7 +383,7 @@ def _eval_assurance_exact(
         pmf_mat = stats.binom.pmf(outcome_counts[:, None], n, p_nodes[None, :])
         cond_prob = np.sum(pmf_mat, axis=0)
         val = float(np.sum(weights * cond_prob))
-        return min(max(val, 0.0), 1.0), k_range, None
+        return _AssuranceAtN(min(max(val, 0.0), 1.0), k_range, None, disconnected)
 
     raise ValueError(
         f"Unknown criterion {criterion!r}; "
@@ -377,11 +418,13 @@ def assurance(
     critical counts so discrete binomial sawtooth non-monotonicity never misses
     the true minimum qualifying ``n``. Set ``require_stable=True`` to choose
     the first size that meets the target at every subsequent size through
-    ``n_max``. If no such size exists, return the best assurance seen.
+    ``n_max``. Set ``n_max`` comfortably above the expected sample size to
+    check for dips after the first crossing. If no size qualifies, return
+    the best assurance seen.
     A fixed-size evaluation has
-    ``reached_target=None``. If HDI-width acceptance counts are disconnected,
-    the result warns and leaves ``critical_k_range`` unset. Use the same
-    sensory ``dim`` for planning and analysis.
+    ``reached_target=None``. If the selected size has disconnected HDI-width
+    acceptance counts, the result warns and leaves ``critical_k_range`` unset.
+    Use the same sensory ``dim`` for planning and analysis.
 
     In dimensions 2 and 3, Tetrad minimizes the sum of within-pair squared
     distances, equivalently maximizing the separation between pair centroids.
@@ -416,7 +459,7 @@ def assurance(
 
     dp_obj: Prior | None = None
     point_probability: NDArray[np.float64] | None = None
-    base_spec: tuple[float, float, list[float]] | None = None
+    bounds: tuple[float, float] | None = None
     if isinstance(design_prior, Real) and not isinstance(design_prior, bool):
         d_val = float(design_prior)
         if d_val < 0.0 or not math.isfinite(d_val):
@@ -430,7 +473,7 @@ def assurance(
     elif isinstance(design_prior, Prior):
         design_prior._check_history_dim(dim)
         dp_obj = design_prior
-        base_spec = _prior_base_edges(design_prior)
+        bounds = _design_bounds(design_prior)
     else:
         raise ValueError("design_prior must be a Prior or a finite scalar d-prime")
 
@@ -443,13 +486,13 @@ def assurance(
             or sample_size <= 0
         ):
             raise ValueError("sample_size must be a positive integer")
-        val, k_range, _ = _eval_assurance_exact(
+        row = _eval_assurance_exact(
             int(sample_size),
             canon,
             criterion,
             dp_obj,
             point_probability,
-            base_spec,
+            bounds,
             a_prior,
             delta,
             prob_threshold,
@@ -457,19 +500,20 @@ def assurance(
             hdi_prob,
             dim=dim,
         )
+        _warn_disconnected(row)
         return AssuranceResult(
             protocol=canon,
             dim=dim,
             criterion=criterion,
             sample_size=int(sample_size),
-            assurance=val,
+            assurance=row.assurance,
             target_assurance=None,
             delta=delta if criterion != "hdi_width" else None,
             prob_threshold=prob_threshold if criterion != "hdi_width" else None,
             max_hdi_width=max_hdi_width if criterion == "hdi_width" else None,
             hdi_prob=hdi_prob,
             reached_target=None,
-            critical_k_range=k_range,
+            critical_k_range=row.critical_k_range,
             require_stable=require_stable,
         )
 
@@ -480,19 +524,17 @@ def assurance(
         raise ValueError("Require 0 < n_min <= n_max")
 
     hint_k: int | None = None
-    best_seen_n = n_max
-    best_seen_val = -1.0
-    best_seen_range: tuple[int, int] | None = None
-    qualifying: tuple[int, float, tuple[int, int] | None] | None = None
+    best_seen: tuple[int, _AssuranceAtN] | None = None
+    qualifying: tuple[int, _AssuranceAtN] | None = None
 
     for cand in range(n_min, n_max + 1):
-        val_c, range_c, hint_k = _eval_assurance_exact(
+        row = _eval_assurance_exact(
             cand,
             canon,
             criterion,
             dp_obj,
             point_probability,
-            base_spec,
+            bounds,
             a_prior,
             delta,
             prob_threshold,
@@ -501,30 +543,34 @@ def assurance(
             dim=dim,
             hint_k=hint_k,
         )
-        if val_c >= target_assurance:
+        hint_k = row.hint
+        if row.assurance >= target_assurance:
             if qualifying is None:
-                qualifying = cand, val_c, range_c
+                qualifying = cand, row
             if not require_stable:
                 break
         else:
             qualifying = None
-        if val_c > best_seen_val:
-            best_seen_n, best_seen_val, best_seen_range = cand, val_c, range_c
+        if best_seen is None or row.assurance > best_seen[1].assurance:
+            best_seen = cand, row
 
-    chosen = qualifying or (best_seen_n, best_seen_val, best_seen_range)
+    chosen = qualifying or best_seen
+    assert chosen is not None
+    size, row = chosen
+    _warn_disconnected(row)
     return AssuranceResult(
         protocol=canon,
         dim=dim,
         criterion=criterion,
-        sample_size=chosen[0],
-        assurance=chosen[1],
+        sample_size=size,
+        assurance=row.assurance,
         target_assurance=target_assurance,
         delta=delta if criterion != "hdi_width" else None,
         prob_threshold=prob_threshold if criterion != "hdi_width" else None,
         max_hdi_width=max_hdi_width if criterion == "hdi_width" else None,
         hdi_prob=hdi_prob,
         reached_target=qualifying is not None,
-        critical_k_range=chosen[2],
+        critical_k_range=row.critical_k_range,
         n_min=n_min,
         n_max=n_max,
         require_stable=require_stable,

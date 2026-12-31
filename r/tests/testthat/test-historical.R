@@ -606,6 +606,11 @@ test_that("cross-family calibration and historical targets warn once", {
   expect_length(caught, 1L)
   expect_match(caught, "mixes unspecified")
   expect_identical(fit$target, "threeafc")
+
+  expect_no_warning(message <- interpret(fit))
+  expect_match(message, "higher power")
+  expect_no_warning(printed <- capture.output(print(fit)))
+  expect_identical(printed, message)
   rows <- data.frame(correct = 16:18, total = 31)
   caught <- testthat::capture_warnings(h <- prior_from_history(
     rows, "triangle", target_method = "threeafc", protocol_noise = "equal", l1_tol = 0.1))

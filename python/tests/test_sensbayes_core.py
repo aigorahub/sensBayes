@@ -1320,3 +1320,81 @@ def test_assurance_stable_target_follows_final_qualifying_run() -> None:
     assert "did not hold through the end" in missed.interpret()
     with pytest.raises(ValueError, match="require_stable"):
         assurance(sample_size=19, require_stable=1)
+
+
+@pytest.mark.parametrize(
+    "atom",
+    [Uniform(1, 1 + 1e-15), Normal(1, 1e-17), TruncatedNormal(1, 1e-17, 0, 8)],
+)
+def test_assurance_rejects_unresolved_design_atoms_before_search(atom) -> None:
+    design = Prior.mixture([Uniform(0, 8), atom], [0.5, 0.5])
+    with pytest.raises(
+        ValueError, match="Design prior contains an unresolved component"
+    ):
+        assurance(
+            method="tetrad", design_prior=design, delta=1, target_assurance=0.8,
+            n_min=29, n_max=30, require_stable=True,
+        )
+
+
+@pytest.mark.parametrize(
+    "atom", [Uniform(1, 1 + 1e-10), TruncatedNormal(1, 1e-10, 0, 8)]
+)
+def test_assurance_preserves_resolved_narrow_design_atoms(atom) -> None:
+    wide = Uniform(0, 8)
+    design = Prior.mixture([wide, atom], [0.5, 0.5])
+    options = dict(method="tetrad", delta=1)
+    expected = (
+        assurance(**options, sample_size=30, design_prior=wide).assurance
+        + assurance(**options, sample_size=30, design_prior=1.0).assurance
+    ) / 2
+    result = assurance(
+        **options, design_prior=design, target_assurance=0.8,
+        n_min=29, n_max=30, require_stable=True,
+    )
+    assert result.sample_size == 30 and result.reached_target is False
+    assert result.assurance == pytest.approx(expected, abs=1e-9, rel=0)
+    assert result.assurance == pytest.approx(0.42635065, abs=1e-8, rel=0)
+
+
+@pytest.mark.parametrize(
+    ("method", "last_k", "chance", "disconnected_n"),
+    [("triangle", 4, 0.36117114514, 25), ("tetrad", 6, 0.51070487729, 12)],
+)
+def test_assurance_warns_only_for_the_selected_width_row(
+    method, last_k, chance, disconnected_n
+) -> None:
+    import warnings
+
+    options = dict(method=method, criterion="hdi_width", max_hdi_width=2)
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        stable = assurance(
+            **options, n_min=10, n_max=30, target_assurance=0.15, require_stable=True
+        )
+        empty = assurance(**{**options, "max_hdi_width": 0.001}, sample_size=10)
+    assert stable.sample_size == 10 and stable.critical_k_range == (0, last_k)
+    assert stable.assurance == pytest.approx(chance, abs=1e-10)
+    assert empty.assurance == 0 and empty.critical_k_range is None
+
+    with pytest.warns(UserWarning, match="disconnected") as caught:
+        result = assurance(
+            **options, n_min=disconnected_n, n_max=30,
+            target_assurance=0.15, require_stable=True,
+        )
+    assert len(caught) == 1
+    assert result.sample_size == disconnected_n
+    assert result.critical_k_range is None and result.assurance > 0
+
+
+def test_assurance_mixture_weights_condition_on_the_design_window() -> None:
+    wide, clipped = Uniform(0, 8), Uniform(-1, 1)
+    options = dict(method="tetrad", sample_size=30, delta=1)
+    design = Prior.mixture([wide, clipped], [0.5, 0.5])
+    expected = (
+        2 * assurance(**options, design_prior=wide).assurance
+        + assurance(**options, design_prior=Uniform(0, 1)).assurance
+    ) / 3
+    assert assurance(**options, design_prior=design).assurance == pytest.approx(
+        expected, abs=1e-12, rel=0
+    )

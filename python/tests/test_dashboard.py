@@ -1337,6 +1337,7 @@ def test_apptest_history_csv_conflict_and_cross_tab_selection(monkeypatch):
     app.slider(key="hist_safeguard").set_value(0.0).run()
     assert any("safeguard is off" in item.value for item in app.markdown)
     app.selectbox(key="hist_preset").set_value("Prior conflict").run()
+    assert not app.warning
     assert app.number_input(key="hist_k").value == 16
     app.selectbox(key="hist_preset").set_value("Your data").run()
     assert any(item.label == "Edit past tests (6)" for item in app.expander)

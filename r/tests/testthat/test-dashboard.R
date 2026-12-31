@@ -869,6 +869,11 @@ test_that("Shiny historical analysis preserves the library and clears invalid re
     session$setInputs(hist_safeguard = 0)
     expect_equal(nrow(history_table()), 2L)
     expect_match(output$hist_takeaway, "safeguard is off", fixed = TRUE)
+    expect_no_warning({
+      session$setInputs(hist_preset = "Prior conflict", hist_k = 16, hist_safeguard = .2)
+      sizes <- history_ess()
+    })
+    expect_true(attr(sizes$bare, "non_monotone"))
     session$setInputs(hist_preset = "Your data", hist_k = 16)
     expect_match(output$hist_footnote, "6 past tests (sample data)", fixed = TRUE)
     expect_identical(output$hist_editor_label, "Edit past tests (6)")

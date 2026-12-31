@@ -40,19 +40,53 @@
   }
   bounds <- c(max(0, design_prior$lower), min(8, design_prior$upper))
   if (bounds[1] >= bounds[2]) stop("Design prior has empty support on [0, 8].")
+  for (atom in .prior_atoms(design_prior)$components) {
+    clipped <- .prior_clip(atom, bounds)
+    if (clipped[1L] < clipped[2L]) {
+      .validate_resolved_atoms(atom, clipped, "Design prior")
+    }
+  }
   bounds
 }
 
-.assurance_weighted_design <- function(design_prior, bounds, edges) {
-  gl <- .history_nodes(.prior_merge_edges(edges), 32L)
-  log_p <- .prior_density_parts(gl$x, design_prior, bounds)$log_density
-  if (!any(is.finite(log_p)) || anyNA(log_p) || any(log_p == Inf)) {
-    stop("Design prior quadrature has no finite mass.")
-  }
-  weight <- gl$w * exp(log_p - max(log_p))
-  mass <- sum(weight)
-  if (!is.finite(mass) || mass <= 0) stop("Design prior quadrature has no finite mass.")
-  list(x = gl$x, w = weight / mass)
+.assurance_weighted_design <- function(design_prior, bounds, extra_edges = numeric()) {
+  atoms <- .prior_atoms(design_prior)
+  grids <- lapply(seq_along(atoms$components), function(i) {
+    atom <- atoms$components[[i]]
+    clipped <- .prior_clip(atom, bounds)
+    if (clipped[1L] >= clipped[2L]) return(NULL)
+    edges <- c(.prior_support_edges(atom, clipped),
+               extra_edges[extra_edges > clipped[1L] & extra_edges < clipped[2L]])
+    gl <- .history_nodes(.prior_merge_edges(edges), 32L)
+    log_p <- .prior_density_parts(gl$x, atom, clipped)$log_density
+    if (!length(log_p) || !is.finite(max(log_p))) {
+      stop("Design prior quadrature has no finite mass.", call. = FALSE)
+    }
+    weight <- gl$w * exp(log_p - max(log_p))
+    total <- sum(weight)
+    if (!is.finite(total) || total <= 0) {
+      stop("Design prior quadrature has no finite mass.", call. = FALSE)
+    }
+    result <- list(x = gl$x, w = weight / total)
+    if (design_prior$family == "mixture") {
+      parts <- .prior_interval_mass_parts(atom, clipped[1L], clipped[2L])
+      result$offset <- parts[1L]
+      result$log_mass <- atoms$log_weights[i] + parts[2L]
+    }
+    result
+  })
+  grids <- Filter(Negate(is.null), grids)
+  if (!length(grids)) stop("Design prior quadrature has no finite mass.", call. = FALSE)
+  if (length(grids) == 1L) return(grids[[1L]][c("x", "w")])
+
+  offsets <- vapply(grids, "[[", numeric(1L), "offset")
+  relative <- vapply(grids, "[[", numeric(1L), "log_mass") +
+    vapply(offsets, .prior_quadratic_difference, numeric(1L), min(offsets))
+  norm <- .prior_logsumexp(relative)
+  if (!is.finite(norm)) stop("Design prior quadrature has no finite mass.", call. = FALSE)
+  weights <- Map(function(grid, weight) grid$w * weight, grids, exp(relative - norm))
+  list(x = unlist(lapply(grids, "[[", "x"), use.names = FALSE),
+       w = unlist(weights, use.names = FALSE))
 }
 
 .assurance_design_nodes <- function(design_prior, method, n, transitions, bounds, dim) {
@@ -63,9 +97,8 @@
     function(x) exp(log1m_psi(x, method, dim))
   }
   if (is.null(bounds)) return(list(p = probability(design_prior), w = 1))
-  edges <- c(.prior_support_edges(design_prior, bounds),
-             .assurance_transition_edges(transitions, n, method, bounds, dim))
-  nodes <- .assurance_weighted_design(design_prior, bounds, edges)
+  transitions <- .assurance_transition_edges(transitions, n, method, bounds, dim)
+  nodes <- .assurance_weighted_design(design_prior, bounds, transitions)
   list(p = probability(nodes$x), w = nodes$w)
 }
 
@@ -172,13 +205,15 @@
 #'   distances. Summed unsquared distances and closest-pair-first can select
 #'   other pairings.
 #' @param require_stable Logical. If true, choose the first trial count that
-#'   meets the target at every subsequent count through `n_max`. By default
-#'   the search stops when the target is first met.
+#'   meets the target at every subsequent count through `n_max`. Set `n_max`
+#'   comfortably above the expected sample size to check for dips after the first
+#'   crossing. By default the search stops when the target is first met.
 #' @return A list with the chosen `sample_size`, its `assurance`, the
 #'   `critical_k_range`, and the design settings. For a search with no qualifying
 #'   size, `reached_target` is false and the best tried size is returned. For a
-#'   fixed size, `reached_target` is NULL. Disconnected HDI-width acceptance
-#'   counts trigger a warning and leave `critical_k_range` NULL.
+#'   fixed size, `reached_target` is NULL. If the selected size has disconnected
+#'   HDI-width acceptance counts, it triggers a warning and leaves
+#'   `critical_k_range` NULL.
 #' @examples
 #' assurance(method = "tetrad", sample_size = 30)
 #' @export
@@ -187,7 +222,10 @@ assurance <- function(method = "triangle", design_prior = 1.5, analysis_prior = 
                       criterion = "difference", delta = 0.5, prob_threshold = 0.95,
                       max_hdi_width = 0.5, hdi_prob = 0.95,
                       n_min = 10L, n_max = 500L, dim = 1L, require_stable = FALSE) {
-  method <- .history_protocol(method)
+  method <- normalize_protocol(method)
+  if (!method %in% .PROTOCOLS_1D) {
+    stop("assurance() requires a one-dimensional forced-choice protocol.", call. = FALSE)
+  }
   dim <- .validate_dim(dim, method)
   if (is.null(sample_size) == is.null(target_assurance)) {
     stop("Provide exactly one of sample_size or target_assurance.", call. = FALSE)
@@ -229,7 +267,6 @@ assurance <- function(method = "triangle", design_prior = 1.5, analysis_prior = 
   if (!is.null(sample_size)) {
     sample_size <- positive_count(sample_size, "sample_size")
     chosen <- evaluate(sample_size)
-    disconnected <- chosen$disconnected
     n_min <- n_max <- NULL
   } else {
     if (!probability(target_assurance)) {
@@ -240,12 +277,10 @@ assurance <- function(method = "triangle", design_prior = 1.5, analysis_prior = 
     if (n_min > n_max) stop("Require n_min <= n_max.", call. = FALSE)
     hint <- NULL
     best <- qualifying <- NULL
-    disconnected <- FALSE
     for (n in seq.int(n_min, n_max)) {
       value <- evaluate(n, hint)
       value$n <- n
       hint <- value$hint
-      disconnected <- disconnected || value$disconnected
       if (value$assurance >= target_assurance) {
         if (is.null(qualifying)) qualifying <- value
         if (!require_stable) break
@@ -258,7 +293,7 @@ assurance <- function(method = "triangle", design_prior = 1.5, analysis_prior = 
     chosen <- if (reached) qualifying else best
     sample_size <- chosen$n
   }
-  if (disconnected) {
+  if (chosen$disconnected) {
     warning("HDI-width acceptance counts are disconnected; critical_k_range is undefined.",
             call. = FALSE)
   }

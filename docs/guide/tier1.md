@@ -98,7 +98,7 @@ The default prior on Tier 1 d-prime is `HalfNormal(1.5)`. A signed prior widens 
     plot(fit, rope = 1.0, hdi_prob = 0.95, title = "3-AFC Posterior")
     ```
 
-## Bayesian assurance sample-size planning (Python)
+## Bayesian assurance sample-size planning
 
 Bayesian **assurance** is the unconditional predictive probability (averaged over a **design prior** on the true sensitivity $d'$) that a planned experiment of size $n$ will satisfy a specified Bayesian decision rule evaluated under an **analysis prior**.
 
