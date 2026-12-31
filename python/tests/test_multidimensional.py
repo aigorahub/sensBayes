@@ -461,11 +461,13 @@ def test_samediff_historical_mixture_and_quadrature_weights(dim):
         l1_tol=0.5,
     )
     options = dict(method="samediff", data=(16, 4, 7, 13), dim=dim)
-    mixture = discrim_bayes(**options, dprime_prior=history.prior)
-    components = [
-        discrim_bayes(**options, dprime_prior=prior)
-        for prior in history.prior.components
-    ]
+    with pytest.warns(UserWarning, match="equal perceptual noise") as captured:
+        mixture = discrim_bayes(**options, dprime_prior=history.prior)
+    assert len(captured) == 1
+    components = []
+    for prior in history.prior.components:
+        with pytest.warns(UserWarning, match="equal perceptual noise"):
+            components.append(discrim_bayes(**options, dprime_prior=prior))
     joint = np.log(history.prior.weights) + [
         fit.log_marginal_likelihood for fit in components
     ]

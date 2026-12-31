@@ -12,8 +12,11 @@ from scipy import stats
 from sensbayes import (
     Prior,
     assurance,
+    asymptotic_isopower_limit,
+    compare_protocols,
     discrim_bayes,
     hierarchical_discrim,
+    isopower_threshold,
     prior_ess,
     prior_from_history,
 )
@@ -21,12 +24,14 @@ from sensbayes.historical import (
     _BASE_MU,
     _BASE_SIG,
     PriorESSResult,
+    _calibration_rule,
     _conditional_evidence,
     _conflict_quadrature,
     _em_fit,
     _fit_hyperposterior,
     _map_summary,
     _study_edges,
+    _uncertain_transfer,
 )
 from sensbayes.results import _hdi_from_grid
 
@@ -426,7 +431,7 @@ def test_2d_narrow_dprime_and_tau_components_retain_their_evidence():
     narrow = math.erf(center / 2)
 
     def integrated(t):
-        return t * math.erf(t / 2) + 2 / math.sqrt(math.pi) * math.exp(-t**2 / 4)
+        return t * math.erf(t / 2) + 2 / math.sqrt(math.pi) * math.exp(-(t**2) / 4)
 
     wide = (integrated(t_hi) - integrated(t_lo)) / (t_hi - t_lo)
     assert fit.posterior_component_weights == pytest.approx([0.5, 0.5], abs=1e-9)
@@ -468,7 +473,8 @@ def test_conflict_quadrature_resolves_likelihood_and_prior_peaks(consistent):
     assert mass.sum() == pytest.approx(1.0, abs=1e-12)
     assert d @ mass == pytest.approx(1.0, abs=1e-12)
     custom = replace(consistent, map_prior=prior, robust_component=Prior.half_normal())
-    conflict = custom.evaluate_conflict(k, n, "twoafc")
+    with pytest.warns(UserWarning, match="equal perceptual noise"):
+        conflict = custom.evaluate_conflict(k, n, "twoafc")
     assert conflict.level == "strong"
     assert conflict.p_predictive < 1e-20
     assert conflict.log_bf_conflict > 700
@@ -523,3 +529,438 @@ def test_hdi_width_agrees_with_independent_quantile_oracle():
             )
             lo, hi = _hdi_from_grid(grid, pdf, cdf, prob)
             assert hi - lo == pytest.approx(min(widths), abs=2e-5)
+
+
+# Ennis (2012), Tables 1 and 2. Each row gives Triangle, then Tetrad.
+_SAUCES = [
+    (59, 124, 65, 124),
+    (37, 100, 38, 96),
+    (50, 104, 59, 108),
+    (58, 128, 78, 124),
+    (54, 124, 57, 120),
+    (79, 132, 92, 132),
+]
+_SALSAS = [
+    (61, 136, 73, 136),
+    (60, 140, 65, 144),
+    (50, 124, 51, 128),
+    (62, 132, 59, 132),
+]
+
+
+@pytest.mark.parametrize(
+    ("rows", "mean", "power"),
+    [
+        (_SAUCES, 1.0868, 0.9991),
+        ([_SAUCES[5]], 1.1486, 0.9506),
+        ([_SAUCES[1]], 1.1235, 0.7767),
+        (_SALSAS[2:], 1.4566, 0.5049),
+        *[
+            ([row], mean, p)
+            for row, mean, p in zip(
+                _SALSAS,
+                (1.0082, 1.1857, 1.2386, 1.4457),
+                (0.9478, 0.7703, 0.6998, 0.5240),
+                strict=True,
+            )
+        ],
+    ],
+)
+def test_paired_protocol_calibration_ennis_examples(rows, mean, power):
+    fit = compare_protocols(rows)
+    assert fit.mean == pytest.approx(mean, abs=0.002)
+    assert fit.prob_target_more_powerful() == pytest.approx(power, abs=0.002)
+    swapped = compare_protocols(
+        [(j, m, k, n) for k, n, j, m in rows], "tetrad", "triangle"
+    )
+    assert swapped.mean == pytest.approx(fit.effect_ratio_mean, abs=1e-12)
+    assert swapped.median == pytest.approx(fit.effect_ratio_median, abs=1e-12)
+    assert swapped.hdi() == pytest.approx(fit.effect_ratio_hdi(), abs=1e-12)
+    assert swapped.log_marginal_likelihood == pytest.approx(
+        fit.log_marginal_likelihood, abs=1e-12
+    )
+
+
+def test_calibration_sharp_likelihood_and_narrow_prior():
+    n = 2147483647
+    fit = compare_protocols([(897748398, n, 1060445523, n)])
+    assert fit.mean == pytest.approx(1, abs=1e-7)
+    assert 7.7e-5 < fit.sd < 8e-5
+    assert np.isfinite(fit.log_marginal_likelihood)
+    narrow = compare_protocols(
+        [(16, 31, 19, 31)], dprime_prior=Prior.uniform(1, 1 + 1e-8)
+    )
+    assert narrow.sd > 0
+    assert np.isfinite(narrow.log_marginal_likelihood)
+    with pytest.raises(ValueError, match="representable"):
+        compare_protocols([(16, 31, 19, 31)], ratio_bounds=(1e-320, 1e-319))
+
+
+def test_isopower_thresholds_and_local_limits():
+    assert isopower_threshold("triangle", "tetrad") == pytest.approx(
+        1.4238620452, abs=1e-10
+    )
+    assert isopower_threshold("triangle", "tetrad", 1e-8) == pytest.approx(math.sqrt(2))
+    assert isopower_threshold("triangle", "hexad") is None
+    assert isopower_threshold("triangle", "threeafc", 1e-8) == pytest.approx(
+        math.sqrt(3 * math.pi) / 1e-8
+    )
+    assert isopower_threshold("threeafc", "triangle", 1e-8) == pytest.approx(
+        math.sqrt(1e-8 / math.sqrt(3 * math.pi))
+    )
+    assert asymptotic_isopower_limit("triangle", "twoafc") is None
+    for ref, tgt, value in (
+        ("triangle", "hexad", 1.722441150),
+        ("tetrad", "hexad", 1.217949817),
+        ("duotrio", "triangle", 1.029883572),
+        ("duotrio", "tetrad", 1.456475315),
+        ("twoafc", "threeafc", 1.060660172),
+    ):
+        assert asymptotic_isopower_limit(ref, tgt) == pytest.approx(value, abs=1e-6)
+    with pytest.raises(ValueError, match="exceeds"):
+        isopower_threshold("tetrad", "triangle", 8)
+
+
+def test_protocol_warning_once_for_public_entrypoints(consistent):
+    atomic = (
+        consistent.map_prior.components[0]
+        if consistent.map_prior.components
+        else consistent.map_prior
+    )
+    mixed = Prior.mixture([atomic] * 4, [1] * 4)
+    for prior in (atomic, mixed):
+        checks = [
+            lambda: discrim_bayes(13, 24, method="triangle", dprime_prior=prior),
+            lambda: discrim_bayes(
+                method="samediff", data=(8, 2, 5, 10), dprime_prior=prior
+            ),
+            lambda: assurance(method="triangle", sample_size=4, analysis_prior=prior),
+            lambda: assurance(
+                method="triangle",
+                sample_size=4,
+                design_prior=prior,
+                analysis_prior=prior,
+            ),
+            lambda: prior_ess(prior, "triangle", reference_prior=prior, n_max=3),
+            lambda: consistent.evaluate_conflict(13, 24, "triangle"),
+        ]
+        for i, fn in enumerate(checks):
+            with warnings.catch_warnings(record=True) as caught:
+                warnings.simplefilter("always")
+                fn()
+            messages = [
+                str(w.message)
+                for w in caught
+                if "equal perceptual noise" in str(w.message)
+            ]
+            assert len(messages) == 1
+            if i == 1:
+                assert "target_method" not in messages[0]
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            discrim_bayes(13, 24, method="tetrad", dprime_prior=prior)
+        assert not caught
+
+
+def test_fixed_calibration_direction_provenance_and_scale():
+    archive = [(16, 31), (17, 31), (18, 31)]
+    source = prior_from_history(archive, "triangle", l1_tol=0.1)
+    settings = dict(target_method="tetrad", l1_tol=0.1)
+    transfer = prior_from_history(
+        archive, "triangle", protocol_noise={"triangle": 1.0, "tetrad": 1.2}, **settings
+    )
+    rescaled = prior_from_history(
+        archive, "triangle", protocol_noise={"triangle": 5.0, "tetrad": 6.0}, **settings
+    )
+    opposite = prior_from_history(
+        archive,
+        "tetrad",
+        target_method="triangle",
+        protocol_noise={"triangle": 1.0, "tetrad": 1.2},
+        l1_tol=0.1,
+    )
+    tetrad_source = prior_from_history(archive, "tetrad", l1_tol=0.1)
+    assert opposite.map_summary["mean"] > tetrad_source.map_summary["mean"]
+    assert transfer.map_summary["mean"] < source.map_summary["mean"]
+    assert transfer.map_summary == rescaled.map_summary
+    assert transfer.protocol_noise == {"tetrad": 1.0, "triangle": 1 / 1.2}
+    assert transfer.source_protocols == {"triangle": 3}
+    assert transfer.evaluate_conflict(15, 31).method == "tetrad"
+    assert "prior effective size" in transfer.interpret()
+    with pytest.raises(ValueError, match="target_method"):
+        discrim_bayes(16, 31, dprime_prior=transfer.prior)
+    with pytest.raises(ValueError, match="target_method"):
+        Prior.mixture(
+            [
+                transfer.prior,
+                source.map_prior._mark_historical(1, ("triangle",), "triangle"),
+            ],
+            [1, 1],
+        )
+    match = source.map_prior._mark_historical(1, ("tetrad",))
+    provenance = Prior.mixture([transfer.prior, match], [1, 1]).to_dict()
+    assert provenance["history_noise_calibrated"] is True
+    assert provenance["history_target_method"] == "tetrad"
+    assert provenance["history_protocols"] == ("tetrad", "triangle")
+
+
+def test_equal_noise_acknowledgement_and_robust_prior_protocol_check():
+    rows = [(16, 31), (17, 31), (18, 31)]
+    source = prior_from_history(rows, "triangle", l1_tol=0.5, max_components=1)
+    with pytest.warns(UserWarning, match="equal perceptual noise") as caught:
+        prior_from_history(
+            rows,
+            "tetrad",
+            target_method="tetrad",
+            robust_prior=source.map_prior,
+            l1_tol=0.1,
+        )
+    assert len(caught) == 1
+    equal = prior_from_history(rows, "triangle", protocol_noise="equal", l1_tol=0.1)
+    assert equal.map_summary == source.map_summary
+    assert equal.noise_calibrated and not equal.noise_uncertainty
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        discrim_bayes(12, 24, method="tetrad", dprime_prior=equal.prior)
+    assert not caught
+    with pytest.raises(ValueError, match="unrepresentable"):
+        prior_from_history(
+            rows,
+            "triangle",
+            target_method="tetrad",
+            protocol_noise={"triangle": 1e308, "tetrad": 1e-308},
+        )
+
+
+@pytest.mark.parametrize("scale", [1 / 16, 16])
+def test_scaled_archive_analytic_truncation_mass(scale):
+    fit = _fit_hyperposterior(
+        ((0, 100, "triangle"), (25, 30, "triangle"), (30, 30, "triangle")),
+        _BASE_MU,
+        _BASE_SIG,
+        scales={"triangle": scale},
+    )
+    assert fit.error < 1e-6
+
+
+@pytest.fixture(
+    scope="module", params=["sauces", "hot-and-spicy", "narrow-1.2", "narrow-1.4"]
+)
+def transfer_calibration(request):
+    if request.param == "sauces":
+        return compare_protocols(_SAUCES), False
+    if request.param == "hot-and-spicy":
+        return compare_protocols(_SALSAS[2:]), False
+    ratio = float(request.param.split("-")[-1])
+    n = 2_000_000
+    from sensbayes import psi
+
+    return compare_protocols(
+        [
+            (
+                round(n * float(psi(1.6, "triangle"))),
+                n,
+                round(n * float(psi(1.6 / ratio, "tetrad"))),
+                n,
+            )
+        ]
+    ), True
+
+
+@pytest.mark.parametrize(("k", "repetitions"), [(25, 10), (18, 5)])
+def test_uncertain_calibration_full_support_refinement(
+    transfer_calibration, k, repetitions
+):
+    calibration, narrow = transfer_calibration
+    rows = ((k, 30, "triangle"),) * repetitions
+    u, mass = _calibration_rule(calibration)
+    fine_u, fine_mass = _calibration_rule(calibration, order=30, tail_order=16)
+    assert mass @ np.exp(u) == pytest.approx(fine_mass @ np.exp(fine_u), abs=1e-4)
+
+    def conditional(grid):
+        means, variances = [], []
+        for value in grid:
+            fit = _fit_hyperposterior(
+                rows,
+                _BASE_MU,
+                _BASE_SIG,
+                scales={"triangle": math.exp(value)},
+            )
+            weight = fit.w * fit.density
+            mean = weight @ fit.d / weight.sum()
+            means.append(mean)
+            variances.append(weight @ (fit.d - mean) ** 2 / weight.sum())
+        return np.asarray(means), np.asarray(variances)
+
+    mean, var = conditional(u)
+    fine_mean, fine_var = conditional(fine_u)
+    marginal_mean = mass @ mean
+    marginal_variance = mass @ (var + (mean - marginal_mean) ** 2)
+    fine_marginal = fine_mass @ fine_mean
+    fine_variance = fine_mass @ (fine_var + (fine_mean - fine_marginal) ** 2)
+    assert marginal_mean == pytest.approx(fine_marginal, abs=1e-4)
+    assert math.sqrt(marginal_variance) == pytest.approx(
+        math.sqrt(fine_variance), abs=1e-4
+    )
+
+    x, w, pdf, (map_prior, _), _, _ = _uncertain_transfer(
+        rows, _BASE_MU, _BASE_SIG, 1, calibration, "tetrad", 3, 0.1
+    )
+    assert w @ pdf == pytest.approx(1, abs=1e-12)
+    assert (w * pdf) @ x == pytest.approx(marginal_mean, abs=1e-8)
+    assert (w * pdf) @ (x - marginal_mean) ** 2 == pytest.approx(
+        marginal_variance, abs=1e-8
+    )
+    fixed = prior_from_history(
+        rows,
+        target_method="tetrad",
+        protocol_noise={"triangle": 1, "tetrad": calibration.median},
+        l1_tol=0.1,
+    )
+    fixed_sd = fixed.map_summary["sd"]
+    assert isinstance(fixed_sd, float)
+    if narrow:
+        assert math.sqrt(marginal_variance) == pytest.approx(fixed_sd, abs=0.002)
+    else:
+        assert math.sqrt(marginal_variance) > fixed_sd
+        nodes = np.linspace(0, 8, 10001)
+        var_map = []
+        for prior in (map_prior, fixed.map_prior):
+            pdf_ = np.exp(prior.logpdf(nodes))
+            weight = pdf_ / pdf_.sum()
+            var_map.append(weight @ (nodes - weight @ nodes) ** 2)
+        assert var_map[0] > var_map[1]
+        assert prior_ess(map_prior, "tetrad") <= prior_ess(fixed.map_prior, "tetrad")
+
+
+def test_target_only_archive_keeps_the_fixed_predictive_fit():
+    calibration = compare_protocols([_SAUCES[5]])
+    rows = [(16, 31), (17, 31), (18, 31)]
+    uncertain = prior_from_history(
+        rows, "tetrad", protocol_noise=calibration, l1_tol=0.1
+    )
+    fixed = prior_from_history(rows, "tetrad", protocol_noise="equal", l1_tol=0.1)
+    assert uncertain.map_summary == fixed.map_summary
+    assert uncertain.protocol_noise == {"tetrad": 1.0}
+    assert uncertain.noise_uncertainty
+    assert prior_ess(uncertain.prior, "tetrad") == prior_ess(fixed.prior, "tetrad")
+
+
+def test_calibration_extreme_priors_boundaries_gaps_and_isopower_switch():
+    probe = [(59, 124, 65, 124)]
+    shifted = compare_protocols(probe, dprime_prior=Prior.truncated_normal(1e20, 1e10))
+    assert shifted.log_marginal_likelihood == pytest.approx(-14.03347288, abs=1e-6)
+
+    boundary = compare_protocols(
+        [(1_000_000, 1_000_000, 1_000_000, 1_000_000)],
+        dprime_prior=Prior.uniform(0.0, 0.4),
+        log_ratio_prior=Prior.uniform(-0.5, 0.5),
+    )
+    assert boundary.log_marginal_likelihood == pytest.approx(-2039820.49854, abs=1e-4)
+
+    partial = compare_protocols(probe, log_ratio_prior=Prior.uniform(-1.0, 0.0))
+    assert math.isfinite(partial.log_marginal_likelihood)
+    assert partial.hdi()[1] <= 1.0 + 1e-12
+
+    gapped = compare_protocols(
+        probe,
+        log_ratio_prior=Prior.mixture(
+            [Prior.uniform(-1.0, -0.5), Prior.uniform(0.5, 1.0)], [0.5, 0.5]
+        ),
+    )
+    assert math.isfinite(gapped.log_marginal_likelihood)
+    lo_g, hi_g = gapped.hdi()
+    assert 0.36 <= lo_g < hi_g <= 2.72
+
+    with pytest.raises(ValueError, match="unresolved"):
+        compare_protocols(probe, ratio_bounds=(1.0, math.nextafter(1.0, 2.0)))
+
+    iso_small = isopower_threshold("tetrad", "threeafc", 1e-4)
+    assert iso_small == pytest.approx(15349.900657, rel=1e-7)
+    r_below = isopower_threshold("tetrad", "threeafc", 9.99e-4)
+    r_at = isopower_threshold("tetrad", "threeafc", 1e-3)
+    r_above = isopower_threshold("tetrad", "threeafc", 1.001e-3)
+    assert r_below is not None and r_at is not None and r_above is not None
+    assert r_below > r_at > r_above
+    assert abs((r_above - r_at) / r_at - (-0.001)) < 1e-5
+
+    for proto in ("twoafc", "triangle"):
+        with pytest.raises(ValueError, match="unresolved"):
+            prior_from_history(
+                [(1, 4), (1, 4), (1, 4)],
+                proto,
+                target_method="tetrad",
+                protocol_noise={"tetrad": 1e160, proto: 1.0},
+            )
+
+    tet_atomic = prior_from_history(
+        [(16, 30), (17, 30), (18, 30)],
+        "triangle",
+        target_method="tetrad",
+        protocol_noise={"triangle": 1.0, "tetrad": 1.2},
+        max_components=1,
+        l1_tol=0.5,
+    )
+    assert tet_atomic.map_prior.family != "mixture"
+    with pytest.raises(ValueError, match="target_method"):
+        prior_from_history(
+            [(16, 30), (17, 30), (18, 30)],
+            "triangle",
+            robust_prior=tet_atomic.map_prior,
+            l1_tol=0.5,
+        )
+
+    # Narrow panel transfer, unresolved narrow atoms, tiny-dprime factoring,
+    # one-sided continuity, and pickling.
+    import copy
+    import pickle
+
+    from sensbayes.historical import _calibration_rule
+
+    narrow_lp = Prior.mixture(
+        [Prior.uniform(-1.0, 1.0), Prior.uniform(0.0, 1e-13)], [0.5, 0.5]
+    )
+    narrow_fit = compare_protocols(probe, log_ratio_prior=narrow_lp)
+    u_rule, w_rule = _calibration_rule(narrow_fit)
+    assert float(w_rule @ np.exp(u_rule)) == pytest.approx(narrow_fit.mean, abs=1e-6)
+    roundtrip = pickle.loads(pickle.dumps(narrow_fit))
+    assert roundtrip.mean == pytest.approx(narrow_fit.mean, abs=1e-15)
+    assert float(roundtrip._log_posterior(0.0)) == pytest.approx(
+        float(narrow_fit._log_posterior(0.0)), abs=1e-15
+    )
+    assert copy.deepcopy(narrow_fit).mean == pytest.approx(narrow_fit.mean, abs=1e-15)
+
+    for bad_lp in (
+        Prior.mixture(
+            [Prior.uniform(-1.0, 1.0), Prior.uniform(0.0, 1e-16)], [0.5, 0.5]
+        ),
+        Prior.normal(0.0, 1e-17),
+        Prior.mixture([Prior.uniform(-1.0, 1.0), Prior.normal(0.0, 1e-17)], [0.5, 0.5]),
+    ):
+        with pytest.raises(ValueError, match="unresolved"):
+            compare_protocols(probe, log_ratio_prior=bad_lp)
+    for bad_dp in (
+        Prior.mixture(
+            [Prior.uniform(0.0, 3.0), Prior.uniform(1.0, 1.0 + 1e-15)], [0.5, 0.5]
+        ),
+        Prior.mixture(
+            [Prior.uniform(0.0, 3.0), Prior.truncated_normal(1.0, 1e-17, lower=0.0)],
+            [0.5, 0.5],
+        ),
+        Prior.half_normal(1e-17),
+    ):
+        with pytest.raises(ValueError, match="unresolved"):
+            compare_protocols(probe, dprime_prior=bad_dp)
+
+    assert isopower_threshold("triangle", "tetrad", 1e-180) == pytest.approx(
+        math.sqrt(2.0), rel=1e-14
+    )
+    assert isopower_threshold("tetrad", "threeafc", 1e-180) == pytest.approx(
+        (math.sqrt(3.0 * math.pi) / 2.0) / 1e-180, rel=1e-14
+    )
+    for center in (1e-3, 2e-3, 5e-3):
+        v_lo = isopower_threshold("tetrad", "threeafc", center - 1e-11)
+        v_mid = isopower_threshold("tetrad", "threeafc", center)
+        v_hi = isopower_threshold("tetrad", "threeafc", center + 1e-11)
+        assert v_lo is not None and v_mid is not None and v_hi is not None
+        assert v_lo > v_mid > v_hi

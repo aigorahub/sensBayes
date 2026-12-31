@@ -5,6 +5,12 @@ All notable changes to `sensBayes` will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.0] - 2026-12-30
+
+- Historical priors record their source and target protocols. Changing protocols without a calibration emits an equal-noise warning.
+- Python and R support paired perceptual noise estimates with `compare_protocols()`, fixed or uncertain historical transfer, and finite and local isopower thresholds.
+- The Streamlit and Shiny dashboards offer relative noise controls in **Details** for cross-protocol archives. [Historical prior guide](guide/historical-priors.md)
+
 ## [0.3.3] - 2026-12-29
 
 ### Changed

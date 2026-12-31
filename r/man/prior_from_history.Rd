@@ -13,7 +13,9 @@ prior_from_history(
   robust_prior = NULL,
   max_components = 3L,
   l1_tol = 0.01,
-  dim = 1L
+  dim = 1L,
+  target_method = NULL,
+  protocol_noise = NULL
 )
 }
 \arguments{
@@ -35,6 +37,13 @@ normals with locations 0, scales 2 and 1, and bounds \verb{[-4, 8]} and \verb{[0
 
 \item{dim}{A whole numeric or integer scalar: \code{1}, \code{2}, \code{3}, \code{1L}, \code{2L},
 or \code{3L}. Matrices, arrays, and logical values are invalid.}
+
+\item{target_method}{Optional forced-choice protocol for the new study.}
+
+\item{protocol_noise}{Relative perceptual standard deviations by protocol,
+the string \code{"equal"} to acknowledge equal noise, or a calibration from
+\code{\link[=compare_protocols]{compare_protocols()}}. Omit to retain the equal-noise assumption and warn
+when the resulting prior is used across protocols.}
 }
 \value{
 A \code{sensbayes_historical_prior} list with \code{prior} ready for analysis,

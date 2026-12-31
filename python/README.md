@@ -117,6 +117,11 @@ Python code. [Dashboard guide and CSV limits](https://aigorahub.github.io/sensBa
 
 For code workflows, combine priors with `Prior.mixture()`. Use `prior_from_history()` to fit a prior from past tests, `history.evaluate_conflict()` to check the new result, and `prior_ess()` to estimate the trial-equivalent size. [Historical prior guide](https://aigorahub.github.io/sensBayes/guide/historical-priors/)
 
+Use `compare_protocols()` on paired studies to estimate the relative
+perceptual noise of two protocols. Historical priors can use that estimate
+when the new study changes protocols. [Protocol transfer guide](https://aigorahub.github.io/sensBayes/guide/historical-priors/#transfer-across-protocols)
+
+
 ## Authors and citation
 
 `sensBayes` is authored by John M. Ennis (`john.m.ennis@aigora.com`) and Daniel M. Ennis.

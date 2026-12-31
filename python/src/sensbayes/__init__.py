@@ -24,7 +24,11 @@ from sensbayes.historical import (
     HistoricalPriorResult,
     PriorConflictResult,
     PriorESSResult,
+    ProtocolNoiseResult,
+    asymptotic_isopower_limit,
+    compare_protocols,
     evaluate_conflict,
+    isopower_threshold,
     prior_ess,
     prior_from_history,
 )
@@ -58,7 +62,7 @@ from sensbayes.ratings import (
 from sensbayes.results import BayesDiscrimResult
 from sensbayes.surrogates import get_surrogate_spec, log1m_psi, psi
 
-__version__ = "0.3.3"
+__version__ = "0.4.0"
 
 __all__ = [
     "__version__",
@@ -80,6 +84,10 @@ __all__ = [
     "HistoricalPriorResult",
     "PriorConflictResult",
     "PriorESSResult",
+    "ProtocolNoiseResult",
+    "compare_protocols",
+    "isopower_threshold",
+    "asymptotic_isopower_limit",
     "prior_from_history",
     "prior_ess",
     "evaluate_conflict",

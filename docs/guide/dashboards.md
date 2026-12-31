@@ -69,6 +69,16 @@ count to see how disagreement with the historical library changes its
 weight. In **Details**, set **Safeguard weight** to zero to compare only
 **No history** and **History, no safeguard**.
 
+When the archive contains a protocol different from the current test,
+the results state the equal-noise assumption. Under **Details**, set
+relative perceptual noise for each protocol if you have a reason to
+adjust it. For example, set Triangle to 1.00 and Tetrad to 1.20 if Tetrad
+is expected to have 20% more perceptual noise. Equal settings at any
+value leave the assumption in effect. A new archive resets the settings.
+**Sample size** fits the history for its own protocol and reuses the
+adjustment when it uses the same archive and has settings for every
+required protocol. [Historical prior guide](historical-priors.md#transfer-across-protocols)
+
 Choose **Your data** to edit or upload a UTF-8 CSV. Use exactly the three
 columns shown below, one study per row, up to 500 rows and 1 MB.
 `total` must be between 1 and 2147483647, and `correct` must be between

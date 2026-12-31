@@ -536,8 +536,8 @@ dashboard_assurance_at_n <- function(n, method, criterion, design_prior, analysi
   dashboard_validate_assurance(criterion, n, n, delta, prob_threshold,
                                max_hdi_width, hdi_prob)
   bounds <- dashboard_design_bounds(design_prior)
-  fit <- function(k) sensBayes::discrim_bayes(
-    k, n, method = method, dprime_prior = analysis_prior, hdi_prob = hdi_prob)
+  fit <- function(k) dashboard_without_protocol_warning(function() sensBayes::discrim_bayes(
+    k, n, method = method, dprime_prior = analysis_prior, hdi_prob = hdi_prob))
   empty <- list(assurance = 0, critical_k_range = NULL, disconnected = FALSE, hint = NULL)
   disconnected <- FALSE
   cutoff <- NULL
@@ -1096,6 +1096,65 @@ dashboard_history_sample <- paste0(
   "correct,total,protocol\n12,30,Triangle\n11,28,Triangle\n",
   "16,31,Tetrad\n13,29,Tetrad\n21,30,2-AFC\n18,28,2-AFC\n"
 )
+dashboard_protocol_warning <- function(message) {
+  grepl("assume equal perceptual noise (Ennis, 2012)", message, fixed = TRUE)
+}
+
+dashboard_without_protocol_warning <- function(eval) {
+  withCallingHandlers(eval(), warning = function(w) {
+    if (dashboard_protocol_warning(conditionMessage(w))) invokeRestart("muffleWarning")
+  })
+}
+
+dashboard_noise_items <- function(values) {
+  if (length(unique(values)) > 1L) values[sort(names(values))] else NULL
+}
+
+dashboard_history_notice <- function(protocols, method, noise = NULL) {
+  sources <- sort(unique(protocols))
+  if (!length(sources) || identical(sources, method)) return("")
+  label <- function(key) names(dashboard_protocols)[match(key, dashboard_protocols)]
+  if (!is.null(noise)) {
+    setting <- paste(sprintf("%s = %.2f", label(names(noise)), noise), collapse = ", ")
+    return(sprintf(paste("Past tests are adjusted to the %s scale using your relative",
+                         "perceptual noise settings (%s)."), label(method), setting))
+  }
+  sprintf(paste("Past tests use %s while the current test uses %s.",
+                "Equal perceptual noise across protocols is assumed unless adjusted in Details."),
+          paste(label(sources), collapse = ", "), label(method))
+}
+
+dashboard_planning_notice <- function(priors, method) {
+  label <- function(key) names(dashboard_protocols)[match(key, dashboard_protocols)]
+  adjusted <- character()
+  unadjusted <- character()
+  for (prior in priors) {
+    if (!inherits(prior, "sensbayes_prior")) next
+    sources <- sort(unique(prior$history_protocols))
+    if (!length(sources) || identical(sources, method)) next
+    if (isTRUE(prior$history_noise_calibrated)) {
+      adjusted <- union(adjusted, sources)
+    } else {
+      unadjusted <- union(unadjusted, sources)
+    }
+  }
+  parts <- character()
+  if (length(adjusted)) {
+    parts <- c(parts, sprintf(
+      "Past tests use %s. They are adjusted to the %s scale using your noise settings in Priors and protocols.",
+      paste(label(sort(adjusted)), collapse = ", "), label(method)
+    ))
+  }
+  if (length(unadjusted)) {
+    parts <- c(parts, sprintf(
+      paste("Past tests use %s while the planned test uses %s.",
+            "Equal perceptual noise is assumed. To change this, choose %s in Priors and protocols and set the noise in Details there."),
+      paste(label(sort(unadjusted)), collapse = ", "), label(method), label(method)
+    ))
+  }
+  paste(parts, collapse = " ")
+}
+
 dashboard_history_cache <- function(fit, keep = 24L) {
   entries <- list()
   function(studies) {
@@ -1418,11 +1477,16 @@ dashboard_history_footnote <- function(count, sample, protocol, level, ess) {
   paste0(tests, " · Before this result, history was worth ", equivalent, " · History agreement: ", agreement)
 }
 
-dashboard_history_code <- function(studies, safeguard, correct, total, protocol, delta, level) {
+dashboard_history_code <- function(studies, safeguard, correct, total, protocol, delta, level, noise = NULL) {
   input <- paste(capture.output(dput(studies)), collapse = "\n")
+  calibration <- if (is.null(noise)) "" else {
+    values <- vapply(unname(noise), dashboard_code_value, character(1L))
+    items <- paste(names(noise), values, sep = " = ", collapse = ", ")
+    paste0(", target_method = ", deparse(protocol), ", protocol_noise = c(", items, ")")
+  }
   paste(
     "library(sensBayes)", paste0("studies <- ", input),
-    sprintf("history <- prior_from_history(studies, robust_weight = %s)", safeguard),
+    sprintf("history <- prior_from_history(studies, robust_weight = %s%s)", safeguard, calibration),
     sprintf("conflict <- prior_conflict(history, %d, %d, %s)", correct, total, deparse(protocol)),
     'priors <- list("No history" = prior_half_normal(), "History, no safeguard" = history$map_prior)',
     'if (history$robust_weight > 0) priors[["History with safeguard"]] <- history$prior',

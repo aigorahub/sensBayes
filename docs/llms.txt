@@ -81,3 +81,9 @@ Use the same `method` strings in Python and R. For forced choice, pass `correct`
 - [Rankings and soft probability records](https://aigorahub.github.io/sensBayes/guide/ranking/)
 - [Historical priors and study planning](https://aigorahub.github.io/sensBayes/guide/historical-priors/)
 - [Source](https://github.com/aigorahub/sensBayes)
+
+
+Using past tests across protocols assumes equal perceptual noise unless
+calibrated. Set `target_method` and `protocol_noise` in `prior_from_history()`
+or estimate the ratio from paired trials with `compare_protocols()`.
+[Protocol transfer guide](https://aigorahub.github.io/sensBayes/guide/historical-priors/#transfer-across-protocols)

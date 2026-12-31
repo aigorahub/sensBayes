@@ -136,7 +136,8 @@ test_that("historical MAP, conflict, and prior size agree with Python", {
   expect_identical(mixed$prior, mixed$map_prior)
   expect_equal(mixed$studies$protocol, c("hexad", "tetrad", "twoafc"))
   expect_error(prior_conflict(mixed, 16, 31), "explicitly")
-  expect_equal(prior_conflict(mixed, 16, 31, "hexad")$posterior_robust_weight, 0)
+  expect_warning(check <- prior_conflict(mixed, 16, 31, "hexad"), "equal perceptual noise")
+  expect_equal(check$posterior_robust_weight, 0)
 })
 
 test_that("window conditioning and sequential first crossing remain stable", {
@@ -354,4 +355,213 @@ test_that("protocol_id is metadata and never a partially matched protocol column
   expect_error(prior_from_history(rows), "Supply a protocol")
   fit <- prior_from_history(rows, "tetrad", max_components = 1L, l1_tol = .5)
   expect_identical(fit$studies$protocol, rep("tetrad", 3L))
+})
+
+.calibration_sauces <- data.frame(
+  ref_correct = c(59, 37, 50, 58, 54, 79), ref_total = c(124, 100, 104, 128, 124, 132),
+  target_correct = c(65, 38, 59, 78, 57, 92), target_total = c(124, 96, 108, 124, 120, 132)
+)
+.calibration_spicy <- data.frame(
+  ref_correct = c(50, 62), ref_total = c(124, 132),
+  target_correct = c(51, 59), target_total = c(128, 132)
+)
+
+test_that("paired protocol calibration agrees with Ennis examples and swaps exactly", {
+  skip_on_cran()
+  forward <- compare_protocols(.calibration_sauces)
+  swapped <- .calibration_sauces[c(3L, 4L, 1L, 2L)]
+  names(swapped) <- names(.calibration_sauces)
+  reverse <- compare_protocols(swapped, "tetrad", "triangle")
+  expect_lt(abs(forward$mean - 1.0868), .002)
+  expect_lt(abs(prob_target_more_powerful(forward) - .9991), .002)
+  expect_lt(abs(forward$effect_ratio_mean - reverse$mean), 1e-12)
+  expect_lt(abs(forward$effect_ratio_sd - reverse$sd), 1e-12)
+  expect_lt(abs(forward$effect_ratio_median - reverse$median), 1e-12)
+  expect_lt(max(abs(effect_ratio_hdi(forward) - hdi(reverse))), 1e-12)
+  expect_lt(abs(forward$log_marginal_likelihood - reverse$log_marginal_likelihood), 1e-12)
+  spicy <- compare_protocols(.calibration_spicy)
+  expect_lt(abs(spicy$mean - 1.4566), .002)
+  expect_lt(abs(prob_target_more_powerful(spicy) - .5049), .002)
+  expect_equal(prob_noise_below(spicy, 1) + prob_noise_above(spicy, 1), 1, tolerance = 1e-13)
+  expect_match(interpret(spicy), "estimated noise")
+  expect_match(paste(capture.output(print(spicy)), collapse = " "), "estimated noise")
+})
+
+test_that("calibration resolves concentrated likelihood and prior windows", {
+  skip_on_cran()
+  n <- 2147483647
+  large <- compare_protocols(data.frame(ref_correct = 897748398, ref_total = n,
+                                       target_correct = 1060445523, target_total = n))
+  expect_lt(abs(large$mean - 1), 1e-7)
+  expect_true(large$sd > 7.7e-5 && large$sd < 8e-5)
+  expect_true(is.finite(large$log_marginal_likelihood))
+  small <- compare_protocols(.calibration_sauces[1L, ],
+                             dprime_prior = prior_uniform(1, 1 + 1e-8))
+  expect_true(is.finite(small$log_marginal_likelihood))
+  expect_error(compare_protocols(.calibration_spicy, ratio_bounds = c(1e-320, 1e-319)),
+               "representable")
+  expect_equal(isopower_threshold("triangle", "tetrad"), 1.4238620452, tolerance = 1e-10)
+  expect_equal(isopower_threshold("triangle", "tetrad", 1e-8), sqrt(2), tolerance = 1e-13)
+  expect_equal(isopower_threshold("triangle", "threeafc", 1e-8), sqrt(3 * pi) / 1e-8,
+               tolerance = 1e-13)
+  expect_null(isopower_threshold("triangle", "hexad"))
+  expect_null(asymptotic_isopower_limit("triangle", "twoafc"))
+  expect_equal(asymptotic_isopower_limit("triangle", "hexad"), 1.722441150, tolerance = 1e-8)
+  expect_equal(asymptotic_isopower_limit("tetrad", "hexad"), 1.217949817, tolerance = 1e-8)
+  expect_error(isopower_threshold("tetrad", "triangle", 8), "exceeds")
+})
+
+test_that("protocol provenance is serialized and warnings are counted once", {
+  skip_on_cran()
+  rows <- data.frame(correct = 16:18, total = 31L)
+  archive <- prior_from_history(rows, "triangle", max_components = 1L, l1_tol = .5)
+  atomic <- archive$map_prior
+  mix <- prior_mixture(rep(list(atomic), 4), rep(1, 4))
+  for (prior in list(atomic, mix)) {
+    for (expr in list(
+      quote(discrim_bayes(12, 24, method = "tetrad", dprime_prior = prior)),
+      quote(discrim_bayes(method = "samediff", data = c(8, 2, 5, 10), dprime_prior = prior)),
+      quote(prior_ess(prior, "tetrad", reference_prior = prior, n_max = 3)),
+      quote(prior_conflict(archive, 12, 24, "tetrad"))
+    )) {
+      caught <- testthat::capture_warnings(eval(expr))
+      caught <- grep("equal perceptual noise", caught, value = TRUE)
+      expect_length(caught, 1L)
+      if (grepl("samediff", caught)) expect_false(grepl("target_method", caught))
+    }
+    expect_no_warning(discrim_bayes(13, 24, dprime_prior = prior))
+  }
+  fixed <- prior_from_history(rows, "triangle", l1_tol = .1, target_method = "tetrad",
+                              protocol_noise = c(triangle = 1, tetrad = 1.2))
+  rescaled <- prior_from_history(rows, "triangle", l1_tol = .1, target_method = "tetrad",
+                                 protocol_noise = c(triangle = 5, tetrad = 6))
+  expect_identical(fixed$map_summary, rescaled$map_summary)
+  expect_lt(fixed$map_summary$mean, archive$map_summary$mean)
+  expect_equal(fixed$protocol_noise, c(tetrad = 1, triangle = 1 / 1.2))
+  expect_identical(fixed$source_protocols, c(triangle = 3L))
+  expect_identical(prior_conflict(fixed, 15, 31)$method, "tetrad")
+  expect_match(interpret(fixed), "prior effective size")
+  expect_identical(unserialize(serialize(fixed$map_prior, NULL)), fixed$map_prior)
+  expect_identical(fixed$map_prior$history_target_method, attr(fixed$map_prior, "history_target_method"))
+  expect_error(discrim_bayes(13, 24, dprime_prior = fixed$prior), "target_method")
+  expect_error(prior_from_history(rows, "triangle", target_method = "tetrad",
+                 protocol_noise = c(triangle = 1e308, tetrad = 1e-308)), "unrepresentable")
+  equal <- prior_from_history(rows, "triangle", l1_tol = .1, protocol_noise = "equal")
+  expect_no_warning(discrim_bayes(13, 24, method = "tetrad", dprime_prior = equal$prior))
+})
+
+test_that("historical transfer normalizes each uncertain predictive density", {
+  skip_on_cran()
+  calibration <- compare_protocols(.calibration_sauces)
+  rows <- data.frame(correct = rep(25L, 10L), total = 30L)
+  uncertain <- prior_from_history(rows, "triangle", protocol_noise = calibration, l1_tol = .1)
+  fixed <- prior_from_history(rows, "triangle", target_method = "tetrad", l1_tol = .1,
+                              protocol_noise = c(triangle = 1, tetrad = calibration$median))
+  expect_true(uncertain$noise_uncertainty)
+  expect_equal(uncertain$protocol_noise, c(tetrad = 1, triangle = 1 / calibration$median))
+  expect_lt(abs(sum(uncertain$d_weights * uncertain$map_pdf_exact) - 1), 1e-12)
+  expect_gt(uncertain$map_summary$sd, fixed$map_summary$sd)
+  expect_lte(prior_ess(uncertain$map_prior), prior_ess(fixed$map_prior))
+})
+
+test_that("calibration handles extreme priors, boundary peaks, gaps, isopower switch and robust_prior target", {
+  skip_on_cran()
+  probe <- data.frame(ref_correct = 59L, ref_total = 124L, target_correct = 65L, target_total = 124L)
+  shifted <- compare_protocols(probe, dprime_prior = prior_truncated_normal(1e20, 1e10))
+  expect_equal(shifted$log_marginal_likelihood, -14.03347288, tolerance = 1e-6)
+
+  boundary <- compare_protocols(
+    data.frame(ref_correct = 1000000L, ref_total = 1000000L, target_correct = 1000000L, target_total = 1000000L),
+    dprime_prior = prior_uniform(0, 0.4),
+    log_ratio_prior = prior_uniform(-0.5, 0.5)
+  )
+  expect_equal(boundary$log_marginal_likelihood, -2039820.49854, tolerance = 1e-4)
+
+  partial <- expect_no_warning(compare_protocols(probe, log_ratio_prior = prior_uniform(-1, 0)))
+  expect_true(is.finite(partial$log_marginal_likelihood))
+  expect_lte(hdi(partial)[2L], 1 + 1e-12)
+
+  gapped <- expect_no_warning(compare_protocols(
+    probe,
+    log_ratio_prior = prior_mixture(list(prior_uniform(-1, -0.5), prior_uniform(0.5, 1)), c(0.5, 0.5))
+  ))
+  expect_true(is.finite(gapped$log_marginal_likelihood))
+  expect_error(compare_protocols(probe, ratio_bounds = c(1, 1 + .Machine$double.eps)), "unresolved")
+
+  expect_equal(isopower_threshold("tetrad", "threeafc", 1e-4), 15349.900657, tolerance = 1e-7)
+  r_below <- isopower_threshold("tetrad", "threeafc", 9.99e-4)
+  r_at <- isopower_threshold("tetrad", "threeafc", 1e-3)
+  r_above <- isopower_threshold("tetrad", "threeafc", 1.001e-3)
+  expect_gt(r_below, r_at)
+  expect_gt(r_at, r_above)
+  expect_lt(abs((r_above - r_at) / r_at + 0.001), 1e-5)
+
+  for (proto in c("twoafc", "triangle")) {
+    expect_error(
+      prior_from_history(
+        data.frame(correct = c(1L, 1L, 1L), total = c(4L, 4L, 4L)),
+        proto,
+        target_method = "tetrad",
+        protocol_noise = stats::setNames(c(1e160, 1), c("tetrad", proto))
+      ),
+      "unresolved"
+    )
+  }
+
+  tet_atomic <- prior_from_history(
+    data.frame(correct = c(16L, 17L, 18L), total = c(30L, 30L, 30L)),
+    "triangle",
+    target_method = "tetrad",
+    protocol_noise = c(triangle = 1, tetrad = 1.2),
+    max_components = 1L,
+    l1_tol = 0.5
+  )
+  expect_false(identical(tet_atomic$map_prior$family, "mixture"))
+  expect_error(
+    prior_from_history(
+      data.frame(correct = c(16L, 17L, 18L), total = c(30L, 30L, 30L)),
+      "triangle",
+      robust_prior = tet_atomic$map_prior,
+      l1_tol = 0.5
+    ),
+    "target_method"
+  )
+
+  narrow_lp <- prior_mixture(list(prior_uniform(-1, 1), prior_uniform(0, 1e-13)), c(0.5, 0.5))
+  narrow_fit <- compare_protocols(probe, log_ratio_prior = narrow_lp)
+  rule <- sensBayes:::.calibration_rule(narrow_fit)
+  expect_equal(sum(rule$w * exp(rule$x)), narrow_fit$mean, tolerance = 1e-6)
+
+  for (bad_lp in list(
+    prior_mixture(list(prior_uniform(-1, 1), prior_uniform(0, 1e-16)), c(0.5, 0.5)),
+    prior_normal(0, 1e-17),
+    prior_mixture(list(prior_uniform(-1, 1), prior_normal(0, 1e-17)), c(0.5, 0.5))
+  )) {
+    expect_error(compare_protocols(probe, log_ratio_prior = bad_lp), "unresolved")
+  }
+  for (bad_dp in list(
+    prior_mixture(list(prior_uniform(0, 3), prior_uniform(1, 1 + 1e-15)), c(0.5, 0.5)),
+    prior_mixture(list(prior_uniform(0, 3), prior_truncated_normal(1, 1e-17, lower = 0)), c(0.5, 0.5)),
+    prior_half_normal(1e-17)
+  )) {
+    expect_error(compare_protocols(probe, dprime_prior = bad_dp), "unresolved")
+  }
+})
+
+test_that("isopower thresholds and Pitman limits handle extreme small effects cleanly", {
+  expect_equal(isopower_threshold("triangle", "tetrad"), 1.4238620452, tolerance = 1e-10)
+  expect_equal(isopower_threshold("triangle", "tetrad", 1e-180), sqrt(2), tolerance = 1e-14)
+  expect_equal(isopower_threshold("tetrad", "threeafc", 1e-180), (sqrt(3 * pi) / 2) / 1e-180, tolerance = 1e-14)
+  expect_equal(isopower_threshold("tetrad", "threeafc", 1e-4), 15349.900657, tolerance = 1e-7)
+  for (center in c(1e-3, 2e-3, 5e-3)) {
+    v_lo <- isopower_threshold("tetrad", "threeafc", center - 1e-11)
+    v_mid <- isopower_threshold("tetrad", "threeafc", center)
+    v_hi <- isopower_threshold("tetrad", "threeafc", center + 1e-11)
+    expect_gt(v_lo, v_mid)
+    expect_gt(v_mid, v_hi)
+  }
+  expect_equal(asymptotic_isopower_limit("triangle", "hexad"), 1.722441150, tolerance = 1e-8)
+  expect_equal(asymptotic_isopower_limit("tetrad", "hexad"), 1.217949817, tolerance = 1e-8)
+  expect_null(isopower_threshold("triangle", "hexad"))
+  expect_null(asymptotic_isopower_limit("triangle", "twoafc"))
 })

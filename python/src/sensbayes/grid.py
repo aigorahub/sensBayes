@@ -30,6 +30,7 @@ from sensbayes.priors import (
     PRIOR_TRUNCATED_NORMAL,
     PRIOR_UNIFORM,
     Prior,
+    _check_history_protocol,
     _composite_nodes,
     _merge_edges,
     _quadratic_difference,
@@ -2345,6 +2346,53 @@ def discrim_bayes(
     Ennis et al. (1998) is the univariate unspecified Tetrad reference, where
     the two summed-distance rules coincide.
     """
+    if dprime_prior is not None and (
+        dprime_prior.history_protocols or dprime_prior.history_target_method is not None
+    ):
+        _check_history_protocol(normalize_protocol(method), dprime_prior)
+    return _discrim_bayes(
+        correct,
+        total,
+        method=method,
+        hits=hits,
+        n_a=n_a,
+        false_alarms=false_alarms,
+        n_not_a=n_not_a,
+        nsamesame=nsamesame,
+        ndiffsame=ndiffsame,
+        nsamediff=nsamediff,
+        ndiffdiff=ndiffdiff,
+        data=data,
+        dprime_prior=dprime_prior,
+        tau_prior=tau_prior,
+        dprime_bounds=dprime_bounds,
+        tau_bounds=tau_bounds,
+        hdi_prob=hdi_prob,
+        dim=dim,
+    )
+
+
+def _discrim_bayes(
+    correct: int | None = None,
+    total: int | None = None,
+    *,
+    method: str = "triangle",
+    hits: int | None = None,
+    n_a: int | None = None,
+    false_alarms: int | None = None,
+    n_not_a: int | None = None,
+    nsamesame: int | None = None,
+    ndiffsame: int | None = None,
+    nsamediff: int | None = None,
+    ndiffdiff: int | None = None,
+    data: Sequence[int] | None = None,
+    dprime_prior: Prior | None = None,
+    tau_prior: Prior | None = None,
+    dprime_bounds: tuple[float, float] | None = None,
+    tau_bounds: tuple[float, float] | None = None,
+    hdi_prob: float = 0.95,
+    dim: int = 1,
+) -> BayesDiscrimResult:
     if not (0.0 < float(hdi_prob) < 1.0):
         raise ValueError(f"hdi_prob must be strictly in (0, 1), got {hdi_prob!r}")
     canon = normalize_protocol(method)
@@ -2367,7 +2415,7 @@ def discrim_bayes(
                 (lo, hi),
                 None,
                 hdi_prob,
-                lambda d, t, db, tb: discrim_bayes(
+                lambda d, t, db, tb: _discrim_bayes(
                     k,
                     n,
                     method=canon,
@@ -2566,7 +2614,7 @@ def _discrim_bayes_2d(
             d: Prior, t: Prior | None, db: Bounds, tb: Bounds | None
         ) -> BayesDiscrimResult:
             if canon == "anota":
-                return discrim_bayes(
+                return _discrim_bayes(
                     method=canon,
                     hits=c0,
                     n_a=c0 + c1,
@@ -2578,7 +2626,7 @@ def _discrim_bayes_2d(
                     tau_bounds=tb,
                 )
             counts = (c0, c1, c2, c3) if canon == "samediff" else (c0, c1, c2)
-            return discrim_bayes(
+            return _discrim_bayes(
                 method=canon,
                 data=counts,
                 dim=dim,

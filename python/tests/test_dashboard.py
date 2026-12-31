@@ -3072,3 +3072,96 @@ def test_ratings_small_and_near_unit_weights_preview_and_codegen():
         h.format_ratings_reference("reference", "relative", ("Reference",))
         == "Reference at d′ = 0"
     )
+
+
+def test_history_calibration_cache_and_generated_code():
+    rows = h.HISTORY_PRESETS["Consistent category"]
+    assert not h.history_noise_items({"triangle": 1.2, "tetrad": 1.2})
+    assert h.history_protocol_notice(("tetrad",), "tetrad") == ""
+    assert "assumed" in h.history_protocol_notice(("tetrad",), "triangle")
+    noise = h.history_noise_items({"triangle": 1.2, "tetrad": 1.0})
+    fit, _ = h.fit_dashboard_history(rows, 0.2, "triangle", noise)
+    base, _ = h.fit_dashboard_history(rows, 0.2, "triangle")
+    base_hex, _ = h.fit_dashboard_history(rows, 0.2, "hexad")
+    with_safeguard, _ = h.fit_dashboard_history(rows, 0.25, "triangle", noise)
+    assert fit.map_prior is with_safeguard.map_prior
+    assert base.map_prior is base_hex.map_prior
+    assert fit.noise_calibrated and not base.noise_calibrated
+    assert fit.map_summary != base.map_summary
+    assert "Tetrad = 1.00, Triangle = 1.20" in h.history_protocol_notice(
+        ("tetrad",), "triangle", noise
+    )
+    adjusted_plan = h.planning_protocol_notice((fit.prior,), "triangle")
+    assert "adjusted to the Triangle scale" in adjusted_plan
+    assert "Priors and protocols" in adjusted_plan
+    unadjusted_plan = h.planning_protocol_notice((base.prior,), "hexad")
+    assert "Equal perceptual noise is assumed" in unadjusted_plan
+    assert "choose Hexad in Priors and protocols" in unadjusted_plan
+    assert h.planning_protocol_notice((base.prior,), "tetrad") == ""
+    with warnings.catch_warnings():
+        warnings.filterwarnings("ignore", message="Historical mixture l1_error")
+        code = h.generate_history_code(rows, 0.2, 16, 31, "triangle", 1.5, 0.95, noise)
+        replay = _execute(code)
+    assert replay["history"].prior == fit.prior
+    assert replay["conflict"] == fit.evaluate_conflict(16, 31)
+    uncalibrated = h.generate_history_code(rows, 0.2, 16, 31, "triangle", 1.5, 0.95)
+    assert "protocol_noise" not in uncalibrated and "target_method" not in uncalibrated
+
+
+def test_apptest_history_noise_resets_and_refits_sample_size(monkeypatch):
+    app_test = pytest.importorskip("streamlit.testing.v1").AppTest
+    monkeypatch.setattr(h, "available_mcmc_backends", lambda: {})
+    app = app_test.from_file(str(APP), default_timeout=90).run()
+    app.radio(key="compare-mode").set_value("Use past tests").run()
+    assert not any(
+        (widget.key or "").startswith("hist-noise") for widget in app.number_input
+    )
+    app.selectbox(key="hist_method").set_value("triangle").run()
+    assert (
+        sum("Equal perceptual noise across protocols" in c.value for c in app.caption)
+        == 1
+    )
+    app.number_input(key="hist-noise-triangle").set_value(1.2).run()
+    assert any("Past tests are adjusted" in c.value for c in app.caption)
+    assert any("protocol_noise=" in c.value for c in app.code)
+    app.number_input(key="hist-noise-tetrad").set_value(1.2).run()
+    assert not any("protocol_noise=" in c.value for c in app.code)
+    app.number_input(key="hist-noise-tetrad").set_value(1.0).run()
+    app.selectbox(key="assurance-analysis-prior").set_value(
+        "Consistent category (synthetic)"
+    ).run()
+    app.number_input(key="assurance-max").set_value(12).run()
+    app.button(key="assurance-compute").click().run()
+    prior = app.session_state["assurance-result"][0]["analysis_prior"]
+    assert prior.history_target_method == "triangle"
+    assert any(
+        "adjusted to the Triangle scale" in c.value
+        and "Priors and protocols" in c.value
+        for c in app.caption
+    )
+    app.selectbox(key="assurance-method").set_value("hexad").run()
+    app.button(key="assurance-compute").click().run()
+    assert any(
+        "choose Hexad in Priors and protocols" in c.value for c in app.caption
+    )
+    app.selectbox(key="assurance-method").set_value("triangle").run()
+    app.selectbox(key="hist_preset").set_value("Your data").run()
+    assert app.number_input(key="hist-noise-tetrad").value == 1.0
+    assert app.number_input(key="hist-noise-triangle").value == 1.0
+    app.number_input(key="hist-noise-tetrad").set_value(1.2).run()
+    app.text_area(key="hist_paste").set_value(
+        h.HISTORY_SAMPLE_CSV.replace("12,30,Triangle", "13,30,Triangle")
+    ).run()
+    assert app.number_input(key="hist-noise-tetrad").value == 1.0
+    app.selectbox(key="hist_method").set_value("duotrio").run()
+    app.number_input(key="hist-noise-duotrio").set_value(1.2).run()
+    app.selectbox(key="assurance-analysis-prior").set_value("Your past tests").run()
+    app.button(key="assurance-compute").click().run()
+    prior = app.session_state["assurance-result"][0]["analysis_prior"]
+    assert prior.history_target_method is None and not prior.history_noise_calibrated
+    app.number_input(key="hist-noise-tetrad").set_value(1.2).run()
+    app.button(key="assurance-compute").click().run()
+    prior = app.session_state["assurance-result"][0]["analysis_prior"]
+    assert prior.history_target_method == "triangle" and prior.history_noise_calibrated
+    assert not app.error and not app.exception
+    assert not any("equal perceptual noise" in w.value.lower() for w in app.warning)

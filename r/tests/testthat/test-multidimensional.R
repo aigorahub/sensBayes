@@ -257,7 +257,12 @@ test_that("same-different historical mixtures retain quadrature weights in every
     history <- prior_from_history(data.frame(correct = c(17, 19, 18), total = 30),
                                   "tetrad", dim = dim, max_components = 1, l1_tol = .5)
     fit_with <- function(prior) {
-      discrim_bayes(method = "samediff", data = c(16, 4, 7, 13), dim = dim, dprime_prior = prior)
+      expect_warning(
+        fit <- discrim_bayes(method = "samediff", data = c(16, 4, 7, 13),
+                             dim = dim, dprime_prior = prior),
+        "equal perceptual noise"
+      )
+      fit
     }
     mixture <- fit_with(history$prior)
     components <- lapply(history$prior$components, fit_with)

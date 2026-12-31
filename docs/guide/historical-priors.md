@@ -43,7 +43,7 @@ Use one row per completed study, with correct responses, total trials, and the p
     print(prior_ess(history$prior, "Tetrad"))
     ```
 
-Supply a common `method` when the input lacks a protocol column. With mixed histories, pass the new test's method explicitly when evaluating conflict. Counts must satisfy `0 <= correct <= total <= 2147483647` with positive totals. When fewer than three studies are available, the hyperprior has more influence on the heterogeneity estimate and the fit emits a warning. For equal-covariance multidimensional sensitivity (`dim = 2, 3`), restrict histories to `tetrad`, `triangle`, and `duotrio` and keep `dim` identical across `prior_from_history()`, `discrim_bayes()`, `assurance()`, `prior_ess()`, and conflict checks; mismatched historical prior dimensions are rejected automatically ([Equal-covariance sensory dimensions](protocols.md#equal-covariance-sensory-dimensions)).
+Supply a common `method` when the input lacks a protocol column. For mixed histories without a target protocol, pass the new test's method when evaluating conflict. Counts must satisfy `0 <= correct <= total <= 2147483647` with positive totals. When fewer than three studies are available, the hyperprior has more influence on the heterogeneity estimate and the fit emits a warning. For equal-covariance multidimensional sensitivity (`dim = 2, 3`), restrict histories to `tetrad`, `triangle`, and `duotrio` and keep `dim` identical across `prior_from_history()`, `discrim_bayes()`, `assurance()`, `prior_ess()`, and conflict checks; mismatched historical prior dimensions are rejected automatically ([Equal-covariance sensory dimensions](protocols.md#equal-covariance-sensory-dimensions)).
 
 ## How the model pools studies
 
@@ -83,6 +83,101 @@ $$
 The default reference is HalfNormal(1.5). If the analysis prior variance is at least the reference prior variance, the effective size is zero. Otherwise the search checks trial counts in order and interpolates the first time $V_{\rm ref}(n)$ reaches the analysis prior's variance. If no crossing occurs through `n_max`, Python sets `capped` when `return_details=True`, and R sets the `"capped"` attribute. The estimate depends on the protocol, prior, and reference.
 
 The expected local information ratio proposed by [Neuenschwander et al. (2020)](https://doi.org/10.1111/biom.13252) divides prior information by Fisher information. That denominator approaches zero quadratically at chance for Triangle, Tetrad, Duo-trio, and Hexad. The expected ratio can diverge when the prior density and prior information are positive there. Variance matching gives a bounded-window comparison that can be used with those protocols.
+
+
+## Transfer across protocols
+
+An archive and a new test can measure the same product difference with
+different perceptual noise. The d-prime in a protocol is the product signal
+divided by the perceptual standard deviation for that protocol. If Tetrad
+has 20% more noise than Triangle for a product, the same signal that
+produces a Triangle d-prime of 1.20 produces a Tetrad d-prime of 1.00.
+[Ennis (2012), Equation 8](https://doi.org/10.1111/j.1745-459X.2012.00386.x)
+
+A historical prior records its source protocols. Transferring an
+uncalibrated prior across protocols, or using a mixed archive, emits one
+equal-noise warning per fit or planning call. Use `protocol_noise="equal"`
+in Python or `protocol_noise = "equal"` in R when equal noise is a
+deliberate assumption. For a fixed adjustment, give each protocol a
+positive relative standard deviation and set `target_method`. The ratios
+between those values determine the calibration.
+
+```python
+from sensbayes import discrim_bayes, prior_from_history
+
+history = prior_from_history(
+    [(17, 30), (19, 30), (18, 30)],
+    "triangle",
+    target_method="tetrad",
+    protocol_noise={"triangle": 1.0, "tetrad": 1.2},
+    l1_tol=0.1,
+)
+fit = discrim_bayes(18, 31, method="tetrad", dprime_prior=history.prior)
+print(history.evaluate_conflict(18, 31))
+```
+
+```r
+past <- data.frame(correct = c(17, 19, 18), total = 30)
+history <- prior_from_history(
+  past, method = "triangle", target_method = "tetrad",
+  protocol_noise = c(triangle = 1.0, tetrad = 1.2), l1_tol = .1
+)
+fit <- discrim_bayes(18, 31, method = "tetrad", dprime_prior = history$prior)
+prior_conflict(history, 18, 31)
+```
+
+An explicitly targeted prior can only be used with that protocol. The
+conflict check inherits that target when you omit the method. Retarget by
+fitting a new prior from the original archive.
+
+### Estimate relative noise from paired trials
+
+`compare_protocols()` takes reference correct and total counts and target
+correct and total counts for each pair. The two tests within a pair should
+measure the same product difference. Compare within unspecified protocols
+(Duo-Trio, Triangle, Tetrad, Hexad) or within specified-direction AFC
+protocols (2-AFC, 3-AFC); mixing unspecified and specified tests conflates
+perceptual noise with task-structure differences and is not advised. The
+model estimates one shared noise ratio across the pairs. Fit individual
+pairs or groups of comparable products when noise plausibly varies between
+products.
+
+```python
+from sensbayes import compare_protocols
+
+# Ennis (2012), Table 2, Spicy salsa: Triangle then Tetrad.
+calibration = compare_protocols([(62, 132, 59, 132)])
+print(calibration.interpret())
+history = prior_from_history(
+    [(17, 30), (19, 30), (18, 30)], "triangle",
+    protocol_noise=calibration, l1_tol=0.1,
+)
+```
+
+```r
+paired <- data.frame(ref_correct = 62, ref_total = 132,
+                     target_correct = 59, target_total = 132)
+calibration <- compare_protocols(paired)
+interpret(calibration)
+history <- prior_from_history(
+  past, method = "triangle", protocol_noise = calibration, l1_tol = .1
+)
+```
+
+A calibration fit passed to `prior_from_history()` propagates uncertainty
+in the noise ratio. The paired trials determine the ratio posterior. The archive contributes to
+the predicted d-prime. Both languages
+use deterministic quadrature.
+
+`isopower_threshold()` gives the noise ratio at which both protocols have
+equal power at a specified reference d-prime, for the same trial count
+and significance level. It requires the same guessing rate and a
+nonempty one-sided rejection region. At a Triangle d-prime of 1, the
+Triangle-to-Tetrad threshold is about 1.424. The spicy-salsa fit puts
+about 52% probability below that threshold. `asymptotic_isopower_limit()`
+compares the local Pitman efficacies as d-prime approaches zero, giving
+about 1.414 for Triangle to Tetrad. The dashboard's **Compare protocols**
+view compares test efficiency. It uses no paired calibration data.
 
 ## Plan with history
 

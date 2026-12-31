@@ -98,7 +98,13 @@ hierarchical_discrim(correct, total, *, method="triangle", panelist_id=None,
                      re_prior=None, chains=4, tune=1000, draws=2000,
                      target_accept=0.95, random_seed=None, cores=None, dim=1)
 prior_from_history(studies, method=None, *, mu_prior=None, sigma_prior=None,
-                   robust_weight=0.2, robust_prior=None, max_components=3, l1_tol=0.01, dim=1)
+                   robust_weight=0.2, robust_prior=None, max_components=3, l1_tol=0.01, dim=1,
+                   target_method=None, protocol_noise=None)
+compare_protocols(studies, reference="triangle", target="tetrad", *,
+                  dprime_prior=None, log_ratio_prior=None,
+                  ratio_bounds=(0.25, 4.0), dim=1, hdi_prob=0.95)
+isopower_threshold(reference, target, dprime=1.0, dim=1)
+asymptotic_isopower_limit(reference, target, dim=1)
 evaluate_conflict(history, correct, total, method=None, *, dim=None)
 prior_ess(prior, method="tetrad", reference_prior=None, n_max=500, *, dim=1, return_details=False)
 assurance(*, method="triangle", design_prior=1.5, analysis_prior=None, sample_size=None,
@@ -179,7 +185,15 @@ hierarchical_discrim(correct, total, method="triangle", panelist_id=NULL,
                      iter_warmup=1000L, iter_sampling=2000L, parallel_chains=chains,
                      adapt_delta=0.95, seed=NULL, refresh=0L, dim=1L)
 prior_from_history(studies, method=NULL, mu_prior=NULL, sigma_prior=NULL,
-                   robust_weight=0.2, robust_prior=NULL, max_components=3L, l1_tol=0.01, dim=1L)
+                   robust_weight=0.2, robust_prior=NULL, max_components=3L, l1_tol=0.01, dim=1L,
+                   target_method=NULL, protocol_noise=NULL)
+compare_protocols(studies, reference="triangle", target="tetrad",
+                  dprime_prior=NULL, log_ratio_prior=NULL,
+                  ratio_bounds=c(0.25,4), dim=1L, hdi_prob=0.95)
+isopower_threshold(reference, target, dprime=1.0, dim=1L)
+asymptotic_isopower_limit(reference, target, dim=1L)
+prob_noise_below(x, threshold); prob_noise_above(x, threshold)
+prob_target_more_powerful(x, dprime=1.0); effect_ratio_hdi(x, prob=NULL)
 prior_conflict(history, correct, total, method=NULL, dim=NULL)
 prior_ess(prior, method="tetrad", reference_prior=NULL, n_max=500L, dim=1L)
 ranking_bayes(rankings=NULL, counts=NULL, weights=NULL, soft_pmfs=NULL, products=NULL,
@@ -235,7 +249,14 @@ false-call probability at the action standard for a difference or similarity rul
 
 For a historical prior, the `studies` table takes `correct`, `total`, and
 optional `protocol`. Python also accepts row tuples. A mixed-protocol history
-requires an explicit `method` when checking conflict on a new test. Python's
+requires an explicit `method` when checking conflict unless a target was set.
+Cross-protocol transfer with an uncalibrated prior emits one equal-noise warning.
+Set `target_method` and positive per-protocol `protocol_noise` values, or use
+`protocol_noise="equal"` to acknowledge equal noise. For paired calibration,
+supply rows with ref_correct, ref_total, target_correct, target_total. Pass the
+result of `compare_protocols()` as `protocol_noise` to propagate its uncertainty.
+The noise ratio is target divided by reference. The paired studies estimate
+one shared ratio. Use separate fits when it varies by product. Python's
 `prior_ess(..., return_details=True)` exposes `ess` and `capped`. In R, check
 `attr(size, "capped")`.
 

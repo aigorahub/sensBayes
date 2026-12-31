@@ -3,7 +3,7 @@
 #' Describe the fitted result, its uncertainty, and any sampling problems.
 #' Set the smallest actionable difference before reading the result.
 #'
-#' @param x A fitted discrimination or ranking result, historical prior, or
+#' @param x A fitted discrimination or ranking result, protocol calibration, historical prior, or
 #'   prior conflict result.
 #' @param delta A finite positive action standard on the d-prime scale, used
 #'   for discrimination results. The default is 1 d-prime.
@@ -256,8 +256,11 @@ interpret.sensbayes_fit <- function(x, delta = NULL, prob = NULL, ...) {
 interpret.sensbayes_historical_prior <- function(x, delta = NULL, prob = NULL, ...) {
   .interpret_prob(prob)
   methods <- unique(x$studies$protocol)
-  if (length(methods) == 1L) {
-    size <- prior_ess(x$prior, methods, dim = if (is.null(x$dim)) 1L else x$dim)
+  method <- x$target_method
+  if (is.null(method) && length(methods) == 1L) method <- methods[[1L]]
+  if (!is.null(method)) {
+    size <- .prior_ess(x$prior, method, prior_half_normal(), 500L,
+                       if (is.null(x$dim)) 1L else x$dim)
     qualifier <- if (isTRUE(attr(size, "capped"))) "at least" else "about"
     size_text <- sprintf("Its prior effective size is %s %.3g trials.", qualifier, size)
   } else {
@@ -553,4 +556,29 @@ interpret.sensbayes_ratings_mle <- function(x, delta = NULL, prob = NULL, ...) {
     text <- paste(text, "The weights make this a weighted pseudo-likelihood fit.")
   }
   text
+}
+
+#' @rdname interpret
+#' @export
+interpret.sensbayes_protocol_noise <- function(x, delta = NULL, prob = NULL, ...) {
+  .interpret_prob(prob)
+  dprime <- if (is.null(delta)) 1 else delta
+  label <- c(twoafc = "2-AFC", threeafc = "3-AFC", duotrio = "duo-trio",
+             triangle = "triangle", tetrad = "tetrad", hexad = "hexad")
+  low_high <- hdi(x)
+  power <- prob_target_more_powerful(x, dprime)
+  message <- sprintf(
+    paste("The estimated noise with %s is %.3g times the noise with %s.",
+          "The %s credible interval is %.3g to %.3g."),
+    label[[x$target]], x$median, label[[x$reference]],
+    .interpret_interval_percent(x$hdi_prob), low_high[1L], low_high[2L]
+  )
+  if (!is.null(power)) {
+    message <- paste(message, sprintf(
+      paste("At a reference d-prime of %g, the estimated chance that %s has",
+            "higher power at the same trial count is %s."),
+      dprime, label[[x$target]], .interpret_percent(power)
+    ))
+  }
+  message
 }
