@@ -171,3 +171,24 @@ test_that("plot shades the active side of the gapped 2-AC HDI edge", {
   expect_no_warning(render(fit))
   expect_equal(max(polygon$y[polygon$x == -2]), edge[1L], tolerance = 1e-12)
 })
+
+test_that("print.sensbayes_fit reads diagnostics$divergences or legacy num_divergent", {
+  mk_fit <- function(diag) {
+    structure(
+      list(
+        protocol = "triangle",
+        dim = 1L,
+        engine = "stan",
+        is_hierarchical = TRUE,
+        scalar_params = c("dprime_pop"),
+        draws = data.frame(dprime_pop = c(0.8, 1.0, 1.2, 1.4)),
+        diagnostics = diag
+      ),
+      class = "sensbayes_fit"
+    )
+  }
+  out_div <- capture.output(print(mk_fit(list(divergences = 3L, max_rhat = 1.0012))))
+  expect_true(any(grepl("divergences = 3, max_rhat = 1\\.0012", out_div)))
+  out_legacy <- capture.output(print(mk_fit(list(num_divergent = 2L, max_rhat = 1.0034))))
+  expect_true(any(grepl("divergences = 2, max_rhat = 1\\.0034", out_legacy)))
+})

@@ -304,9 +304,10 @@ print.sensbayes_fit <- function(x, ...) {
   dimension <- if (isTRUE(x$dim > 1L)) sprintf(", dim = %d", x$dim) else ""
   cat(sprintf("sensbayes_fit(protocol = '%s', engine = '%s'%s)\n", x$protocol, x$engine, dimension))
   if (isTRUE(x$is_hierarchical)) {
+    div_val <- if (!is.null(x$diagnostics$divergences)) x$diagnostics$divergences else x$diagnostics$num_divergent
     cat(sprintf(
       "  divergences = %d, max_rhat = %.4f\n",
-      x$diagnostics$num_divergent,
+      div_val,
       x$diagnostics$max_rhat
     ))
   }

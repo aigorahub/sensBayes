@@ -1257,7 +1257,8 @@ ranking_probs <- function(mu, r = NULL, products = NULL,
   diagnostics <- list(summary_table = diag, max_rhat = max_rhat, max_rhat_all = max_rhat,
                       n_chains = chains,
                       min_ess_bulk = .safe_min_r(diag$ess_bulk), min_ess_tail = .safe_min_r(diag$ess_tail),
-                      divergences = divergence, compile_sec = compile_sec, sample_sec = sample_sec)
+                      divergences = divergence, num_divergent = divergence,
+                      compile_sec = compile_sec, sample_sec = sample_sec)
   rank <- t(vapply(seq_len(n), function(j) order(mu[j, ], decreasing = TRUE), integer(m)))
   .ranking_report(data, mu, rep(1/n, n), rank, delta, prob, "cmdstan",
                   steps = steps, diagnostics = diagnostics, tau = tau, subject = subject)
