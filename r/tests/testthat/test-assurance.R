@@ -44,6 +44,7 @@ test_that("assurance rejects unresolved atoms and preserves the mass of narrow a
 })
 
 test_that("assurance reports disconnection only for the selected width row", {
+  skip_on_cran()
   for (case in list(list("triangle", 4L, .36117114514, 25L),
                     list("tetrad", 6L, .51070487729, 12L))) {
     options <- list(method = case[[1L]], criterion = "hdi_width", max_hdi_width = 2,

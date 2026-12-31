@@ -33,7 +33,7 @@ $$\Psi(d') = \sum_{k=0}^{32} c_k\, T_k(t), \qquad t = \frac{2 d' - 8}{8} \in [-1
 
 $$\log\bigl(1 - \Psi(d')\bigr) = \log(1 - p_{\max}) - \lambda\,(d' - 8), \qquad \Psi(d') = 1 - (1 - p_{\max}) e^{-\lambda (d' - 8)}$$
 
-Because the surrogate is pure arithmetic (no numerical inner quadrature inside the likelihood), it differentiates cleanly across **Numba**, **PyTensor / nutpie**, **JAX / NumPyro**, **Stan**, and **pure base R**, guaranteeing exact cross-language agreement while keeping `log(1 - Psi(d'))` finite even at extreme $d'$.
+Because the surrogate is pure arithmetic (no numerical inner quadrature inside the likelihood), it differentiates cleanly across **Numba**, **PyTensor / nutpie**, **JAX / NumPyro**, **Stan**, and **pure R**, guaranteeing exact cross-language agreement while keeping `log(1 - Psi(d'))` finite even at extreme $d'$.
 
 ### Evaluating psychometric functions directly
 

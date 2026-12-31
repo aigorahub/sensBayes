@@ -8,8 +8,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [0.4.1] - 2026-12-30
 
 - Protocol comparisons and historical fits warn when they mix unspecified and specified-direction tests. Historical fits report calibration uncertainty only when it was propagated.
-- Historical diagnostics use stronger conflict thresholds and flag rises in reference variance during the prior effective-size scan.
-- Python and R can choose an assurance target that holds through the end of the search. R now exposes `assurance()` for scripted use.
+- Historical diagnostics recalibrate conflict thresholds (`BF >= 3` or `p < 0.05` for mild, `BF >= 10` or `p < 0.01` for strong) and flag rises in reference variance during the prior effective-size scan.
+- Python and R can choose an assurance target that holds through the end of the search (`require_stable`), resolve narrow mixture design priors cleanly (rejecting unresolved atoms), and warn on disconnected HDI-width regions only for the selected sample size. R now exposes `assurance()` for scripted use.
 - Two-dimensional count validation agrees across languages. Weighted ratings fits warn how weights affect credible intervals, and native NumPyro ranking reports sampling time.
 
 ## [0.4.0] - 2026-12-30
@@ -93,7 +93,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     - Interactive Plotly posterior visualizations (`plot_posterior` / `BayesDiscrimResult.plot()`) and lazy ArviZ export (`to_arviz()`)
     - Lazily imported Tier 2 hierarchical panelist modeling (`hierarchical_discrim`) with PyMC 6 (`nutpie` Rust NUTS and `numpyro` JAX samplers) and native NumPyro (JAX `float64`) backends
 - Standalone R **`sensBayes`** package (`r/`):
-    - Vectorized pure base-R Tier 1 adaptive quadrature (`discrim_bayes`) with no C++ compiler required
+    - Vectorized pure-R Tier 1 adaptive quadrature (`discrim_bayes`) with no C++ compiler required
     - S3 methods (`summary`, `print`, `hdi`, `prob_similar`, `prob_different`, `plot` with `ggplot2` or base-R fallback)
     - Lazily loaded Tier 2 Stan hierarchical modeling (`hierarchical_discrim`) via `cmdstanr`
 - Reproducible 4-way cross-language hierarchical MCMC benchmarks (`benchmarks/`) verifying convergence, 3-SD ground-truth recovery, and pairwise combined-MCSE parity across PyMC (`nutpie`), PyMC (`numpyro`), native NumPyro, and Stan (`cmdstanr`)

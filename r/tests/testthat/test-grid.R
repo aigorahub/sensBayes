@@ -516,7 +516,8 @@ test_that("two-dimensional count arguments match the Python conventions", {
     }
   }
   expect_error(discrim_bayes(method = "anota", data = c(5, 10, 2, 12)), "named counts")
-  for (dim in 1:2) {
+  dims <- if (identical(Sys.getenv("NOT_CRAN"), "true")) 1:2 else 1L
+  for (dim in dims) {
     named <- discrim_bayes(method = "samediff", nsamesame = 16L, ndiffsame = 4L,
                           nsamediff = 7L, ndiffdiff = 13L, dim = dim)
     vector <- discrim_bayes(method = "samediff", data = c(16L, 4L, 7L, 13L), dim = dim)

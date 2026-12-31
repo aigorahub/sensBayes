@@ -37,7 +37,7 @@ to open the URL yourself. Extra arguments pass to `shiny::runApp()`.
 
 ### `discrim_bayes()`
 
-Exact deterministic Bayesian inference (Tier 1) via vectorized pure base-R mode-centered adaptive composite Gauss-Legendre quadrature (no MCMC or C++ toolchain required).
+Exact deterministic Bayesian inference (Tier 1) via vectorized pure-R mode-centered adaptive composite Gauss-Legendre quadrature (imports `jsonlite` and `posterior`; no MCMC or C++ toolchain required).
 
 ```r
 discrim_bayes(

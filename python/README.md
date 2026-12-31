@@ -8,8 +8,10 @@ with PyMC or NumPyro.
 
 ## Start with your study
 
-After installing the dashboard extra, enter `sensbayes-dashboard` in a terminal.
-For R and Shiny, the other launcher is `sensBayes::run_app()`.
+Try all seven workflows in your browser with no installation at
+[sensbayes.aigora.ai](https://sensbayes.aigora.ai) (for built-in presets or
+non-confidential data). For confidential studies, install the dashboard extra
+and enter `sensbayes-dashboard` in a terminal, or run `sensBayes::run_app()` in R.
 [Dashboard guide](https://aigorahub.github.io/sensBayes/guide/dashboards/)
 
 If you use an assistant, share [llms.txt](https://aigorahub.github.io/sensBayes/llms.txt)
@@ -41,8 +43,9 @@ pip install "sensbayes[bayes] @ git+https://github.com/aigorahub/sensBayes.git#s
 Core installation supports exact quadrature across one- and multidimensional
 discrimination protocols (`dim = 1, 2, 3` for Tetrad, Triangle, Duo-Trio, and
 Same-Different), posterior summaries, historical meta-analytic-predictive (MAP)
-borrowing, ordered-category ratings MLE, ranking, and Bayesian sample-size
-planning.
+borrowing, paired protocol noise calibration (`compare_protocols()`),
+ordered-category ratings MLE, ranking, and exact discrete Bayesian `assurance()`
+planning (with first-crossing and `require_stable=True` horizon checks).
 [Protocol rules and multidimensional models](https://aigorahub.github.io/sensBayes/guide/protocols/#equal-covariance-sensory-dimensions)
 
 ```python
