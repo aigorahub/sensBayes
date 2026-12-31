@@ -532,20 +532,20 @@ test_that("calibration handles extreme priors, boundary peaks, gaps, isopower sw
   rule <- sensBayes:::.calibration_rule(narrow_fit)
   expect_equal(sum(rule$w * exp(rule$x)), narrow_fit$mean, tolerance = 1e-6)
 
-  expect_error(
-    compare_protocols(
-      probe,
-      log_ratio_prior = prior_mixture(list(prior_uniform(-1, 1), prior_uniform(0, 1e-16)), c(0.5, 0.5))
-    ),
-    "unresolved"
-  )
-  expect_error(
-    compare_protocols(
-      probe,
-      dprime_prior = prior_mixture(list(prior_uniform(0, 3), prior_uniform(1, 1 + 1e-15)), c(0.5, 0.5))
-    ),
-    "unresolved"
-  )
+  for (bad_lp in list(
+    prior_mixture(list(prior_uniform(-1, 1), prior_uniform(0, 1e-16)), c(0.5, 0.5)),
+    prior_normal(0, 1e-17),
+    prior_mixture(list(prior_uniform(-1, 1), prior_normal(0, 1e-17)), c(0.5, 0.5))
+  )) {
+    expect_error(compare_protocols(probe, log_ratio_prior = bad_lp), "unresolved")
+  }
+  for (bad_dp in list(
+    prior_mixture(list(prior_uniform(0, 3), prior_uniform(1, 1 + 1e-15)), c(0.5, 0.5)),
+    prior_mixture(list(prior_uniform(0, 3), prior_truncated_normal(1, 1e-17, lower = 0)), c(0.5, 0.5)),
+    prior_half_normal(1e-17)
+  )) {
+    expect_error(compare_protocols(probe, dprime_prior = bad_dp), "unresolved")
+  }
 })
 
 test_that("isopower thresholds and Pitman limits handle extreme small effects cleanly", {

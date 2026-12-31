@@ -976,8 +976,14 @@ asymptotic_isopower_limit <- function(reference, target, dim = 1L) {
   (b[2L] / a[2L])^(1 / a[1L])
 }
 
-.validate_resolved_atoms <- function(prior, bounds, label) {
+.validate_resolved_atoms <- function(prior, bounds, label, base_edges = numeric()) {
   gl <- .historical_gl(32L)$x
+  merged <- .prior_merge_edges(c(bounds, base_edges, .prior_support_edges(prior, bounds)))
+  if (length(merged) < 2L || any(diff(merged) <= 0)) {
+    stop(sprintf("%s contains an unresolved component at float64 resolution.", label), call. = FALSE)
+  }
+  grid <- .history_nodes(merged, 32L)
+  log_w <- log(grid$w)
   for (atom in .prior_atoms(prior)$components) {
     clipped <- .prior_clip(atom, bounds)
     if (clipped[2L] <= clipped[1L]) next
@@ -988,6 +994,31 @@ asymptotic_isopower_limit <- function(reference, target, dim = 1L) {
     }
     nodes <- 0.5 * (a + b) + 0.5 * (b - a) * gl
     if (!(a < nodes[1L] && nodes[length(nodes)] < b && all(diff(nodes) > 0))) {
+      stop(sprintf("%s contains an unresolved component at float64 resolution.", label), call. = FALSE)
+    }
+    if (atom$family != "uniform") {
+      loc <- .prior_location(atom)
+      center <- min(max(loc, a), b)
+      dist <- abs(loc - center)
+      eff_scale <- if (!is.finite(dist)) {
+        0
+      } else if (dist <= atom$scale) {
+        atom$scale
+      } else {
+        atom$scale * (atom$scale / dist)
+      }
+      if (!is.finite(eff_scale) || eff_scale <= 16 * .Machine$double.eps * max(1, abs(center))) {
+        stop(sprintf("%s contains an unresolved component at float64 resolution.", label), call. = FALSE)
+      }
+    }
+    mass_parts <- .prior_interval_mass_parts(atom, a, b)
+    log_pdf <- .prior_cond_logpdf(grid$x, atom, c(a, b), mass_parts)
+    active <- is.finite(log_pdf)
+    if (!any(active)) {
+      stop(sprintf("%s contains an unresolved component at float64 resolution.", label), call. = FALSE)
+    }
+    mass <- exp(.prior_logsumexp(log_w[active] + log_pdf[active]))
+    if (!is.finite(mass) || abs(mass - 1) > 1e-4) {
       stop(sprintf("%s contains an unresolved component at float64 resolution.", label), call. = FALSE)
     }
   }
@@ -1222,8 +1253,8 @@ compare_protocols <- function(studies, reference = "triangle", target = "tetrad"
   if (!inherits(lp, "sensbayes_prior") || !is.finite(.prior_log_mass_inside(lp, bounds[1L], bounds[2L]))) {
     stop("log_ratio_prior must have positive mass within ratio_bounds.", call. = FALSE)
   }
-  .validate_resolved_atoms(dp, c(0, 8), "dprime_prior")
-  .validate_resolved_atoms(lp, bounds, "log_ratio_prior")
+  .validate_resolved_atoms(dp, c(0, 8), "dprime_prior", .history_d_edges)
+  .validate_resolved_atoms(lp, bounds, "log_ratio_prior", seq(bounds[1L], bounds[2L], length.out = 17L))
   if (!length(.prior_support_segments(dp, c(0, 8)))) {
     stop("dprime_prior support on [0, 8] is unresolved at float64 resolution.", call. = FALSE)
   }

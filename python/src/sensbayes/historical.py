@@ -1442,8 +1442,21 @@ def _paired_counts(
     return tuple(parsed)
 
 
-def _validate_resolved_atoms(prior: Prior, lo: float, hi: float, label: str) -> None:
+def _validate_resolved_atoms(
+    prior: Prior,
+    lo: float,
+    hi: float,
+    label: str,
+    base_edges: Sequence[float] | FloatArray = (),
+) -> None:
     eps = float(np.finfo(float).eps)
+    merged = _merge_edges([lo, hi, *base_edges, *_prior_panel_edges(prior, lo, hi)])
+    if len(merged) < 2 or not bool(np.all(np.diff(merged) > 0)):
+        raise ValueError(
+            f"{label} contains an unresolved component at float64 resolution"
+        )
+    gx, gw = _composite_nodes(merged, _GL32_X, _GL32_W)
+    log_gw = np.log(gw)
     for atom, _ in prior._atoms():
         a, b = atom._clip(lo, hi)
         if b <= a:
@@ -1454,6 +1467,37 @@ def _validate_resolved_atoms(prior: Prior, lo: float, hi: float, label: str) -> 
             )
         nodes = 0.5 * (a + b) + 0.5 * (b - a) * _GL32_X
         if not (a < nodes[0] and nodes[-1] < b and bool(np.all(np.diff(nodes) > 0))):
+            raise ValueError(
+                f"{label} contains an unresolved component at float64 resolution"
+            )
+        if atom.family != "uniform":
+            loc = 0.0 if atom.family == "half_normal" else atom.loc
+            center = min(max(loc, a), b)
+            dist = abs(loc - center)
+            eff_scale = (
+                0.0
+                if not math.isfinite(dist)
+                else (
+                    atom.scale
+                    if dist <= atom.scale
+                    else atom.scale * (atom.scale / dist)
+                )
+            )
+            if not math.isfinite(eff_scale) or eff_scale <= 16.0 * eps * max(
+                1.0, abs(center)
+            ):
+                raise ValueError(
+                    f"{label} contains an unresolved component at float64 resolution"
+                )
+        z_m, rem_m = atom._interval_mass_parts(a, b)
+        log_pdf = _cond_logpdf(atom, gx, a, b, z_m, rem_m)
+        active = np.isfinite(log_pdf)
+        if not bool(np.any(active)):
+            raise ValueError(
+                f"{label} contains an unresolved component at float64 resolution"
+            )
+        mass = float(np.exp(special.logsumexp(log_gw[active] + log_pdf[active])))
+        if not math.isfinite(mass) or abs(mass - 1.0) > 1e-4:
             raise ValueError(
                 f"{label} contains an unresolved component at float64 resolution"
             )
@@ -1713,8 +1757,8 @@ def compare_protocols(
         )
     if not math.isfinite(lp._log_mass_inside(lo, hi)):
         raise ValueError("log_ratio_prior must have positive mass within ratio_bounds")
-    _validate_resolved_atoms(dp, 0.0, 8.0, "dprime_prior")
-    _validate_resolved_atoms(lp, lo, hi, "log_ratio_prior")
+    _validate_resolved_atoms(dp, 0.0, 8.0, "dprime_prior", _D_EDGES)
+    _validate_resolved_atoms(lp, lo, hi, "log_ratio_prior", np.linspace(lo, hi, 17))
     if not _support_segments(dp, 0.0, 8.0):
         raise ValueError("dprime_prior support on [0, 8] is unresolved at float64")
     lp_segments = _support_segments(lp, lo, hi)

@@ -529,9 +529,13 @@ def _prior_panel_edges(prior: Prior, lo: float, hi: float) -> list[float]:
             continue
         edges.extend((a, b))
         if component.family != "uniform":
-            center = min(max(component.loc, a), b)
-            scale = component.scale / max(
-                1.0, abs(component.loc - center) / component.scale
+            loc = 0.0 if component.family == "half_normal" else component.loc
+            center = min(max(loc, a), b)
+            dist = abs(loc - center)
+            scale = (
+                component.scale
+                if dist <= component.scale
+                else component.scale * (component.scale / dist)
             )
             edges.extend(
                 min(max(center + mul * scale, a), b)

@@ -391,7 +391,8 @@ prior_mixture <- function(components, weights) {
     if (atom$family != "uniform") {
       loc <- .prior_location(atom)
       center <- min(max(loc, clipped[1L]), clipped[2L])
-      scale <- atom$scale / max(1, abs(loc - center) / atom$scale)
+      dist <- abs(loc - center)
+      scale <- if (dist <= atom$scale) atom$scale else atom$scale * (atom$scale / dist)
       edges <- c(edges, pmin(clipped[2L], pmax(clipped[1L],
         center + c(-40, -9, -2.5, 0, 2.5, 9, 40) * scale)))
     }

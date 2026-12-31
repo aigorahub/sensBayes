@@ -848,9 +848,7 @@ def test_target_only_archive_keeps_the_fixed_predictive_fit():
 
 def test_calibration_extreme_priors_boundaries_gaps_and_isopower_switch():
     probe = [(59, 124, 65, 124)]
-    shifted = compare_protocols(
-        probe, dprime_prior=Prior.truncated_normal(1e20, 1e10)
-    )
+    shifted = compare_protocols(probe, dprime_prior=Prior.truncated_normal(1e20, 1e10))
     assert shifted.log_marginal_likelihood == pytest.approx(-14.03347288, abs=1e-6)
 
     boundary = compare_protocols(
@@ -858,9 +856,7 @@ def test_calibration_extreme_priors_boundaries_gaps_and_isopower_switch():
         dprime_prior=Prior.uniform(0.0, 0.4),
         log_ratio_prior=Prior.uniform(-0.5, 0.5),
     )
-    assert boundary.log_marginal_likelihood == pytest.approx(
-        -2039820.49854, abs=1e-4
-    )
+    assert boundary.log_marginal_likelihood == pytest.approx(-2039820.49854, abs=1e-4)
 
     partial = compare_protocols(probe, log_ratio_prior=Prior.uniform(-1.0, 0.0))
     assert math.isfinite(partial.log_marginal_likelihood)
@@ -914,8 +910,8 @@ def test_calibration_extreme_priors_boundaries_gaps_and_isopower_switch():
             l1_tol=0.5,
         )
 
-    # Astra R2 blockers: narrow panel transfer, unresolved narrow atoms,
-    # tiny-dpower factoring, strict one-sided continuity, and pickling.
+    # Narrow panel transfer, unresolved narrow atoms, tiny-dprime factoring,
+    # one-sided continuity, and pickling.
     import copy
     import pickle
 
@@ -934,20 +930,27 @@ def test_calibration_extreme_priors_boundaries_gaps_and_isopower_switch():
     )
     assert copy.deepcopy(narrow_fit).mean == pytest.approx(narrow_fit.mean, abs=1e-15)
 
-    with pytest.raises(ValueError, match="unresolved"):
-        compare_protocols(
-            probe,
-            log_ratio_prior=Prior.mixture(
-                [Prior.uniform(-1.0, 1.0), Prior.uniform(0.0, 1e-16)], [0.5, 0.5]
-            ),
-        )
-    with pytest.raises(ValueError, match="unresolved"):
-        compare_protocols(
-            probe,
-            dprime_prior=Prior.mixture(
-                [Prior.uniform(0.0, 3.0), Prior.uniform(1.0, 1.0 + 1e-15)], [0.5, 0.5]
-            ),
-        )
+    for bad_lp in (
+        Prior.mixture(
+            [Prior.uniform(-1.0, 1.0), Prior.uniform(0.0, 1e-16)], [0.5, 0.5]
+        ),
+        Prior.normal(0.0, 1e-17),
+        Prior.mixture([Prior.uniform(-1.0, 1.0), Prior.normal(0.0, 1e-17)], [0.5, 0.5]),
+    ):
+        with pytest.raises(ValueError, match="unresolved"):
+            compare_protocols(probe, log_ratio_prior=bad_lp)
+    for bad_dp in (
+        Prior.mixture(
+            [Prior.uniform(0.0, 3.0), Prior.uniform(1.0, 1.0 + 1e-15)], [0.5, 0.5]
+        ),
+        Prior.mixture(
+            [Prior.uniform(0.0, 3.0), Prior.truncated_normal(1.0, 1e-17, lower=0.0)],
+            [0.5, 0.5],
+        ),
+        Prior.half_normal(1e-17),
+    ):
+        with pytest.raises(ValueError, match="unresolved"):
+            compare_protocols(probe, dprime_prior=bad_dp)
 
     assert isopower_threshold("triangle", "tetrad", 1e-180) == pytest.approx(
         math.sqrt(2.0), rel=1e-14
