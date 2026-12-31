@@ -15,27 +15,24 @@
 
 ### Try it in your browser
 
-Open the public web calculator at [sensbayes.aigora.ai](https://sensbayes.aigora.ai) to explore all seven workflows with built-in presets or non-confidential study uploads, with no installation required. For confidential studies, run one of the local dashboards below.
+Open the public web calculator at [sensbayes.aigora.ai](https://sensbayes.aigora.ai) to try all seven workflows with built-in presets or non-confidential study uploads, with no installation required. For confidential studies, run one of the local dashboards on your own computer.
 
 ### Open the local dashboard
 
-After [installation](#installation), run one command and enter your counts in the browser.
+After [installation](#installation), run one command and enter your counts in the browser:
 
-- Run `sensbayes-dashboard` in a Python terminal.
-- Run `sensBayes::run_app()` in the R console.
+- Python: `sensbayes-dashboard`
+- R: `sensBayes::run_app()`
 
-The dashboard runs on your computer. [Dashboard guide](docs/guide/dashboards.md)
+Both dashboards run locally on loopback and pair classical tests with Bayesian summaries. [Dashboard guide](https://aigorahub.github.io/sensBayes/guide/dashboards/)
 
 ### Use an AI assistant
 
-Share [llms.txt](llms.txt) or ask your coding assistant to read the
-[bundled skill](skills/sensbayes/SKILL.md). Use the [full reference](llms-full.txt)
-for exact argument names and example scripts.
+Share [llms.txt](llms.txt) or point your coding assistant at the [bundled skill](skills/sensbayes/SKILL.md). Use the [full reference](llms-full.txt) for exact argument names and example scripts.
 
 ### Run a short script
 
-The example uses a triangle test with 18 correct answers out of 30. Replace
-the counts and set `delta` to the smallest d-prime that matters to your decision.
+The example below evaluates a triangle test with 18 correct answers out of 30. Replace the counts and set `delta` to the smallest d-prime that matters to your decision.
 
 ```python
 from sensbayes import discrim_bayes, interpret
@@ -51,53 +48,17 @@ fit <- discrim_bayes(18, 30, method = "triangle")
 cat(interpret(fit, delta = 1), "\n")
 ```
 
-## Overview
-
-`sensBayes` provides Bayesian sensory discrimination, conflict-aware historical borrowing, ordered-category ratings, and Thurstonian ranking analysis in Python and R, with side-by-side Bayesian and frequentist interactive dashboards. Both packages share the same psychometric functions and exact ranking normalizer.
-
-- **`shared/`**: Generator (`generate_surrogates.py`) producing degree-32 Chebyshev surrogates for one sensory dimension and degree-56 surrogates for dimensions 2 and 3 (`chebyshev_coeffs.json`, max error `< 3e-13` on $d' \in [0, 8]$ with $C^1$-smooth exponential tails above $d' = 8$) and cross-language validation fixtures (`test_cases.json`).
-- **`python/`**: Ships **`sensbayes`**:
-  - **Tier 1 (`discrim_bayes`, `assurance`):** Numba-accelerated mode-centered adaptive composite Gauss-Legendre quadrature with **zero MCMC dependencies**, `< 1e-4` accuracy (verified up to $n = 10{,}000$, including skewed 2D ridges and bounded priors), and **`< 1 ms` warmed `discrim_bayes()` runtime** across all 9 protocols (six 1D + three 2D), plus exact discrete Bayesian `assurance()`.
-  - **Tier 2 (`hierarchical_discrim`):** Non-centered hierarchical panelist modeling on two optional, lazily imported backends: **PyMC 6** (`nutpie` Rust NUTS and `numpyro` JAX samplers) and **native NumPyro** (JAX `float64`).
-- **`r/`**: Standalone R package **`sensBayes`**:
-  - **Tier 1 (`discrim_bayes`):** Vectorized pure base-R mode-centered adaptive quadrature with **no C++ toolchain required** (`1.7-4.1 ms` warmed on typical unreplicated designs across all 9 protocols).
-  - **Tier 2 (`hierarchical_discrim`):** Identical non-centered hierarchical model in **Stan** via `cmdstanr` (strictly in `Suggests`, loaded lazily).
-- **`benchmarks/`**: Reproducible 4-way cross-language hierarchical MCMC benchmarks comparing PyMC 6 (`nutpie`), PyMC 6 (`numpyro`), native NumPyro (JAX), and Stan (`cmdstanr`).
-
 ---
 
-## Ordered-category ratings
+## What sensBayes covers
 
-`ratings_mle()`, `ratings_bayes()`, and `hierarchical_ratings_bayes()` analyze products evaluated on standard ordered rating scales (such as 5- or 9-point hedonic or intensity scales) and Just-About-Right (JAR) or Relative-to-Reference scales on the common Thurstonian $d'$ scale. Both Python and R support exact analytical gradients and observed Fisher information, separation diagnostics, weighted `soft_pmfs`, and non-centered hierarchical subject scale-usage intercepts. [Ordered-category ratings guide](docs/guide/ratings.md)
+`sensBayes` brings sensory difference tests, historical borrowing, ordered-category ratings, and rankings onto a single Thurstonian d-prime scale in both Python (`sensbayes`) and R (`sensBayes`). Both packages share the same psychometric tables and exact ranking normalizer, with cross-language numerical parity checks.
 
-## Bayesian ranking
-
-`ranking_bayes()` estimates product locations, pairwise differences, and rank probabilities from complete rankings of each presented block. It accepts weighted ranking PMFs alongside hard observations. Use `hierarchical_ranking_bayes()` to estimate between-subject variation. For aggregate maximum likelihood estimates and confidence intervals, use `ranking_mle()` in Python or R. [Ranking guide](docs/guide/ranking.md)
-
-## Monorepo structure
-
-```text
-sensBayes/
-├── shared/
-│   ├── generate_surrogates.py   # Computes Chebyshev coeffs + exact reference posteriors
-│   ├── chebyshev_coeffs.json    # Shared degree-32 (dim 1), degree-56 (dim 2/3) and C1 tails
-│   └── test_cases.json          # Shared 1D/2D & hierarchical cross-language fixtures
-├── python/
-│   ├── pyproject.toml           # sensbayes 0.4.0 (Python >=3.12,<3.15)
-│   ├── src/sensbayes/           # Tier 1 quadrature, assurance, plots, lazy Tier 2 backends
-│   └── tests/                   # Quadrature, model, and backend tests
-├── r/
-│   ├── DESCRIPTION              # Standalone R package (cmdstanr in Suggests)
-│   ├── R/                       # Pure-R surrogates, priors, Tier 1 quadrature, S3, Tier 2 Stan
-│   ├── inst/extdata/            # Byte-identical chebyshev_coeffs.json
-│   ├── inst/stan/               # hierarchical_discrim.stan
-│   └── tests/testthat/          # testthat suite (Stan oracle, hierarchical fits, Shiny dashboard)
-└── benchmarks/
-    ├── run_python.py            # Isolated subprocess runner (PyMC nutpie/numpyro + NumPyro)
-    ├── run_r.R                  # Stan (cmdstanr) runner
-    ├── compare_all.py           # Enforces convergence, 3-SD recovery & combined-MCSE parity
-    └── results.md               # Verified 4-way benchmark table
-```
+- **Unreplicated discrimination and sample-size planning (`discrim_bayes`, `assurance`):** Deterministic adaptive quadrature across all nine forced-choice and criterion protocols, plus equal-covariance multidimensional models (`dim = 1, 2, 3`) for Tetrad, Triangle, Duo-Trio, and Same-Different. Typical warmed `dim = 1` `discrim_bayes()` fits run in under 1 ms in Python and 1 to 4 ms in pure R with no MCMC or C++ compiler required. For the six one-dimensional forced-choice protocols (and `dim = 2, 3` where multidimensional links exist), `assurance()` plans exact discrete sample sizes in both Python and R, with first-crossing and stable-horizon (`require_stable`) search.
+- **Historical borrowing and protocol calibration (`prior_from_history`, `compare_protocols`):** Builds conflict-aware robust meta-analytic-predictive (MAP) priors from past studies, tracks source and target protocols, checks prior-data conflict (`evaluate_conflict()` / `prior_conflict()`), estimates trial-equivalent prior size (`prior_ess()`), calibrates perceptual noise ratios across paired same-family studies, and computes finite and local isopower thresholds (`isopower_threshold()`, `asymptotic_isopower_limit()`). [Historical prior guide](https://aigorahub.github.io/sensBayes/guide/historical-priors/)
+- **Replicated panels (`hierarchical_discrim`):** Fits an identical non-centered hierarchical panelist model (with optional session, batch, and product-pair effects) using optional, lazily imported MCMC backends: PyMC 6 (`nutpie` or `numpyro`) and native NumPyro in Python, or Stan (`cmdstanr`) in R.
+- **Ordered-category ratings (`ratings_mle`, `ratings_bayes`, `hierarchical_ratings_bayes`):** Analyzes standard hedonic or intensity scales and Just-About-Right (JAR) or Relative-to-Reference scales with analytical gradients, observed Fisher information, separation diagnostics, weighted `soft_pmfs`, and hierarchical subject scale-usage intercepts. [Ordered-category ratings guide](https://aigorahub.github.io/sensBayes/guide/ratings/)
+- **Thurstonian ranking (`ranking_mle`, `ranking_bayes`, `hierarchical_ranking_bayes`):** Estimates product locations, pairwise differences, and rank probabilities from complete or incomplete-block rankings with rank-induced dependencies and optional weighted ranking PMFs. Two- and three-product equal-dependency aggregate fits run deterministically without MCMC. [Ranking guide](https://aigorahub.github.io/sensBayes/guide/ranking/)
 
 ---
 
@@ -105,33 +66,39 @@ sensBayes/
 
 ### Python (`sensbayes`)
 
-Install directly from GitHub (or from a local checkout):
+Install from PyPI (Python `>=3.12,<3.15`):
 
 ```bash
-# Direct install from GitHub
-pip install "git+https://github.com/aigorahub/sensBayes.git#subdirectory=python"
-pip install "sensbayes[dashboard] @ git+https://github.com/aigorahub/sensBayes.git#subdirectory=python"
-pip install "sensbayes[bayes] @ git+https://github.com/aigorahub/sensBayes.git#subdirectory=python"
+# Core package: exact quadrature, historical borrowing, assurance, ratings MLE, ranking (no MCMC deps)
+pip install sensbayes
 
-# Or from a local checkout
-pip install ./python
-pip install "./python[bayes]"  # Both Tier 2 backends
+# Local Streamlit dashboard
+pip install "sensbayes[dashboard]"
+
+# Optional Tier 2 MCMC backends (PyMC + nutpie and/or native NumPyro)
+pip install "sensbayes[bayes]"
+# Or pick one backend: "sensbayes[bayes-pymc]" or "sensbayes[bayes-numpyro]"
 ```
 
-Once published on PyPI, you can also install with `pip install sensbayes`, `pip install "sensbayes[dashboard]"`, or `pip install "sensbayes[bayes]"` (`bayes-pymc`, `bayes-numpyro`, `static-plots`).
+You can also install directly from GitHub or a local checkout:
 
-Importing `sensbayes` loads the core package. Hierarchical backends load when requested.
+```bash
+pip install "git+https://github.com/aigorahub/sensBayes.git#subdirectory=python"
+pip install "./python[bayes]"
+```
+
+Importing `sensbayes` loads only the core package. Optional MCMC libraries are imported only when you call a sampling function.
 
 ### R (`sensBayes`)
 
-Tier 1 (`discrim_bayes`, `psi`, `log1m_psi`, `hdi`, `prob_similar`, `prob_different`, `plot`) installs and runs in pure R with no C++ compiler:
+All Tier 1 discrimination, historical borrowing, protocol calibration, discrete `assurance()`, and classical ratings/ranking workflows install and run in pure R (importing only CRAN `jsonlite` and `posterior`, with no C++ compiler required):
 
 ```r
 # Install directly from GitHub (pure R, no C++ compiler needed)
 install.packages("remotes")
 remotes::install_github("aigorahub/sensBayes", subdir = "r")
 
-# Or from a local checkout (after installing CRAN Imports: jsonlite, posterior)
+# Or from a local checkout
 install.packages("r", repos = NULL, type = "source")
 
 # Optional: enable Tier 2 hierarchical Stan models via cmdstanr
@@ -144,12 +111,10 @@ cmdstanr::install_cmdstan(cores = 2)
 
 ### Local dashboards
 
-Use **Compare** to see frequentist tests and a confidence interval alongside the Bayesian posterior and the chance that d′ exceeds your threshold. Try one of five presets or enter your own counts. The other tabs cover **A-not-A and similar**, **Priors and protocols**, **Sample size**, **Panel**, **Ratings**, and **Ranking**.
-
-Run either dashboard from a checkout.
+Both local dashboards expose seven matched tabs: **Compare**, **A-not-A and similar**, **Priors and protocols**, **Sample size**, **Panel**, **Ratings**, and **Ranking**. Each tab provides CSV export and reproducible Python or R code under **Details**, and **Priors and protocols** (past tests), **Panel**, **Ratings**, and **Ranking** also accept CSV uploads.
 
 ```bash
-pip install "./python[dashboard]"
+pip install "sensbayes[dashboard]"
 sensbayes-dashboard
 ```
 
@@ -158,31 +123,13 @@ install.packages(c("shiny", "bslib"))
 sensBayes::run_app()
 ```
 
-In **Priors and protocols**, open **Use past tests** to compare a new test with a historical library. In **Sample size**, compare exact Frequentist power and Bayesian assurance through a chosen maximum trial count.
-
-Use `Prior.mixture()` in Python or `prior_mixture()` in R to specify a mixture for Tier 1. In either language, `prior_from_history()` fits a bounded sensory prior and `prior_ess()` estimates its trial-equivalent size. Evaluate agreement with `history.evaluate_conflict()` in Python or `prior_conflict()` in R. [Historical prior guide](https://aigorahub.github.io/sensBayes/guide/historical-priors/)
-
-Use `compare_protocols()` on paired studies to estimate the relative
-perceptual noise of two protocols. Historical priors can use that estimate
-when the new study changes protocols. [Protocol transfer guide](https://aigorahub.github.io/sensBayes/guide/historical-priors/#transfer-across-protocols)
-
-
-In **Ratings**, choose one of seven presets or paste or upload a wide (`product,<cat1>,...`) or long (`product,rating[,count,weight,subject_id]`) CSV on hedonic or intensity, JAR, or relative-to-reference scales. Aggregate studies preview the frequentist MLE without a sampler; install an optional sampler and choose **Run ratings model** for Bayesian or hierarchical subject scale-usage fits.
-
-In **Ranking**, choose one of five presets or paste or upload a
-`ranking,count[,weight,subject_id]` CSV. Equal-dependency aggregate fits
-with two or three products use automatic quadrature. Larger studies,
-free dependency, and subject effects use optional samplers after you
-select **Run ranking model**. Aggregate comparisons can show the MLE before any sampling. The ranking guide explains the
-[quadrature updates for wide priors and large counts](https://aigorahub.github.io/sensBayes/guide/ranking/#tier-1-quadrature-with-wide-priors-and-large-counts).
-
-Both launchers default to loopback. The **Details** section provides CSV exports and reproducible code. See the [dashboard guide](https://aigorahub.github.io/sensBayes/guide/dashboards/) for the seven workflows, CSV formats and limits, and optional sampling dependencies.
+See the [dashboard guide](https://aigorahub.github.io/sensBayes/guide/dashboards/) for CSV formats, limits, and optional sampler dependencies.
 
 ---
 
 ## Supported protocols
 
-| Protocol | Type | Tier 1 (Exact Quadrature) | Tier 2 (Hierarchical MCMC) |
+| Protocol | Type | Tier 1 (Exact quadrature) | Tier 2 (Hierarchical MCMC) |
 | --- | --- | :---: | :---: |
 | `2-AFC` (`twoafc` / `twoAFC`) | 1D closed-form | Python + R | PyMC + NumPyro + Stan |
 | `3-AFC` (`threeafc` / `threeAFC`) | 1D Chebyshev-32 | Python + R | PyMC + NumPyro + Stan |
@@ -203,7 +150,7 @@ Both launchers default to loopback. The **Details** section provides CSV exports
 ```python
 from sensbayes import Prior, assurance, discrim_bayes, hierarchical_discrim
 
-# Tier 1: Exact Bayesian inference (< 1 ms, zero MCMC deps)
+# Tier 1: exact Bayesian inference (< 1 ms warmed, no MCMC deps)
 fit = discrim_bayes(18, 30, method="triangle")
 print(fit.summary())
 print("95% HDI:", fit.hdi(0.95))
@@ -215,17 +162,18 @@ anota_fit = discrim_bayes(
     method="A-not-A", hits=16, n_a=20, false_alarms=5, n_not_a=20
 )
 
-# Bayesian assurance sample-size planning (pure NumPy/Numba, zero MCMC deps)
+# Exact discrete Bayesian assurance planning
 plan = assurance(
     method="tetrad",
     design_prior=Prior.truncated_normal(1.5, 0.4, 0.0, 8.0),
     target_assurance=0.80,
     criterion="difference",
     delta=0.5,
+    require_stable=True,
 )
 print(f"Required sample size: n = {plan.sample_size} (assurance = {plan.assurance:.3f})")
 
-# Tier 2: Non-centered hierarchical panelist model (PyMC nutpie, PyMC numpyro, or native NumPyro)
+# Tier 2: non-centered hierarchical panelist model (PyMC nutpie, PyMC numpyro, or native NumPyro)
 hfit = hierarchical_discrim(
     correct=[4, 3, 5, 2, 4, 6],
     total=[6, 6, 6, 6, 6, 6],
@@ -242,7 +190,7 @@ print(hfit.summary())
 ```r
 library(sensBayes)
 
-# Tier 1: Exact Bayesian inference in pure R (no C++ toolchain needed)
+# Tier 1: exact Bayesian inference in pure R (no C++ toolchain needed)
 fit <- discrim_bayes(18, 30, method = "triangle")
 summary(fit)
 hdi(fit, prob = 0.95)
@@ -252,7 +200,18 @@ prob_similar(fit, delta = 1.0)
 anota_fit <- discrim_bayes(method = "AnotA", x1 = 16, n1 = 20, x2 = 5, n2 = 20)
 summary(anota_fit)
 
-# Tier 2: Identical hierarchical model in Stan (requires optional cmdstanr)
+# Exact discrete Bayesian assurance planning
+plan <- assurance(
+  method = "tetrad",
+  design_prior = prior_truncated_normal(1.5, 0.4, 0.0, 8.0),
+  target_assurance = 0.80,
+  criterion = "difference",
+  delta = 0.5,
+  require_stable = TRUE
+)
+print(plan)
+
+# Tier 2: identical hierarchical model in Stan (requires optional cmdstanr)
 hfit <- hierarchical_discrim(
   correct = c(4, 3, 5, 2, 4, 6),
   total = rep(6, 6),
@@ -268,7 +227,7 @@ summary(hfit)
 
 ### A-not-A counts
 
-Both Python `sensbayes.discrim_bayes(..., method="anota")` and R `sensBayes::discrim_bayes(..., method = "AnotA")` follow authoritative **`sensR::AnotA(x1, n1, x2, n2)`** semantics:
+Both Python `sensbayes.discrim_bayes(..., method="anota")` and R `sensBayes::discrim_bayes(..., method = "AnotA")` follow **`sensR::AnotA(x1, n1, x2, n2)`** semantics:
 
 - `hits` (`x1`): `"A"` responses on A-samples out of `n_a` (`n1`) A-samples.
 - `false_alarms` (`x2`): `"A"` responses on Not-A samples out of `n_not_a` (`n2`) Not-A samples.
@@ -281,22 +240,18 @@ In the Tier 2 non-centered hierarchical model (identical across PyMC, NumPyro, a
 
 $$\eta_j = \mu_{d'} + \sigma_{d'} z_{\text{panelist}[j]} + \sum_g \sigma_g z_{g[j]}, \qquad d'_j = \text{softplus}(\eta_j) = \log(1 + e^{\eta_j})$$
 
-- `mu_dprime` is the **latent pre-softplus location parameter** (not on the $d'$ scale).
-- `dprime_pop = softplus(mu_dprime)` is the **population-median sensitivity on the $d'$ scale**, and is the default target of `hdi()`, `prob_similar()`, and `prob_different()` on hierarchical fits.
-- Tier 2 uses `mu_prior = Normal(0, 1.5)` by default. The population median can fall below `log(2)` and approach zero. With an explicit nonnegative `mu_prior` such as `HalfNormal(1.5)`, `dprime_pop` has lower bound `log(2)`.
-- `prob_similar()` and `prob_different()` warn at or below the parameter's lower support bound. For `dprime_pop` under a nonnegative prior, that bound is `log(2)`. With the default Tier 2 prior, use a positive difference threshold.
-- Tier 1 uses `HalfNormal(1.5)` for d-prime. For A-not-A and 2-AC with a signed prior, the default domain expands to `[-8, 8]`. Fits report effective bounds and warn when a custom prior or bound excludes more than 0.1% of its mass.
-
-- With a signed Tier 1 prior, `prob_similar(delta)` is the one-sided probability
-  `P(d' < delta)`, including negative values of d-prime.
-- `assurance()` conditions its design prior on the part of its support within
-  `[0, 8]` and normalizes the retained probability mass.
+- `mu_dprime` is the latent pre-softplus location parameter, not a value on the $d'$ scale.
+- `dprime_pop = softplus(mu_dprime)` is the population-median sensitivity on the $d'$ scale and is the default target of `hdi()`, `prob_similar()`, and `prob_different()` on hierarchical fits.
+- Tier 2 uses `mu_prior = Normal(0, 1.5)` by default so `dprime_pop` can approach zero. With an explicit nonnegative `mu_prior` such as `HalfNormal(1.5)`, `dprime_pop` has lower bound `log(2)`.
+- `prob_similar()` and `prob_different()` warn at or below the parameter's lower support bound.
+- Tier 1 uses `HalfNormal(1.5)` for $d'$. For A-not-A and 2-AC with a signed prior, the default domain expands to `[-8, 8]`, and `prob_similar(delta)` evaluates the one-sided probability `P(d' < delta)`. Fits record effective bounds and warn when a custom prior or bound excludes more than 0.1% of prior mass.
+- `assurance()` conditions its design prior on `[0, 8]` and normalizes the retained probability mass.
 
 ---
 
 ## 4-way cross-language benchmark results
 
-Each fit uses the same seeded dataset and an explicit `Normal(0, 1.5)` prior on `mu_dprime`. Sampling uses four parallel chains, 1,000 warmup iterations, and 2,000 draws per chain. Compilation and sampling are timed separately. [Full benchmark report](benchmarks/results.md)
+Each fit uses the same seeded dataset and `Normal(0, 1.5)` on `mu_dprime` with four parallel chains, 1,000 warmup iterations, and 2,000 draws per chain. Compilation and sampling are timed separately. [Full benchmark report](benchmarks/results.md)
 
 ### Protocol: `triangle`
 
@@ -332,17 +287,45 @@ Each fit uses the same seeded dataset and an explicit `Normal(0, 1.5)` prior on 
 | `large` (150x10) | Native NumPyro (JAX) | 0.88 | 0.61 | 1.49 | 9369 | 4416 | 1.448 ± 0.069 [1.313, 1.584] (1.50) | 0.494 ± 0.098 [0.307, 0.691] (0.50) | 1.660 ± 0.056 [1.551, 1.771] | 0 | 1.0026 |
 | `large` (150x10) | Stan (`cmdstanr`) | 0.00 | 21.31 | 21.31 | 332 | 135 | 1.447 ± 0.068 [1.311, 1.580] (1.50) | 0.498 ± 0.097 [0.312, 0.694] (0.50) | 1.659 ± 0.055 [1.547, 1.764] | 0 | 1.0017 |
 
-### Statistical parity & convergence verification
+### Statistical parity and convergence summary
 
-- **Convergence (`divergences == 0`, `max_rhat < 1.01`):** 24/24 engine-dataset runs passed
-- **Pairwise mean and SD parity:** 5496/5496 checks passed. The tolerance is `max(0.005, m × combined MCSE)`, with `m = 4` for scalars and `m = 5` for the larger set of panelist comparisons.
-- **Pairwise HDI endpoints:** 5496/5496 checks passed. The tolerance is the largest of 0.005, `m` times the combined mean and SD MCSE, and 15% of the wider interval.
-- **Calibrated 3-SD ground-truth recovery (`|mean - truth| < 3 * posterior_sd`):** 40/40 checks passed
-- **Overall status:** PASS (0 failures)
+- Convergence (`divergences == 0`, `max_rhat < 1.01`): 24/24 engine-dataset runs passed.
+- Pairwise mean and SD parity: 5,496/5,496 checks passed (tolerance `max(0.005, m * combined MCSE)` with `m = 4` for scalars and `m = 5` for panelist comparisons).
+- Pairwise HDI endpoints: 5,496/5,496 checks passed.
+- Calibrated 3-SD ground-truth recovery (`|mean - truth| < 3 * posterior_sd`): 40/40 checks passed.
 
 ---
 
-The separate frequentist package is sensPy 0.3.0. [sensPy](https://github.com/aigorahub/sensPy)
+## Repository layout
+
+```text
+sensBayes/
+├── shared/
+│   ├── generate_surrogates.py   # Computes Chebyshev coeffs and exact reference posteriors
+│   ├── chebyshev_coeffs.json    # Shared degree-32 (dim 1), degree-56 (dim 2/3), and C1 tails
+│   └── test_cases.json          # Shared 1D/2D and hierarchical cross-language fixtures
+├── python/
+│   ├── pyproject.toml           # sensbayes 0.4.1 (Python >=3.12,<3.15)
+│   ├── src/sensbayes/           # Tier 1 quadrature, assurance, historical, ratings, ranking, dashboard
+│   └── tests/                   # Core, dashboard, and MCMC tests
+├── r/
+│   ├── DESCRIPTION              # Standalone R package (cmdstanr in Suggests)
+│   ├── R/                       # Pure-R surrogates, priors, quadrature, assurance, historical, ratings, ranking
+│   ├── inst/extdata/            # Byte-identical chebyshev_coeffs.json
+│   ├── inst/stan/               # Stan models for Tier 2 hierarchical fits
+│   └── tests/testthat/          # testthat suite (Stan oracle, hierarchical fits, Shiny dashboard)
+└── benchmarks/
+    ├── run_python.py            # Isolated subprocess runner (PyMC nutpie/numpyro + NumPyro)
+    ├── run_r.R                  # Stan (cmdstanr) runner
+    ├── compare_all.py           # Convergence, 3-SD recovery, and combined-MCSE parity checks
+    └── results.md               # Verified 4-way benchmark table
+```
+
+---
+
+## Related frequentist packages
+
+For frequentist maximum-likelihood estimation, profile-likelihood confidence intervals, classical power analysis, or Degree-of-Difference (DOD) models, see [sensR](https://cran.r-project.org/package=sensR) in R and [sensPy](https://github.com/aigorahub/sensPy) in Python.
 
 ## Disclaimer
 
@@ -364,4 +347,4 @@ Licensed under the GNU General Public License version 2.0 or later. See [LICENSE
 
 ## Acknowledgments
 
-Built upon the foundational Thurstonian sensory framework of [sensR](https://cran.r-project.org/package=sensR) by Per Bruun Brockhoff and Rune Haubo Bojesen Christensen, Ennis & Jesionka (2011), Ennis & Ennis (2013), and Ennis, Rousseau & Ennis (2014).
+Built on the Thurstonian sensory framework of [sensR](https://cran.r-project.org/package=sensR) by Per Bruun Brockhoff and Rune Haubo Bojesen Christensen, Ennis & Jesionka (2011), Ennis & Ennis (2013), and Ennis, Rousseau & Ennis (2014).

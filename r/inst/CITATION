@@ -1,0 +1,8 @@
+bibentry(
+  bibtype = "Manual",
+  title = "sensBayes: Bayesian Thurstonian Discrimination, Ratings, and Ranking Models",
+  author = c(person("John M.", "Ennis"), person("Daniel M.", "Ennis")),
+  year = "2026",
+  note = paste("R package version", meta$Version),
+  url = "https://aigorahub.github.io/sensBayes/"
+)

@@ -100,11 +100,11 @@ test_that("Stan ratings_bayes fits standard, JAR, separated, and soft_pmfs clean
     soft_pmfs = list(list(product = "B", probs = c(0.05, 0.15, 0.80), weight = 0)),
     chains = 2L, iter_warmup = 300L, iter_sampling = 400L, seed = 905L
   ))
-  f1 <- .ratings_smoke(ratings_bayes(
+  expect_warning(f1 <- .ratings_smoke(ratings_bayes(
     hard, products = c("A", "B"),
     soft_pmfs = list(list(product = "B", probs = c(0.05, 0.15, 0.80), weight = 15)),
     chains = 2L, iter_warmup = 300L, iter_sampling = 400L, seed = 906L
-  ))
+  )), "tempered cross-entropy pseudo-posterior")
   expect_false(f0$is_weighted_likelihood)
   expect_true(f1$is_weighted_likelihood && f1$has_soft_ratings)
   expect_gt(f1$product_summary$mean[2L], f0$product_summary$mean[2L] + 0.2)
@@ -135,11 +135,11 @@ test_that("Stan hierarchical_ratings_bayes models subject scale-usage shifts", {
   soft <- list(list(product = "C", probs = c(0.05, 0.1, 0.2, 0.3, 0.35),
                     weight = 0.5, subject_id = "S1"))
 
-  fit <- hierarchical_ratings_bayes(
+  expect_warning(fit <- hierarchical_ratings_bayes(
     data = df, products = c("A", "B", "C"), n_categories = 5L,
     soft_pmfs = soft, delta = 0.5,
     chains = 4L, iter_warmup = 600L, iter_sampling = 1000L, seed = 910L
-  )
+  ), "tempered cross-entropy pseudo-posterior")
   expect_true(fit$is_hierarchical && fit$is_weighted_likelihood)
   expect_equal(fit$diagnostics$divergences, 0L)
   expect_lt(fit$diagnostics$max_rhat, 1.01)

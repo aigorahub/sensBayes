@@ -25,7 +25,7 @@ Use `discrim_bayes` with the same `method` strings in Python and R. For forced c
 | Rated products on an ordered or JAR/relative scale | `ratings_mle`, `ratings_bayes`, `hierarchical_ratings_bayes` | `counts` or `data` / `product, rating`, `scale_type` | `counts` or `data` / `product, rating`, `scale_type` |
 | Ordered every product in a presented set | `ranking_bayes` and `ranking_mle` | `rankings, counts, order` | `rankings, counts, order` |
 
-An A-not-A false alarm is an A response to a Not-A sample. In same-different, the response comes first. The Python named counts in vector order are `nsamesame, ndiffsame, nsamediff, ndiffdiff`.
+An A-not-A false alarm is an A response to a Not-A sample. In same-different, the response comes first. The named counts in vector order in Python and R are `nsamesame, ndiffsame, nsamediff, ndiffdiff`.
 
 In 2-AC, keep the order A, no preference, B. Positive d-prime favors B. The default `HalfNormal(1.5)` (`prior_half_normal(1.5)` in R) excludes A-favoring effects. Use `dprime_prior=Normal(0, 1.5)` in Python or `dprime_prior=prior_normal(0, 1.5)` in R to allow preference in either direction. Under a signed prior, `prob_similar` gives the directional probability P(d' < delta). For practical similarity report P(|d'| < delta), and for a meaningful difference report P(|d'| > delta). The signed `interpret()` summary reports both.
 

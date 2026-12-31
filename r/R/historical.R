@@ -91,6 +91,16 @@
   kind
 }
 
+.history_cross_family_message <- paste(
+  "This comparison mixes unspecified and specified-direction protocols.",
+  "Their decision rules and low-d-prime sensitivity differ."
+)
+
+.history_mixes_protocol_families <- function(methods) {
+  specified <- methods %in% c("twoafc", "threeafc")
+  any(specified) && any(!specified)
+}
+
 .history_counts <- function(k, n) {
   if (!is.numeric(k) || !is.numeric(n) || length(k) != 1L ||
       length(n) != 1L || !all(is.finite(c(k, n))) ||
@@ -502,7 +512,8 @@
 #'
 #' A bounded hierarchical truncated-normal model pools binomial sensory tests
 #' on the d-prime scale. A deterministic mixture approximates its predictive
-#' density and can include a vague safeguard for new data.
+#' density and can include a vague safeguard for new data. Pooling or
+#' transferring between unspecified and specified-direction protocols warns.
 #'
 #' @param dim A whole numeric or integer scalar: `1`, `2`, `3`, `1L`, `2L`,
 #'   or `3L`. Matrices, arrays, and logical values are invalid.
@@ -569,6 +580,9 @@ prior_from_history <- function(studies, method = NULL, mu_prior = NULL,
   source_protocols <- stats::setNames(as.integer(sources), names(sources))
   settings <- .history_noise_settings(names(sources), target_method, protocol_noise, dim)
   target <- settings$target
+  if (.history_mixes_protocol_families(c(names(sources), target))) {
+    warning(.history_cross_family_message, call. = FALSE)
+  }
   if (!is.null(target)) {
     .check_history_protocol(target, robust_prior)
   } else {
@@ -577,8 +591,9 @@ prior_from_history <- function(studies, method = NULL, mu_prior = NULL,
     }
     if (length(sources) == 1L) .check_history_protocol(names(sources)[[1L]], robust_prior)
   }
-  uncertain <- inherits(protocol_noise, "sensbayes_protocol_noise")
-  if (uncertain && !identical(names(sources), target)) {
+  uncertain <- inherits(protocol_noise, "sensbayes_protocol_noise") &&
+    !identical(names(sources), target)
+  if (uncertain) {
     transfer <- .history_uncertain_transfer(rows, mu_prior, sigma_prior, dim, protocol_noise,
                                            target, max_components, l1_tol)
     fit <- transfer$fit
@@ -655,7 +670,9 @@ summary.sensbayes_historical_prior <- function(object, ...) {
 #' @param dim A whole numeric or integer scalar: `1`, `2`, `3`, `1L`, `2L`,
 #'   or `3L`. Matrices, arrays, and logical values are invalid.
 #' @param n_max Search limit, an integer from 1 through 2000.
-#' @return Trial-equivalent size, with logical attribute `capped`.
+#' @return Trial-equivalent size with logical attributes `capped` and
+#'   `non_monotone`. The latter is true, and a warning is issued, if the
+#'   expected reference posterior variance rises during the scan.
 #' @details For Tetrad in dimensions 2 and 3, the model minimizes the sum of
 #'   within-pair squared distances, equivalently maximizing the separation
 #'   between pair centroids. Summed unsquared distances and closest-pair-first
@@ -691,7 +708,10 @@ prior_ess <- function(prior, method = "tetrad", reference_prior = NULL, n_max = 
   center2 <- centered^2
   target <- sum(p * (x - sum(p * x))^2)
   previous <- sum(r * center2)
-  if (target >= previous) return(structure(0, capped = FALSE))
+  non_monotone <- FALSE
+  if (target >= previous) return(structure(0, capped = FALSE, non_monotone = FALSE))
+  value <- as.numeric(n_max)
+  capped <- TRUE
   yes <- log(psi(x, kind, dim))
   no <- log1m_psi(x, kind, dim)
   for (n in seq_len(n_max)) {
@@ -702,12 +722,22 @@ prior_ess <- function(prior, method = "tetrad", reference_prior = NULL, n_max = 
     v <- pmax(0, as.vector(q %*% center2) - as.vector(q %*% centered)^2)
     predictive <- .history_row_lse(sweep(ll, 2L, lp, "+")) + lchoose(n, k)
     average <- sum(exp(predictive - .prior_logsumexp(predictive)) * v)
+    non_monotone <- non_monotone || average > previous + 1e-12
     if (average <= target) {
-      return(structure(n - 1 + (previous - target) / (previous - average), capped = FALSE))
+      fraction <- if (previous > average) (previous - target) / (previous - average) else 1
+      value <- n - 1 + min(1, max(0, fraction))
+      capped <- FALSE
+      break
     }
     previous <- average
   }
-  structure(as.numeric(n_max), capped = TRUE)
+  if (non_monotone) {
+    warning(paste(
+      "Expected reference posterior variance rose during the prior ESS scan.",
+      "The estimate uses the first crossing when one is found."
+    ), call. = FALSE)
+  }
+  structure(value, capped = capped, non_monotone = non_monotone)
 }
 
 .history_conflict_quadrature <- function(fit, prior, k, n, method, dim = 1L) {
@@ -737,7 +767,10 @@ prior_ess <- function(prior, method = "tetrad", reference_prior = NULL, n_max = 
 #'
 #' The Bayes factor and the inclusive predictive tails condition both priors
 #' on `[0, 8]`. The posterior safeguard uses the corresponding raw bounded
-#' marginal likelihoods, consistent with the analysis mixture.
+#' marginal likelihoods, consistent with the analysis mixture. Conflict is
+#' strong for a predictive p-value below 0.01 or a Bayes factor of at least
+#' 10 in favor of the safeguard. Otherwise it is mild below 0.05 or at a
+#' Bayes factor of at least 3.
 #'
 #' @param dim A whole numeric or integer scalar: `1`, `2`, `3`, `1L`, `2L`,
 #'   or `3L`. Matrices, arrays, and logical values are invalid.
@@ -794,7 +827,7 @@ prior_conflict <- function(history, correct, total, method = NULL, dim = NULL) {
   b <- historical$.evidence_parts
   ratio <- .prior_quadratic_difference(a[1L], b[1L]) + a[3L] - b[3L]
   posterior <- if (w > 0) stats::plogis(log(w) - log1p(-w) + ratio) else 0
-  level <- if (hm$p < 0.05 || bf >= 3) "strong" else if (hm$p < 0.15 || bf >= 1.5) "mild" else "none"
+  level <- if (hm$p < 0.01 || bf >= 10) "strong" else if (hm$p < 0.05 || bf >= 3) "mild" else "none"
   structure(list(bf_conflict = bf, log_bf_conflict = log_bf, p_predictive = hm$p,
                  prior_robust_weight = w, posterior_robust_weight = posterior,
                  weight_shift = posterior - w, level = level, method = kind, dim = dim),
@@ -848,11 +881,11 @@ summary.sensbayes_prior_conflict <- function(object, ...) {
     return(c(1, lead, -lead / 12, lead / 160))
   }
   c4 <- if (method == "triangle") {
-    c(-lead / 12, -0.004100667718, -0.002552896874)[dim]
+    c(-lead / 12, -(1 - 1 / pi) / (96 * sqrt(3)), -1 / (72 * pi * sqrt(3)))[dim]
   } else if (method == "tetrad") {
-    c(-(5 / 36) * lead, -0.012732943247, -0.007601207888)[dim]
+    c(-(5 / 36) * lead, -11 / 864, -67 / (1620 * pi * sqrt(3)))[dim]
   } else if (method == "duotrio") {
-    c(-lead / 9, -0.006015044246, -0.004084436699)[dim]
+    c(-lead / 9, -1 / (96 * sqrt(3)), -1 / (45 * pi * sqrt(3)))[dim]
   } else 0
   c(2, lead, c4, 0)
 }
@@ -912,7 +945,10 @@ summary.sensbayes_prior_conflict <- function(object, ...) {
 #'
 #' The finite-sensitivity threshold assumes equal trial counts and significance
 #' levels with a nonempty one-sided rejection region. The local limit compares
-#' Pitman efficacies as sensitivity approaches zero.
+#' Pitman efficacies as sensitivity approaches zero. Finite-sensitivity
+#' comparisons across protocol families warn. At a shared guessing rate the
+#' equal-power ratio tends to zero or diverges near zero d-prime, depending
+#' on which protocol is the reference.
 #'
 #' @param reference,target Forced-choice protocol names.
 #' @param dprime Reference d-prime in (0, 8].
@@ -924,6 +960,10 @@ summary.sensbayes_prior_conflict <- function(object, ...) {
 #' asymptotic_isopower_limit("triangle", "hexad")
 #' @export
 isopower_threshold <- function(reference, target, dprime = 1.0, dim = 1L) {
+  .isopower_threshold(reference, target, dprime, dim, warn_cross_family = TRUE)
+}
+
+.isopower_threshold <- function(reference, target, dprime, dim, warn_cross_family = FALSE) {
   ref <- .history_protocol(reference)
   tgt <- .history_protocol(target)
   dim <- .validate_dim(dim, ref)
@@ -931,6 +971,12 @@ isopower_threshold <- function(reference, target, dprime = 1.0, dim = 1L) {
   if (!is.numeric(dprime) || length(dprime) != 1L ||
       !is.finite(dprime) || dprime <= 0 || dprime > 8) {
     stop("dprime must be finite and in (0, 8].", call. = FALSE)
+  }
+  if (warn_cross_family && .history_mixes_protocol_families(c(ref, tgt))) {
+    warning(paste(.history_cross_family_message,
+      "At the same guessing rate, the equal-power noise ratio diverges",
+      "as d-prime approaches zero for an unspecified reference and tends",
+      "to zero in the reverse comparison."), call. = FALSE)
   }
   pg <- p_guess(ref)
   if (pg != p_guess(tgt)) return(NULL)
@@ -1193,7 +1239,8 @@ asymptotic_isopower_limit <- function(reference, target, dim = 1L) {
 #' Each pair uses the same physical product difference. Counts are independent
 #' conditional on the geometric mean of the pair's two sensitivities and the
 #' shared target-to-reference noise ratio. Analyze separate groups if the noise
-#' ratio is expected to vary by product.
+#' ratio is expected to vary by product. Mixing unspecified and
+#' specified-direction protocols emits a warning.
 #'
 #' @param studies Data frame with ref_correct, ref_total, target_correct and
 #'   target_total columns. Each row is a paired test.
@@ -1226,6 +1273,9 @@ compare_protocols <- function(studies, reference = "triangle", target = "tetrad"
     stop("Provide a data frame with at least one pair and all four count columns.", call. = FALSE)
   }
   rows <- studies[names]
+  if (.history_mixes_protocol_families(c(ref, tgt))) {
+    warning(.history_cross_family_message, call. = FALSE)
+  }
   for (i in seq_len(nrow(rows))) {
     .history_counts(rows$ref_correct[i], rows$ref_total[i])
     .history_counts(rows$target_correct[i], rows$target_total[i])
@@ -1352,7 +1402,7 @@ prob_noise_above <- function(x, threshold) {
 #' @rdname prob_noise_below
 #' @export
 prob_target_more_powerful <- function(x, dprime = 1.0) {
-  threshold <- isopower_threshold(x$reference, x$target, dprime, x$dim)
+  threshold <- .isopower_threshold(x$reference, x$target, dprime, x$dim)
   if (!is.null(threshold)) prob_noise_below(x, threshold)
 }
 

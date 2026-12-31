@@ -61,7 +61,7 @@ Fit complete rankings and incomplete-block designs, combine hard observations wi
 - **Tier 1: Exact deterministic quadrature (`discrim_bayes`, `assurance`)**
     - Mode-centered adaptive composite Gauss-Legendre quadrature across all **9 protocols** (six 1D forced-choice + three 2D signal-detection protocols at `dim = 1`) with **zero MCMC dependencies**, plus equal-covariance multidimensional sensitivity (`dim = 2, 3`) for Tetrad, Triangle, and Duo-Trio via shared Chebyshev surrogates and for Same-Different via dedicated central/noncentral $\chi^2_d$ conditional quadrature ([Equal-covariance sensory dimensions](guide/protocols.md#equal-covariance-sensory-dimensions)).
     - **Python (`sensbayes`)**: Numba-accelerated (`< 1 ms` warmed at `dim = 1`), exact continuous HDI and ROPE similarity/difference probabilities, interactive Plotly posterior plots, plus exact discrete Bayesian `assurance()` sample-size planning.
-    - **R (`sensBayes`)**: Vectorized pure base R with **no C++ toolchain required** (`1.7-4.1 ms` warmed on typical unreplicated `dim = 1` designs), plus S3 methods (`summary`, `print`, `hdi`, `prob_similar`, `prob_different`, `plot`).
+    - **R (`sensBayes`)**: Vectorized pure R (importing only CRAN `jsonlite` and `posterior`, with **no C++ toolchain required**; `1.7-4.1 ms` warmed on typical unreplicated `dim = 1` designs), exact discrete `assurance()` planning, plus S3 methods (`summary`, `print`, `hdi`, `prob_similar`, `prob_different`, `plot`).
     - Verified to $< 10^{-4}$ posterior accuracy up to $n = 10{,}000$, including skewed 2D ridges and bounded priors.
 
 - **Tier 2: Hierarchical panelist modeling (`hierarchical_discrim`)**
@@ -116,12 +116,23 @@ Fit complete rankings and incomplete-block designs, combine hard observations wi
     ```r
     library(sensBayes)
 
-    # Tier 1: Exact Bayesian inference in pure base R (no C++ toolchain needed)
+    # Tier 1: Exact Bayesian inference in pure R (no C++ toolchain needed)
     fit <- discrim_bayes(18, 30, method = "triangle")
     summary(fit)
     hdi(fit, prob = 0.95)
     prob_similar(fit, delta = 1.0)
     prob_different(fit, delta = 0.5)
+
+    # Exact discrete Bayesian assurance planning
+    plan <- assurance(
+      method = "tetrad",
+      design_prior = prior_truncated_normal(1.5, 0.4, 0.0, 8.0),
+      target_assurance = 0.80,
+      criterion = "difference",
+      delta = 0.5,
+      require_stable = TRUE
+    )
+    print(plan)
 
     # Tier 1 2D: A-not-A matching sensR::AnotA(x1, n1, x2, n2)
     anota_fit <- discrim_bayes(
@@ -160,7 +171,7 @@ Fit complete rankings and incomplete-block designs, combine hard observations wi
 - [Protocols and surrogates](guide/protocols.md): all nine protocols, psychometric functions, and Chebyshev surrogates
 - [Tier 1 exact inference and assurance](guide/tier1.md): adaptive quadrature, priors, ROPE decisions, plotting, and assurance planning
 - [Tier 2 hierarchical models](guide/hierarchical.md): non-centered panelist and crossed random-effects modeling in PyMC, NumPyro, and Stan
-- [Historical priors](guide/historical-priors.md): conflict-aware robust MAP priors, sensory ESS, and mixture priors
+- [Historical priors](guide/historical-priors.md): conflict-aware robust MAP priors, protocol noise calibration (`compare_protocols()`), sensory ESS, and mixture priors
 - [Ordered-category ratings](guide/ratings.md): standard and JAR/Relative Thurstonian ratings (MLE, Bayesian, hierarchical subject intercepts, and soft PMFs)
 - [Bayesian ranking](guide/ranking.md): Thurstonian ranking with rank-induced dependencies, incomplete blocks, soft PMFs, and frequentist MLE comparison
 - [Interactive dashboards](guide/dashboards.md): local Streamlit and R Shiny side-by-side Bayesian and frequentist workflows

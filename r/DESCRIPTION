@@ -1,6 +1,6 @@
 Package: sensBayes
 Title: Bayesian Thurstonian Discrimination, Ratings, and Ranking Models
-Version: 0.4.0
+Version: 0.4.1
 Authors@R: c(
     person(
       given = c("John", "M."),

@@ -24,7 +24,10 @@ tail probability, safeguard weights and shift, and conflict level.
 \description{
 The Bayes factor and the inclusive predictive tails condition both priors
 on \verb{[0, 8]}. The posterior safeguard uses the corresponding raw bounded
-marginal likelihoods, consistent with the analysis mixture.
+marginal likelihoods, consistent with the analysis mixture. Conflict is
+strong for a predictive p-value below 0.01 or a Bayes factor of at least
+10 in favor of the safeguard. Otherwise it is mild below 0.05 or at a
+Bayes factor of at least 3.
 }
 \details{
 For Tetrad in dimensions 2 and 3, the model minimizes the sum of

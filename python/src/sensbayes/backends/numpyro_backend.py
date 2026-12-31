@@ -398,7 +398,7 @@ def fit_ranking(
     sampler: str | None,
     sampling: _Sampling,
 ) -> BayesRankingResult:
-    """Sample an aggregate or hierarchical ranking model with native NumPyro."""
+    """Sample a ranking model. ``sample_sec`` includes JAX JIT compilation."""
     import arviz as az
 
     if sampler is not None and sampler.strip().lower() != "nuts":
@@ -450,9 +450,13 @@ def fit_ranking(
             chain_method=chain_method,
             progress_bar=False,
         )
+        start = time.perf_counter()
         mcmc.run(jax.random.PRNGKey(seed))
+        sample_sec = time.perf_counter() - start
         idata = az.from_numpyro(mcmc)
-    return build_ranking_result(idata, data, "numpyro", "nuts", delta, prob)
+    return build_ranking_result(
+        idata, data, "numpyro", "nuts", delta, prob, sample_sec=sample_sec
+    )
 
 
 fit_hierarchical_ranking = fit_ranking

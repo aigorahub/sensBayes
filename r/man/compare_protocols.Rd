@@ -39,7 +39,8 @@ A sensbayes_protocol_noise fit with summaries of both ratio scales.
 Each pair uses the same physical product difference. Counts are independent
 conditional on the geometric mean of the pair's two sensitivities and the
 shared target-to-reference noise ratio. Analyze separate groups if the noise
-ratio is expected to vary by product.
+ratio is expected to vary by product. Mixing unspecified and
+specified-direction protocols emits a warning.
 }
 \examples{
 \dontshow{if (interactive()) withAutoprint(\{ # examplesIf}

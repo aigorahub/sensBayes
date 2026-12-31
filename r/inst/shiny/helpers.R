@@ -424,91 +424,9 @@ dashboard_compare_table <- function(fits, delta, hdi_prob) {
   }))
 }
 
-dashboard_transition_edges <- function(k, n, method, bounds) {
-  lo <- bounds[1]
-  hi <- bounds[2]
-  psi_lo <- sensBayes::psi(lo, method)
-  psi_hi <- sensBayes::psi(hi, method)
-  unlist(lapply(k, function(kc) {
-    pt <- min(max((kc - 0.5) / n, 1e-6), 1 - 1e-6)
-    if (pt <= psi_lo) {
-      dt <- lo
-    } else if (pt >= psi_hi) {
-      dt <- hi
-    } else {
-      a <- lo
-      b <- hi
-      for (i in seq_len(36L)) {
-        mid <- (a + b) / 2
-        if (sensBayes::psi(mid, method) < pt) a <- mid else b <- mid
-      }
-      dt <- (a + b) / 2
-    }
-    h <- min(1e-3, (hi - lo) / 4)
-    dl <- max(lo, dt - h)
-    dr <- min(hi, dt + h)
-    slope <- diff(sensBayes::psi(c(dl, dr), method)) / max(dr - dl, 1e-9)
-    sd <- max(sqrt(pt * (1 - pt) / n) / max(slope, 1e-3), 1e-4 * (hi - lo))
-    edges <- dt + c(-8, -2.5, 0, 2.5, 8) * sd
-    edges[edges > lo & edges < hi]
-  }), use.names = FALSE)
-}
-
-dashboard_design_bounds <- function(design_prior) {
-  if (is.numeric(design_prior)) {
-    if (length(design_prior) != 1L || !is.finite(design_prior) || design_prior < 0) {
-      stop("Point design d′ must be nonnegative and finite.")
-    }
-    return(NULL)
-  }
-  if (!inherits(design_prior, "sensbayes_prior")) {
-    stop("Design prior must be a prior or a finite nonnegative d′.")
-  }
-  bounds <- c(max(0, design_prior$lower), min(8, design_prior$upper))
-  if (bounds[1] >= bounds[2]) stop("Design prior has empty support on [0, 8].")
-  bounds
-}
-
-dashboard_weighted_design <- function(design_prior, bounds, edges) {
-  gl <- dashboard_gl_panels(sensBayes:::.prior_merge_edges(edges))
-  log_p <- dashboard_centered_log_prior(gl$x, design_prior, bounds)
-  if (!any(is.finite(log_p)) || anyNA(log_p) || any(log_p == Inf)) {
-    stop("Design prior quadrature has no finite mass.")
-  }
-  weight <- gl$w * exp(log_p - max(log_p))
-  mass <- sum(weight)
-  if (!is.finite(mass) || mass <= 0) stop("Design prior quadrature has no finite mass.")
-  list(x = gl$x, w = weight / mass)
-}
-
-dashboard_design_nodes <- function(design_prior, method, n, transitions, bounds) {
-  if (is.null(bounds)) return(list(p = sensBayes::psi(design_prior, method), w = 1))
-  edges <- c(dashboard_prior_edges(design_prior, bounds),
-             dashboard_transition_edges(transitions, n, method, bounds))
-  nodes <- dashboard_weighted_design(design_prior, bounds, edges)
-  list(p = sensBayes::psi(nodes$x, method), w = nodes$w)
-}
-
-dashboard_cutoff <- function(n, qualifies, increasing, hint = NULL) {
-  # Search for the first true count, reversing the index for similarity.
-  predicate <- if (increasing) qualifies else function(k) qualifies(n - k)
-  transform <- if (increasing) identity else function(k) n - k
-  if (!is.null(hint)) {
-    probe <- max(0L, min(n, transform(hint)))
-    if (predicate(probe)) {
-      if (probe == 0L || !predicate(probe - 1L)) return(transform(probe))
-    } else if (probe < n && predicate(probe + 1L)) {
-      return(transform(probe + 1L))
-    }
-  }
-  lo <- 0L
-  hi <- n + 1L
-  while (lo < hi) {
-    mid <- as.integer(floor((lo + hi) / 2))
-    if (predicate(mid)) hi <- mid else lo <- mid + 1L
-  }
-  if (lo <= n) transform(lo) else NULL
-}
+dashboard_design_bounds <- sensBayes:::.assurance_design_bounds
+dashboard_weighted_design <- sensBayes:::.assurance_weighted_design
+dashboard_cutoff <- sensBayes:::.assurance_cutoff
 
 dashboard_validate_assurance <- function(criterion, n_min, n_max, delta,
                                          prob_threshold, max_hdi_width, hdi_prob) {
@@ -536,52 +454,8 @@ dashboard_assurance_at_n <- function(n, method, criterion, design_prior, analysi
   dashboard_validate_assurance(criterion, n, n, delta, prob_threshold,
                                max_hdi_width, hdi_prob)
   bounds <- dashboard_design_bounds(design_prior)
-  fit <- function(k) dashboard_without_protocol_warning(function() sensBayes::discrim_bayes(
-    k, n, method = method, dprime_prior = analysis_prior, hdi_prob = hdi_prob))
-  empty <- list(assurance = 0, critical_k_range = NULL, disconnected = FALSE, hint = NULL)
-  disconnected <- FALSE
-  cutoff <- NULL
-  if (criterion == "hdi_width") {
-    mask <- vapply(0:n, function(k) {
-      diff(sensBayes::hdi(fit(k), prob = hdi_prob)) <= max_hdi_width
-    }, logical(1))
-    accepted <- which(mask) - 1L
-    if (!length(accepted)) return(empty)
-    disconnected <- any(diff(accepted) > 1L)
-    critical <- if (!disconnected) range(accepted)
-    transitions <- which(diff(as.integer(mask)) != 0L)
-    condition <- function(p) vapply(p, function(q) {
-      sum(stats::dbinom(accepted, size = n, prob = q))
-    }, numeric(1))
-  } else {
-    increasing <- criterion == "difference"
-    probability <- function(k) {
-      if (analysis_prior$family == "mixture") {
-        below <- sensBayes:::.grid_probability_below(fit(k), delta)
-      } else {
-        limits <- sensBayes:::.intersect_bounds(c(0, 8), analysis_prior, "analysis_prior", min_lower = 0)
-        if (delta <= limits[1L]) return(as.numeric(increasing))
-        if (delta >= limits[2L]) return(as.numeric(!increasing))
-        grid <- sensBayes:::.solve_1d_grid(k, n, method, analysis_prior, limits[1L], limits[2L])
-        below <- sensBayes:::.interp_cdf_hermite(delta, grid$grid, grid$pdf, grid$cdf)
-      }
-      if (increasing) 1 - below else below
-    }
-    cutoff <- dashboard_cutoff(n, function(k) probability(k) >= prob_threshold, increasing, hint)
-    if (is.null(cutoff)) return(empty)
-    if (increasing) {
-      critical <- c(cutoff, n)
-      transitions <- if (cutoff > 0) cutoff else integer()
-      condition <- function(p) stats::pbinom(cutoff - 1L, n, p, lower.tail = FALSE)
-    } else {
-      critical <- c(0L, cutoff)
-      transitions <- if (cutoff < n) cutoff + 1L else integer()
-      condition <- function(p) stats::pbinom(cutoff, n, p)
-    }
-  }
-  nodes <- dashboard_design_nodes(design_prior, method, n, transitions, bounds)
-  list(assurance = min(1, max(0, sum(nodes$w * condition(nodes$p)))),
-       critical_k_range = critical, disconnected = disconnected, hint = cutoff)
+  sensBayes:::.assurance_at_n(n, method, criterion, design_prior, analysis_prior,
+    delta, prob_threshold, max_hdi_width, hdi_prob, bounds, hint)
 }
 
 dashboard_assurance_scan <- function(method, criterion, design_prior, analysis_prior,
@@ -594,15 +468,15 @@ dashboard_assurance_scan <- function(method, criterion, design_prior, analysis_p
   }
   dashboard_validate_assurance(criterion, n_min, n_max, delta,
                                prob_threshold, max_hdi_width, hdi_prob)
-  dashboard_design_bounds(design_prior)
+  bounds <- dashboard_design_bounds(design_prior)
   method <- sensBayes::normalize_protocol(method)
   if (!method %in% dashboard_protocols) stop("Assurance requires a one-dimensional protocol.")
   if (!inherits(analysis_prior, "sensbayes_prior")) stop("Choose a valid analysis prior.")
   sizes <- seq.int(n_min, n_max)
   hint <- NULL
   results <- lapply(seq_along(sizes), function(i) {
-    value <- dashboard_assurance_at_n(sizes[i], method, criterion, design_prior,
-      analysis_prior, delta, prob_threshold, max_hdi_width, hdi_prob, hint = hint)
+    value <- sensBayes:::.assurance_at_n(sizes[i], method, criterion, design_prior,
+      analysis_prior, delta, prob_threshold, max_hdi_width, hdi_prob, bounds, hint)
     hint <<- value$hint
     if (!is.null(progress)) progress(i / length(sizes))
     value
@@ -1106,6 +980,17 @@ dashboard_without_protocol_warning <- function(eval) {
   })
 }
 
+dashboard_history_ess <- function(prior, method) {
+  dashboard_without_protocol_warning(function() {
+    withCallingHandlers(sensBayes::prior_ess(prior, method), warning = function(w) {
+      if (startsWith(conditionMessage(w),
+                     "Expected reference posterior variance rose during the prior ESS scan.")) {
+        invokeRestart("muffleWarning")
+      }
+    })
+  })
+}
+
 dashboard_noise_items <- function(values) {
   if (length(unique(values)) > 1L) values[sort(names(values))] else NULL
 }
@@ -1248,9 +1133,7 @@ dashboard_window_design <- function(design, delta, criterion) {
     side <- if (criterion == "difference") design > delta else design < delta
     return(list(mean = design, side = as.numeric(side)))
   }
-  edges <- c(dashboard_prior_edges(design, bounds),
-             delta[delta > bounds[1L] & delta < bounds[2L]])
-  node <- dashboard_weighted_design(design, bounds, edges)
+  node <- dashboard_weighted_design(design, bounds, delta)
   on_side <- if (criterion == "difference") node$x > delta else node$x < delta
   list(mean = sum(node$x * node$w), side = min(1, max(0, sum(node$w[on_side]))))
 }
@@ -1587,7 +1470,7 @@ dashboard_plot_history <- function(fits, delta, priors = NULL) {
     prior <- priors[[name]]
     bounds <- c(0, 8)
     d <- sort(unique(c(seq(0, 8, length.out = 401L), dashboard_prior_edges(prior, bounds))))
-    nodes <- dashboard_weighted_design(prior, bounds, dashboard_prior_edges(prior, bounds))
+    nodes <- dashboard_weighted_design(prior, dashboard_design_bounds(prior))
     mean <- sum(nodes$x * nodes$w)
     upper <- max(upper, mean + 4 * sqrt(sum(nodes$w * (nodes$x - mean)^2)))
     label <- overlay_labels[[name]]

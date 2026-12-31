@@ -934,7 +934,7 @@ ranking_probs <- function(mu, r = NULL, products = NULL,
                       prob_greater = sum(s$mass[s$x > 0]))
     if (!is.null(delta)) {
       row$prob_similar <- sum(s$mass[abs(s$x) <= delta])
-      far <- if (is.null(marginal)) abs(s$x) > delta else abs(s$x) >= delta
+      far <- abs(s$x) > delta
       row$prob_different <- sum(s$mass[far])
     }
     row

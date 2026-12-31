@@ -1942,6 +1942,13 @@ plot.sensbayes_ratings_mle <- function(x, ..., xlim = NULL) {
             call. = FALSE)
   }
 
+  if (data$weighted) {
+    warning(paste(
+      "Scalar weights or soft PMFs produce a tempered cross-entropy pseudo-posterior.",
+      "Credible intervals depend on the chosen weights rather than an independent human sample size."
+    ), call. = FALSE)
+  }
+
   .ratings_stan(
     data, d_prior$scale, t_prior$scale, s_prior$scale, delta, hdi_prob,
     as.integer(iter_warmup), as.integer(iter_sampling), as.integer(chains),
@@ -1958,7 +1965,8 @@ plot.sensbayes_ratings_mle <- function(x, ..., xlim = NULL) {
 #' (`scale_type = "standard"`), Just-About-Right / Relative scales
 #' (`scale_type = "jar"` or `"relative"`), separated or zero-variance products,
 #' empty categories, and weighted probabilistic rating distributions
-#' (`soft_pmfs`).
+#' (`soft_pmfs`). Non-unit weights and active soft PMFs trigger a warning
+#' because the credible intervals depend on the chosen weights.
 #'
 #' @inheritParams ratings_mle
 #' @param subject_id Subject identifiers aligned with individual-level ratings

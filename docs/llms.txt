@@ -2,7 +2,7 @@
 
 > Python and R tools for sensory difference testing, borrowing from past studies, planning sample size, and ranking products. Start with your test design and the smallest difference that would change a decision.
 
-Base URL: https://aigorahub.github.io/sensBayes/
+Reference version: 0.4.1. Base URL: https://aigorahub.github.io/sensBayes/
 
 ### Install
 
@@ -49,7 +49,7 @@ Use the same `method` strings in Python and R. For forced choice, pass `correct`
 | Past studies | `prior_from_history`, `prior_ess`, `evaluate_conflict` | `prior_from_history`, `prior_ess`, `prior_conflict` |
 | Priors | `HalfNormal`, `Normal`, `TruncatedNormal`, `Uniform`, `Prior.mixture` | `prior_half_normal`, `prior_normal`, `prior_truncated_normal`, `prior_uniform`, `prior_mixture` |
 | Results | `interpret(fit, delta=1.0)`, `fit.hdi()`, `fit.prob_different(delta)`, `fit.prob_similar(delta)` | `interpret(fit, delta=1)`, `hdi(fit)`, `prob_different(fit, delta)`, `prob_similar(fit, delta)` |
-| Assurance | `assurance` | Sample size tab of `run_app()` |
+| Assurance | `assurance` | `assurance`, or Sample size in `run_app()` |
 | Local dashboard | `sensbayes-dashboard` | `sensBayes::run_app()` |
 
 ### Guardrails

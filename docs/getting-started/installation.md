@@ -1,6 +1,6 @@
 # Installation
 
-`sensBayes` provides standalone Python (`sensbayes` 0.4.0) and R (`sensBayes` 0.4.0) packages from the same repository (`aigorahub/sensBayes`).
+`sensBayes` provides standalone Python (`sensbayes` 0.4.1) and R (`sensBayes` 0.4.1) packages from the same repository (`aigorahub/sensBayes`).
 
 ## Requirements
 
@@ -11,7 +11,7 @@
 
 !!! tip "Zero-MCMC Tier 1 and lazy backend imports"
     - In Python, `import sensbayes` **never** imports `pymc`, `pytensor`, `nutpie`, `numpyro`, `jax`, or `arviz`, even when Tier 2 extras are installed. Tier 1 (`discrim_bayes`, `assurance`, `psi`, `log1m_psi`) works immediately with zero MCMC dependencies.
-    - In R, Tier 1 (`discrim_bayes`, `psi`, `log1m_psi`, `hdi`, `prob_similar`, `prob_different`, `plot`) installs and runs in pure base R with **no C++ compiler required**. `cmdstanr` is in `Suggests`. The package checks for it when running hierarchical discrimination, Bayesian ratings, or Tier 2 ranking. In Shiny, those checks happen on the **Panel**, **Ratings**, and **Ranking** tabs when a sampler is needed.
+    - In R, Tier 1 (`discrim_bayes`, `assurance`, `psi`, `log1m_psi`, `hdi`, `prob_similar`, `prob_different`, `plot`) installs and runs in pure R (importing only CRAN `jsonlite` and `posterior`) with **no C++ compiler required**. `cmdstanr` is in `Suggests`. The package checks for it when running hierarchical discrimination, Bayesian ratings, or Tier 2 ranking. In Shiny, those checks happen on the **Panel**, **Ratings**, and **Ranking** tabs when a sampler is needed.
 
 ## Clone the repository
 
@@ -22,28 +22,39 @@ cd sensBayes
 
 ## Install in Python
 
-Install directly from GitHub or from a local checkout (version 0.4.0):
+Install `sensbayes` (version 0.4.1) from PyPI, directly from GitHub, or from a local checkout:
+
+=== "PyPI (pip)"
+
+    ```bash
+    # Core install: Tier 1 exact quadrature, historical borrowing, ranking, assurance (no MCMC deps)
+    pip install sensbayes
+
+    # With local Streamlit comparison dashboard
+    pip install "sensbayes[dashboard]"
+
+    # With PyMC 6 + nutpie (Rust NUTS) backend for Tier 2 hierarchical models
+    pip install "sensbayes[bayes-pymc]"
+
+    # With native NumPyro + JAX (float64) backend for Tier 2 hierarchical models
+    pip install "sensbayes[bayes-numpyro]"
+
+    # With BOTH PyMC 6 and NumPyro backends
+    pip install "sensbayes[bayes]"
+
+    # Optional static matplotlib plotting extra
+    pip install "sensbayes[static-plots]"
+    ```
 
 === "GitHub (pip)"
 
     ```bash
-    # Core install: Tier 1 exact quadrature, historical borrowing, ranking, assurance (zero MCMC deps)
+    # Core install from GitHub
     pip install "git+https://github.com/aigorahub/sensBayes.git#subdirectory=python"
 
-    # With local Streamlit comparison dashboard
+    # With local Streamlit dashboard or Tier 2 backends
     pip install "sensbayes[dashboard] @ git+https://github.com/aigorahub/sensBayes.git#subdirectory=python"
-
-    # With PyMC 6 + nutpie (Rust NUTS) backend for Tier 2 hierarchical models
-    pip install "sensbayes[bayes-pymc] @ git+https://github.com/aigorahub/sensBayes.git#subdirectory=python"
-
-    # With native NumPyro + JAX (float64) backend for Tier 2 hierarchical models
-    pip install "sensbayes[bayes-numpyro] @ git+https://github.com/aigorahub/sensBayes.git#subdirectory=python"
-
-    # With BOTH PyMC 6 and NumPyro backends
     pip install "sensbayes[bayes] @ git+https://github.com/aigorahub/sensBayes.git#subdirectory=python"
-
-    # Optional static matplotlib plotting extra
-    pip install "sensbayes[static-plots] @ git+https://github.com/aigorahub/sensBayes.git#subdirectory=python"
     ```
 
 === "Local checkout (uv)"
@@ -55,8 +66,6 @@ Install directly from GitHub or from a local checkout (version 0.4.0):
     # With both Tier 2 hierarchical MCMC backends
     uv pip install -e "./python[bayes]"
     ```
-
-Once published on PyPI, replace the GitHub URL with `sensbayes` (e.g., `pip install sensbayes`, `pip install "sensbayes[dashboard]"`, `pip install "sensbayes[bayes]"`).
 
 ### Verify Python installation
 

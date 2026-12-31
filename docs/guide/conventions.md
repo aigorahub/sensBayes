@@ -14,7 +14,7 @@ Under this convention, the signal-detection likelihood is:
 $$P(\text{"A"} \mid A) = \Phi(d' - \tau), \qquad P(\text{"A"} \mid \text{not-}A) = \Phi(-\tau)$$
 
 !!! note "Why Python Requires Keyword-Only Arguments for `A-not-A`"
-    Supply the four counts by keyword in Python. The count convention also matches sensPy 0.3.0.
+    Supply the four counts by keyword in Python. The count convention also matches `sensPy`.
 
     In R, `sensBayes::discrim_bayes(..., method = "AnotA")` accepts either `x1, n1, x2, n2` (matching `sensR::AnotA`) or the explicit aliases `hits, n_a, false_alarms, n_not_a`.
 

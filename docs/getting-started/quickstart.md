@@ -130,7 +130,7 @@ Both languages provide matching prior constructors (`HalfNormal`, `Normal`, `Tru
     summary(fit)
     ```
 
-## 4. Bayesian assurance sample-size planning (Python)
+## 4. Bayesian assurance sample-size planning
 
 `assurance()` computes exact discrete Bayesian assurance (the predictive probability of meeting a posterior decision criterion) or finds the smallest sample size $n$ achieving `target_assurance`, without running MCMC:
 
@@ -149,6 +149,10 @@ plan = assurance(
 )
 print(f"n = {plan.sample_size}, assurance = {plan.assurance:.3f}, k range = {plan.critical_k_range}")
 ```
+
+In R, call `sensBayes::assurance()` with the same settings and use
+`sensBayes::prior_truncated_normal()` and `sensBayes::prior_half_normal()`
+for the priors.
 
 ## 5. Hierarchical panelist models (Tier 2)
 

@@ -1657,6 +1657,8 @@
 #' @param hits,n_a,false_alarms,n_not_a Explicit aliases for `x1, n1, x2, n2`.
 #' @param data Integer vector of counts for `same-different`
 #'   `c(ss, ds, sd, dd)` or `2-AC` `c(n_a, n_no_pref, n_b)`.
+#' @param nsamesame,ndiffsame,nsamediff,ndiffdiff Named same-different counts
+#'   corresponding to `ss, ds, sd, dd`. Supply the four counts or `data`.
 #' @param dprime_prior A `sensbayes_prior` for `d'` (default
 #'   `prior_half_normal(1.5)`).
 #' @param tau_prior A `sensbayes_prior` for `tau` in 2D protocols (default
@@ -1704,7 +1706,8 @@ discrim_bayes <- function(
     tau_prior = NULL,
     dprime_bounds = NULL,
     tau_bounds = NULL,
-    hdi_prob = 0.95, dim = 1L) {
+    hdi_prob = 0.95, dim = 1L,
+    nsamesame = NULL, ndiffsame = NULL, nsamediff = NULL, ndiffdiff = NULL) {
   if (inherits(dprime_prior, "sensbayes_prior") &&
       (length(.history_field(dprime_prior, "history_protocols")) ||
        !is.null(.history_field(dprime_prior, "history_target_method")))) {
@@ -1712,7 +1715,8 @@ discrim_bayes <- function(
   }
   .discrim_bayes(correct, total, method, x1, n1, x2, n2, hits, n_a,
                 false_alarms, n_not_a, data, dprime_prior, tau_prior,
-                dprime_bounds, tau_bounds, hdi_prob, dim)
+                dprime_bounds, tau_bounds, hdi_prob, dim,
+                nsamesame, ndiffsame, nsamediff, ndiffdiff)
 }
 
 .discrim_bayes <- function(
@@ -1732,7 +1736,8 @@ discrim_bayes <- function(
     tau_prior = NULL,
     dprime_bounds = NULL,
     tau_bounds = NULL,
-    hdi_prob = 0.95, dim = 1L) {
+    hdi_prob = 0.95, dim = 1L,
+    nsamesame = NULL, ndiffsame = NULL, nsamediff = NULL, ndiffdiff = NULL) {
   if (!is.numeric(hdi_prob) || length(hdi_prob) != 1L ||
       !is.finite(hdi_prob) || hdi_prob <= 0 || hdi_prob >= 1) {
     stop("`hdi_prob` must be a single finite number strictly between 0 and 1.", call. = FALSE)
@@ -1796,6 +1801,9 @@ discrim_bayes <- function(
     ))
   }
 
+  if (!is.null(correct) || !is.null(total)) {
+    stop(canon, " does not accept correct or total.", call. = FALSE)
+  }
   t_prior <- if (is.null(tau_prior)) .default_tau_prior(canon) else tau_prior
   .check_prior_role(t_prior, "tau_prior")
   if (!inherits(t_prior, "sensbayes_prior")) {
@@ -1803,6 +1811,9 @@ discrim_bayes <- function(
   }
 
   if (canon == "anota") {
+    if (!is.null(data)) {
+      stop("anota uses named counts (hits, n_a, false_alarms, n_not_a).", call. = FALSE)
+    }
     h_val <- .check_nonneg_int(if (!is.null(hits)) hits else x1, "hits/x1")
     na_val <- .check_nonneg_int(if (!is.null(n_a)) n_a else n1, "n_a/n1")
     fa_val <- .check_nonneg_int(if (!is.null(false_alarms)) false_alarms else x2, "false_alarms/x2")
@@ -1827,13 +1838,20 @@ discrim_bayes <- function(
     t_b <- .intersect_bounds(raw_t, t_prior, "tau_bounds")
     data_meta <- list(hits = h_val, n_a = na_val, false_alarms = fa_val, n_not_a = nna_val)
   } else if (canon == "samediff") {
-    if (is.null(data) || length(data) != 4L) {
-      stop("`samediff` requires `data = c(ss, ds, sd, dd)` of length 4.", call. = FALSE)
+    named_counts <- list(nsamesame, ndiffsame, nsamediff, ndiffdiff)
+    if (!is.null(data)) {
+      if (!all(vapply(named_counts, is.null, logical(1L)))) {
+        stop("Pass samediff data or named counts, not both.", call. = FALSE)
+      }
+      if (length(data) != 4L) {
+        stop("`samediff` requires `data = c(ss, ds, sd, dd)` of length 4.", call. = FALSE)
+      }
+      named_counts <- as.list(data)
     }
-    c0 <- .check_nonneg_int(data[1L], "ss")
-    c1 <- .check_nonneg_int(data[2L], "ds")
-    c2 <- .check_nonneg_int(data[3L], "sd")
-    c3 <- .check_nonneg_int(data[4L], "dd")
+    c0 <- .check_nonneg_int(named_counts[[1L]], "nsamesame")
+    c1 <- .check_nonneg_int(named_counts[[2L]], "ndiffsame")
+    c2 <- .check_nonneg_int(named_counts[[3L]], "nsamediff")
+    c3 <- .check_nonneg_int(named_counts[[4L]], "ndiffdiff")
     if (c0 + c1 + c2 + c3 <= 0L) stop("`samediff` counts must sum to > 0.", call. = FALSE)
     raw_d <- if (is.null(dprime_bounds)) c(0, 8) else dprime_bounds
     raw_t <- if (is.null(tau_bounds)) c(1e-6, 5) else tau_bounds

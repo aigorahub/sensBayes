@@ -54,7 +54,8 @@ A \code{sensbayes_historical_prior} list with \code{prior} ready for analysis,
 \description{
 A bounded hierarchical truncated-normal model pools binomial sensory tests
 on the d-prime scale. A deterministic mixture approximates its predictive
-density and can include a vague safeguard for new data.
+density and can include a vague safeguard for new data. Pooling or
+transferring between unspecified and specified-direction protocols warns.
 }
 \details{
 For Tetrad in dimensions 2 and 3, the model minimizes the sum of

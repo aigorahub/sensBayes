@@ -2558,7 +2558,11 @@ def _discrim_bayes_2d(
             "n_not_a": nna_val,
         }
     elif canon == "samediff":
+        if correct is not None or total is not None:
+            raise ValueError("samediff does not accept correct or total")
         if data is not None:
+            if any(x is not None for x in (nsamesame, ndiffsame, nsamediff, ndiffdiff)):
+                raise ValueError("Pass samediff data or named counts, not both")
             if len(data) != 4:
                 raise ValueError("samediff data must have length 4: (ss, ds, sd, dd)")
             ss_v, ds_v, sd_v, dd_v = (
@@ -2577,6 +2581,8 @@ def _discrim_bayes_2d(
         raw_t = (1e-6, 5.0) if tau_bounds is None else tau_bounds
         data_dict = {"ss": ss_v, "ds": ds_v, "sd": sd_v, "dd": dd_v}
     else:  # twoac
+        if correct is not None or total is not None:
+            raise ValueError("twoac does not accept correct or total")
         if data is None or len(data) != 3:
             raise ValueError("twoac requires data=(n_a, n_no_pref, n_b) of length 3")
         na_v, nnp_v, nb_v = (

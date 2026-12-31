@@ -714,3 +714,24 @@ test_that("equal MLE restarts recover the higher likelihood of irregular ranking
   expect_false(identical(fit$status, "ok"))
   expect_false(fit$converged)
 })
+
+test_that("ranking probabilities exclude absolute contrasts at delta from difference", {
+  data <- .ranking_prepare(list(c("a", "b")), 1L, NULL, NULL, NULL, NULL,
+                           "equal", "low_to_high")
+  samples <- c(-2, -1, 1, 2)
+  values <- cbind(samples / 2, -samples / 2)
+  weights <- rep(0.25, 4L)
+  ranks <- t(apply(values, 1L, function(draw) rank(-draw)))
+  marginal <- function(contrast) {
+    axis <- drop(values %*% contrast)
+    grid <- seq(min(axis), max(axis), length.out = 20L)
+    list(nodes = axis, weights = weights, x = grid,
+         pdf = rep(1 / diff(range(grid)), 20L), cdf = seq(0, 1, length.out = 20L))
+  }
+  for (path in list(NULL, marginal)) {
+    fit <- .ranking_report(data, values, weights, ranks, delta = 1, prob = 0.95,
+                           engine = "test", marginal = path)
+    expect_equal(fit$pairwise_summary$prob_different, 0.5)
+    expect_equal(fit$pairwise_summary$prob_similar, 0.5)
+  }
+})

@@ -33,7 +33,7 @@ $$\Psi(d') = \sum_{k=0}^{32} c_k\, T_k(t), \qquad t = \frac{2 d' - 8}{8} \in [-1
 
 $$\log\bigl(1 - \Psi(d')\bigr) = \log(1 - p_{\max}) - \lambda\,(d' - 8), \qquad \Psi(d') = 1 - (1 - p_{\max}) e^{-\lambda (d' - 8)}$$
 
-Because the surrogate is pure arithmetic (no numerical inner quadrature inside the likelihood), it differentiates cleanly across **Numba**, **PyTensor / nutpie**, **JAX / NumPyro**, **Stan**, and **pure base R**, guaranteeing exact cross-language agreement while keeping `log(1 - Psi(d'))` finite even at extreme $d'$.
+Because the surrogate is pure arithmetic (no numerical inner quadrature inside the likelihood), it differentiates cleanly across **Numba**, **PyTensor / nutpie**, **JAX / NumPyro**, **Stan**, and **pure R**, guaranteeing exact cross-language agreement while keeping `log(1 - Psi(d'))` finite even at extreme $d'$.
 
 ### Evaluating psychometric functions directly
 
@@ -103,7 +103,7 @@ At a correct-response rate of 55% on Tetrad, the implied $d'$ rises from **1.195
     }
     ```
 
-Use `dim` in `assurance()` (Python), historical borrowing, and `hierarchical_discrim()` for Tetrad, Triangle, and Duo-Trio. Same-Different uses its two response rows in Tier 1 `discrim_bayes()`. Directional 2-AFC, 3-AFC, A-not-A and 2-AC use `dim=1`. Hexad currently uses `dim=1`.
+Use `dim` in `assurance()`, historical borrowing, and `hierarchical_discrim()` for Tetrad, Triangle, and Duo-Trio. Same-Different uses its two response rows in Tier 1 `discrim_bayes()`. Directional 2-AFC, 3-AFC, A-not-A and 2-AC use `dim=1`. Hexad currently uses `dim=1`.
 
 ### Sources
 

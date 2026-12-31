@@ -1,6 +1,6 @@
 # Tier 1: Exact deterministic inference and assurance
 
-Tier 1 (`discrim_bayes` in Python & R, plus `assurance` in Python) delivers exact Bayesian inference for unreplicated sensory discrimination experiments with **zero MCMC dependencies** and deterministic reproducibility.
+Python and R provide `discrim_bayes()` for unreplicated sensory tests and `assurance()` for planning. Both use deterministic quadrature and run without MCMC.
 
 ## How adaptive Gauss-Legendre quadrature works
 
@@ -98,7 +98,7 @@ The default prior on Tier 1 d-prime is `HalfNormal(1.5)`. A signed prior widens 
     plot(fit, rope = 1.0, hdi_prob = 0.95, title = "3-AFC Posterior")
     ```
 
-## Bayesian assurance sample-size planning (Python)
+## Bayesian assurance sample-size planning
 
 Bayesian **assurance** is the unconditional predictive probability (averaged over a **design prior** on the true sensitivity $d'$) that a planned experiment of size $n$ will satisfy a specified Bayesian decision rule evaluated under an **analysis prior**.
 
@@ -112,7 +112,7 @@ Unlike frequentist power (which fixes $d'$ at a single point and ignores paramet
 
 ### Exact minimum sample size vs. fixed-$n$ evaluation
 
-Pass **either** `sample_size` (to evaluate assurance at one $n$) **or** `target_assurance` (to find the exact smallest $n \in [n_{\min}, n_{\max}]$ achieving `target_assurance`). Because binomial critical regions exhibit discrete sawtooth non-monotonicity as $n$ increases, `assurance()` scans $[n_{\min}, n_{\max}]$ sequentially with warm-started critical counts rather than assuming monotonicity.
+Pass **either** `sample_size` (to evaluate assurance at one $n$) **or** `target_assurance` (to find the exact smallest $n \in [n_{\min}, n_{\max}]$ achieving `target_assurance`). Because binomial critical regions exhibit discrete sawtooth non-monotonicity as $n$ increases, `assurance()` scans $[n_{\min}, n_{\max}]$ sequentially with warm-started critical counts. The default returns the first crossing. To require assurance to stay at or above the target at every size through `n_max`, set `require_stable=True` (R: `require_stable = TRUE`). Use the same settings with `sensBayes::assurance()` in R.
 
 ```python
 from sensbayes import Prior, assurance

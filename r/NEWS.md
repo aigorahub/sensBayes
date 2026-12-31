@@ -1,3 +1,11 @@
+# sensBayes 0.4.1
+
+- Warn when protocol calibration or historical pooling crosses decision-rule families.
+- Report uncertainty only when the historical fit propagates a noise calibration.
+- Recalibrate conflict thresholds (`BF >= 3` or `p < 0.05` for mild, `BF >= 10` or `p < 0.01` for strong) and flag increases in reference posterior variance during prior effective-size searches.
+- Add scripted `assurance()` with first-crossing and `require_stable` searches, per-atom quadrature checks for narrow mixture design priors, and selected-row disconnected HDI-width warnings.
+- Align two-dimensional count validation with Python and warn when weights temper the ratings posterior.
+
 # sensBayes 0.4.0
 
 - Track source and target protocols on historical priors and warn once per call for uncalibrated transfer.
@@ -43,7 +51,7 @@
 
 * Pre-CRAN GitHub release.
 * Exact mode-centered adaptive Gauss-Legendre quadrature (`discrim_bayes()`)
-  in pure base R for six one-dimensional forced-choice protocols (`twoAFC`,
+  in pure R for six one-dimensional forced-choice protocols (`twoAFC`,
   `threeAFC`, `duotrio`, `triangle`, `tetrad`, `hexad`) and three
   two-dimensional criterion protocols (`AnotA`, `samediff`, `twoAC`),
   including equal-covariance multidimensional discrimination (`dim = 2, 3`)

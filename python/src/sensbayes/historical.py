@@ -5,7 +5,7 @@ from __future__ import annotations
 import math
 import warnings
 from collections import Counter
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import asdict, dataclass, field
 from functools import lru_cache
 from numbers import Integral, Real
@@ -57,6 +57,11 @@ _SIG_EDGES = [0.02, 0.08, 0.25, 0.75, 1.8, 4.0]
 _SIGMA_MIN = 0.02
 _ALPHA_MAX = 20.0
 _LOG_SQRT_2PI = 0.5 * math.log(2 * math.pi)
+_SPECIFIED_DIRECTION = frozenset({"twoafc", "threeafc"})
+_CROSS_FAMILY_MESSAGE = (
+    "This comparison mixes unspecified and specified-direction protocols. "
+    "Their decision rules and low-d-prime sensitivity differ."
+)
 _BASE_MU = Prior.truncated_normal(0, 2, -4, 8)
 _BASE_SIG = Prior.truncated_normal(0, 1, 0.02, 4)
 
@@ -69,6 +74,7 @@ class PriorESSResult:
     capped: bool
     n_max: int
     method: str
+    non_monotone: bool = False
 
 
 @dataclass(frozen=True)
@@ -172,6 +178,10 @@ def _protocol(name: str) -> str:
     if kind not in PROTOCOLS_1D:
         raise ValueError("Choose a one-dimensional protocol for historical inference")
     return kind
+
+
+def _mixes_protocol_families(methods: Iterable[str]) -> bool:
+    return len({method in _SPECIFIED_DIRECTION for method in methods}) > 1
 
 
 def _counts(k: object, n: object) -> tuple[int, int]:
@@ -752,6 +762,8 @@ def prior_from_history(
     """Fit a sensory MAP prior from historical counts and optional study protocols.
 
     All studies and subsequent analyses with this prior must use the same ``dim``.
+    Pooling or transferring between unspecified and specified-direction
+    protocols emits a warning.
 
     In dimensions 2 and 3, Tetrad minimizes the sum of within-pair squared
     distances, equivalently maximizing the separation between pair centroids.
@@ -781,6 +793,11 @@ def _historical_fit_messages(
     result: HistoricalPriorResult, l1_tol: float = 0.01
 ) -> tuple[str, ...]:
     messages = []
+    methods = set(result.source_protocols)
+    if result.target_method is not None:
+        methods.add(result.target_method)
+    if _mixes_protocol_families(methods):
+        messages.append(_CROSS_FAMILY_MESSAGE)
     if len(result.studies) < 3:
         messages.append(
             "With fewer than three past tests, heterogeneity "
@@ -854,8 +871,9 @@ def _fit_historical_prior(
             _check_history_protocol(next(iter(sources)), vague, stacklevel=4)
     mu = _BASE_MU if mu_prior is None else mu_prior
     sigma = _BASE_SIG if sigma_prior is None else sigma_prior
-    is_uncertain = isinstance(protocol_noise, ProtocolNoiseResult)
-    if is_uncertain and set(sources) != {target}:
+    has_cross = set(sources) != {target}
+    is_uncertain = isinstance(protocol_noise, ProtocolNoiseResult) and has_cross
+    if is_uncertain:
         assert isinstance(protocol_noise, ProtocolNoiseResult)
         d, w, pdf, mixture, hyper_summary, error = _uncertain_transfer(
             rows, mu, sigma, dim, protocol_noise, target, max_components, l1_tol
@@ -962,7 +980,11 @@ def prior_ess(
     dim: int = 1,
     return_details: bool = False,
 ) -> float | PriorESSResult:
-    """Match the prior variance to the first crossing in the reference design."""
+    """Match the prior variance to the first crossing in the reference design.
+
+    Warn when the expected reference posterior variance rises during the scan.
+    ``return_details=True`` records this as ``non_monotone``.
+    """
     kind = _protocol(method)
     reference = Prior.half_normal() if reference_prior is None else reference_prior
     _check_history_protocol(kind, prior, reference)
@@ -994,7 +1016,7 @@ def _prior_ess(
     center2 = centered**2
     target = float(p @ (x - (p @ x)) ** 2)
     previous = float(r @ center2)
-    value, capped = 0.0, False
+    value, capped, non_monotone = 0.0, False, False
     if target < previous:
         value, capped = float(n_max), True
         yes, no = np.log(psi(x, kind, dim)), log1m_psi(x, kind, dim)
@@ -1011,12 +1033,29 @@ def _prior_ess(
                 - special.gammaln(n - k + 1)
             )
             average = float(np.exp(predict - special.logsumexp(predict)) @ var)
+            non_monotone |= average > previous + 1e-12
             if average <= target:
-                value = n - 1 + (previous - target) / (previous - average)
+                fraction = (
+                    (previous - target) / (previous - average)
+                    if previous > average
+                    else 1.0
+                )
+                value = n - 1 + min(1.0, max(0.0, fraction))
                 capped = False
                 break
             previous = average
-    return PriorESSResult(value, capped, n_max, kind) if return_details else value
+    if non_monotone:
+        warnings.warn(
+            "Expected reference posterior variance rose during the prior ESS scan. "
+            "The estimate uses the first crossing when one is found.",
+            UserWarning,
+            stacklevel=3,
+        )
+    return (
+        PriorESSResult(value, capped, n_max, kind, non_monotone)
+        if return_details
+        else value
+    )
 
 
 def _conflict_quadrature(
@@ -1088,7 +1127,10 @@ def evaluate_conflict(
 ) -> PriorConflictResult:
     """Compare the new test with the prior predictive distribution on [0, 8].
 
-    Omit ``dim`` to inherit the fitted historical dimension.
+    Omit ``dim`` to inherit the fitted historical dimension. Conflict is
+    strong for a predictive p-value below 0.01 or a Bayes factor of at least
+    10 in favor of the safeguard. Otherwise it is mild below 0.05 or at a
+    Bayes factor of at least 3.
 
     In dimensions 2 and 3, Tetrad minimizes the sum of within-pair squared
     distances, equivalently maximizing the separation between pair centroids.
@@ -1121,9 +1163,9 @@ def evaluate_conflict(
     posterior = float(special.expit(math.log(w) - math.log1p(-w) + ratio)) if w else 0.0
     level = (
         "strong"
-        if pred < 0.05 or bf >= 3.0
+        if pred < 0.01 or bf >= 10.0
         else "mild"
-        if pred < 0.15 or bf >= 1.5
+        if pred < 0.05 or bf >= 3.0
         else "none"
     )
     return PriorConflictResult(
@@ -1170,11 +1212,23 @@ def _small_gain_coeffs(method: str, dim: int) -> tuple[int, float, float, float]
     if method == "twoafc":
         return 1, lead, -lead / 12.0, lead / 160.0
     if method == "triangle":
-        c4 = (-lead / 12.0, -0.004100667718, -0.002552896874)[dim - 1]
+        c4 = (
+            -lead / 12.0,
+            -(1.0 - 1.0 / math.pi) / (96.0 * math.sqrt(3)),
+            -1.0 / (72.0 * math.pi * math.sqrt(3)),
+        )[dim - 1]
     elif method == "tetrad":
-        c4 = (-(5.0 / 36.0) * lead, -0.012732943247, -0.007601207888)[dim - 1]
+        c4 = (
+            -(5.0 / 36.0) * lead,
+            -11.0 / 864.0,
+            -67.0 / (1620.0 * math.pi * math.sqrt(3)),
+        )[dim - 1]
     elif method == "duotrio":
-        c4 = (-lead / 9.0, -0.006015044246, -0.004084436699)[dim - 1]
+        c4 = (
+            -lead / 9.0,
+            -1.0 / (96.0 * math.sqrt(3)),
+            -1.0 / (45.0 * math.pi * math.sqrt(3)),
+        )[dim - 1]
     else:
         c4 = 0.0
     return 2, lead, c4, 0.0
@@ -1235,13 +1289,30 @@ def isopower_threshold(
 
     The comparison uses a common trial count, significance level and nonempty
     one-sided rejection region. Protocols with different guessing rates have
-    no common threshold under this definition.
+    no common threshold under this definition. Comparisons across protocol
+    families warn because, at a shared guessing rate, the equal-power ratio
+    tends to zero or diverges near zero d-prime, depending on direction.
     """
+    return _isopower_threshold(reference, target, dprime, dim, warn_cross_family=True)
+
+
+def _isopower_threshold(
+    reference: str, target: str, dprime: float, dim: int, *, warn_cross_family: bool
+) -> float | None:
     ref, tgt = _protocol(reference), _protocol(target)
     validate_dim(dim, ref)
     validate_dim(dim, tgt)
     if not isinstance(dprime, Real) or isinstance(dprime, bool) or not 0 < dprime <= 8:
         raise ValueError("dprime must be finite and in (0, 8]")
+    if warn_cross_family and _mixes_protocol_families((ref, tgt)):
+        warnings.warn(
+            _CROSS_FAMILY_MESSAGE
+            + " At the same guessing rate, the equal-power noise ratio diverges "
+            "as d-prime approaches zero for an unspecified reference and tends "
+            "to zero in the reverse comparison.",
+            UserWarning,
+            stacklevel=3,
+        )
     pg = p_guess(ref)
     if pg != p_guess(tgt):
         return None
@@ -1381,7 +1452,9 @@ class ProtocolNoiseResult:
         )
 
     def isopower_threshold(self, dprime: float = 1.0) -> float | None:
-        return isopower_threshold(self.reference, self.target, dprime, self.dim)
+        return _isopower_threshold(
+            self.reference, self.target, dprime, self.dim, warn_cross_family=False
+        )
 
     def prob_target_more_powerful(self, dprime: float = 1.0) -> float | None:
         threshold = self.isopower_threshold(dprime)
@@ -1724,7 +1797,8 @@ def compare_protocols(
 
     Each row contains reference correct and total counts followed by target
     correct and total counts. Responses are conditionally independent given a
-    pair-specific geometric-mean d-prime and a common noise ratio.
+    pair-specific geometric-mean d-prime and a common noise ratio. Mixing
+    unspecified and specified-direction protocols emits a warning.
     """
     ref, tgt = _protocol(reference), _protocol(target)
     dim = validate_dim(dim, ref)
@@ -1732,6 +1806,8 @@ def compare_protocols(
     if ref == tgt:
         raise ValueError("reference and target must be distinct protocols")
     rows = _paired_counts(studies)
+    if _mixes_protocol_families((ref, tgt)):
+        warnings.warn(_CROSS_FAMILY_MESSAGE, UserWarning, stacklevel=2)
     if not 0 < hdi_prob < 1:
         raise ValueError("hdi_prob must lie strictly between zero and one")
     if len(ratio_bounds) != 2 or not all(

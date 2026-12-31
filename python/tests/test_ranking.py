@@ -532,6 +532,7 @@ def test_numpyro_auto_nuts_and_free_dependency() -> None:
             random_seed=317,
         )
     assert fit.engine == "numpyro" and fit.sampler == "nuts"
+    assert fit.diagnostics["sample_sec"] > 0
     assert fit.r_summary is not None
     assert abs(sum(fit.r_summary["mean"].iloc[-2:]) - 1) < 1e-14
 
@@ -1583,3 +1584,30 @@ def test_equal_ranking_mle_restarts_escape_irregular_local_modes(
 def test_equal_ranking_mle_still_refuses_an_unidentified_symmetric_fit():
     fit = ranking_mle([tuple("ABC"), tuple("CBA")], counts=[5, 5])
     assert fit.status != "ok" and not fit.converged
+
+
+def test_prob_different_excludes_draws_on_the_threshold() -> None:
+    data = _prepare([("a", "b")], [1], None, None, None, None, "equal", "low_to_high")
+    samples = np.array([-2.0, -1.0, 1.0, 2.0])
+    values = np.column_stack((samples / 2, -samples / 2))
+    weights = np.full(4, 0.25)
+    ranks = np.argsort(np.argsort(-values, axis=1), axis=1)
+
+    def marginal(contrast):
+        axis = values @ contrast
+        grid = np.linspace(axis.min(), axis.max(), 20)
+        return ranking_module._Marginal(
+            axis,
+            weights,
+            0.0,
+            grid,
+            np.full(20, 1 / np.ptp(grid)),
+            np.linspace(0, 1, 20),
+        )
+
+    for path in (None, marginal):
+        fit = ranking_module._report(
+            data, values, weights, ranks, 1.0, 0.95, engine="test", marginal=path
+        )
+        assert fit.pairwise_summary.iloc[0]["prob_different"] == 0.5
+        assert fit.pairwise_summary.iloc[0]["prob_similar"] == 0.5

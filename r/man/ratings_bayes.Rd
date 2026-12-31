@@ -153,7 +153,8 @@ in Stan via \code{cmdstanr}. Supports standard ordered scales
 (\code{scale_type = "standard"}), Just-About-Right / Relative scales
 (\code{scale_type = "jar"} or \code{"relative"}), separated or zero-variance products,
 empty categories, and weighted probabilistic rating distributions
-(\code{soft_pmfs}).
+(\code{soft_pmfs}). Non-unit weights and active soft PMFs trigger a warning
+because the credible intervals depend on the chosen weights.
 }
 \examples{
 \donttest{

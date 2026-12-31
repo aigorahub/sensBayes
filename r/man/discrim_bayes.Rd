@@ -22,7 +22,11 @@ discrim_bayes(
   dprime_bounds = NULL,
   tau_bounds = NULL,
   hdi_prob = 0.95,
-  dim = 1L
+  dim = 1L,
+  nsamesame = NULL,
+  ndiffsame = NULL,
+  nsamediff = NULL,
+  ndiffdiff = NULL
 )
 }
 \arguments{
@@ -58,6 +62,9 @@ Not-A samples.}
 \item{dim}{A whole numeric or integer scalar: \code{1}, \code{2}, \code{3}, \code{1L}, \code{2L},
 or \code{3L}. Matrices, arrays, and logical values are invalid.
 Dimensions 2 and 3 support Tetrad, Triangle, Duo-Trio, and Same-Different.}
+
+\item{nsamesame, ndiffsame, nsamediff, ndiffdiff}{Named same-different counts
+corresponding to \verb{ss, ds, sd, dd}. Supply the four counts or \code{data}.}
 }
 \value{
 An object of class \code{"sensbayes_fit"}, a list containing posterior

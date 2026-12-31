@@ -23,7 +23,10 @@ guessing rates (finite sensitivity) or leading orders (local limit) differ.
 \description{
 The finite-sensitivity threshold assumes equal trial counts and significance
 levels with a nonempty one-sided rejection region. The local limit compares
-Pitman efficacies as sensitivity approaches zero.
+Pitman efficacies as sensitivity approaches zero. Finite-sensitivity
+comparisons across protocol families warn. At a shared guessing rate the
+equal-power ratio tends to zero or diverges near zero d-prime, depending
+on which protocol is the reference.
 }
 \examples{
 isopower_threshold("triangle", "tetrad", 1)

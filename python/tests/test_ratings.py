@@ -644,6 +644,7 @@ def test_bayes_handles_separated_zero_variance_and_empty_categories() -> None:
             tune=500,
             draws=600,
             random_seed=710,
+            cores=1,  # Keep this seeded fit independent of earlier JAX device setup.
         )
         assert fit.diagnostics["divergences"] == 0
         assert np.all(np.isfinite(fit.product_summary["mean"]))
@@ -701,16 +702,17 @@ def test_bayes_soft_pmfs_weight_sweep() -> None:
     assert not f0.is_weighted_likelihood
     assert "soft ratings" not in interpret(f0)
 
-    f1 = ratings_bayes(
-        hard,
-        products=["A", "B"],
-        soft_pmfs=[{**soft[0], "weight": 15.0}],
-        backend="numpyro",
-        chains=2,
-        tune=400,
-        draws=600,
-        random_seed=721,
-    )
+    with pytest.warns(UserWarning, match="tempered cross-entropy pseudo-posterior"):
+        f1 = ratings_bayes(
+            hard,
+            products=["A", "B"],
+            soft_pmfs=[{**soft[0], "weight": 15.0}],
+            backend="numpyro",
+            chains=2,
+            tune=400,
+            draws=600,
+            random_seed=721,
+        )
     assert f1.is_weighted_likelihood and f1.has_soft_ratings
     assert "weighted soft ratings" in interpret(f1)
     assert f1.product_summary.loc[1, "mean"] > f0.product_summary.loc[1, "mean"] + 0.2
@@ -1021,3 +1023,33 @@ def test_ratings_astra_regressions() -> None:
         ].iloc[0]
     )
     assert p_cat1 == pytest.approx(float(norm.cdf(1.0 / np.sqrt(5.0))), abs=1e-12)
+
+
+@pytest.mark.parametrize("hierarchical", [False, True])
+def test_bayes_nonunit_human_weights_warn(monkeypatch, hierarchical) -> None:
+    from types import SimpleNamespace
+
+    import sensbayes.ratings as module
+
+    def run(**options):
+        return options["data"]
+
+    monkeypatch.setattr(
+        module,
+        "load_backend",
+        lambda *_args, **_kwargs: SimpleNamespace(
+            fit_ratings=run, fit_hierarchical_ratings=run
+        ),
+    )
+    options = dict(product=["A", "B", "A", "B"], rating=[1, 2, 2, 1], backend="numpyro")
+    if hierarchical:
+        api = hierarchical_ratings_bayes
+        options["subject_id"] = ["S1", "S1", "S2", "S2"]
+    else:
+        api = ratings_bayes
+    with pytest.warns(
+        UserWarning, match="tempered cross-entropy pseudo-posterior"
+    ) as caught:
+        prepared = api(**options, weights=[2, 1, 1, 1])
+    assert len(caught) == 1
+    assert prepared.weighted and not prepared.has_soft_ratings

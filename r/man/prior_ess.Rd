@@ -25,7 +25,9 @@ prior_ess(
 or \code{3L}. Matrices, arrays, and logical values are invalid.}
 }
 \value{
-Trial-equivalent size, with logical attribute \code{capped}.
+Trial-equivalent size with logical attributes \code{capped} and
+\code{non_monotone}. The latter is true, and a warning is issued, if the
+expected reference posterior variance rises during the scan.
 }
 \description{
 Compare prior variance on \verb{[0, 8]} to the predictive expected posterior

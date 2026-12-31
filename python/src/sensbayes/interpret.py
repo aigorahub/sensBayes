@@ -478,14 +478,24 @@ def _assurance(result: AssuranceResult) -> str:
     n = result.sample_size
     size = f"{n} trial" if n == 1 else f"{n} trials"
     if result.reached_target is True:
-        start = (
-            f"The first sample size that meets the target among sizes tried is {size}."
-        )
+        if result.require_stable:
+            start = f"The target holds from {size} through the end of the search."
+        else:
+            start = (
+                "The first sample size that meets the target among sizes tried is "
+                f"{size}."
+            )
     elif result.reached_target is False:
-        start = (
-            "No sample size met the target among sizes tried. "
-            f"The best tried size was {size}."
-        )
+        if result.require_stable:
+            start = (
+                "The target did not hold through the end of the search. "
+                f"The best tried size was {size}."
+            )
+        else:
+            start = (
+                "No sample size met the target among sizes tried. "
+                f"The best tried size was {size}."
+            )
     else:
         start = f"The plan evaluates {size}."
     if result.n_min is not None and result.n_max is not None:
