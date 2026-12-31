@@ -52,9 +52,9 @@ cat(interpret(fit, delta = 1), "\n")
 
 ## What sensBayes covers
 
-`sensBayes` brings sensory difference tests, historical borrowing, ordered-category ratings, and rankings onto a single Thurstonian d-prime scale in both Python (`sensbayes`) and R (`sensBayes`). Both packages share the same psychometric tables, quadrature rules, and exact ranking normalizer so results agree across languages.
+`sensBayes` brings sensory difference tests, historical borrowing, ordered-category ratings, and rankings onto a single Thurstonian d-prime scale in both Python (`sensbayes`) and R (`sensBayes`). Both packages share the same psychometric tables and exact ranking normalizer, with cross-language numerical parity checks.
 
-- **Unreplicated discrimination and sample-size planning (`discrim_bayes`, `assurance`):** Deterministic adaptive quadrature across all nine forced-choice and criterion protocols, plus equal-covariance multidimensional models (`dim = 1, 2, 3`) for Tetrad, Triangle, Duo-Trio, and Same-Different. Runs in under 1 ms warmed in Python and 1 to 4 ms in pure R with no MCMC or C++ compiler required. `assurance()` plans exact discrete sample sizes in both Python and R, with first-crossing and stable-horizon (`require_stable`) search.
+- **Unreplicated discrimination and sample-size planning (`discrim_bayes`, `assurance`):** Deterministic adaptive quadrature across all nine forced-choice and criterion protocols, plus equal-covariance multidimensional models (`dim = 1, 2, 3`) for Tetrad, Triangle, Duo-Trio, and Same-Different. Typical warmed `dim = 1` `discrim_bayes()` fits run in under 1 ms in Python and 1 to 4 ms in pure R with no MCMC or C++ compiler required. For the six one-dimensional forced-choice protocols (and `dim = 2, 3` where multidimensional links exist), `assurance()` plans exact discrete sample sizes in both Python and R, with first-crossing and stable-horizon (`require_stable`) search.
 - **Historical borrowing and protocol calibration (`prior_from_history`, `compare_protocols`):** Builds conflict-aware robust meta-analytic-predictive (MAP) priors from past studies, tracks source and target protocols, checks prior-data conflict (`evaluate_conflict()` / `prior_conflict()`), estimates trial-equivalent prior size (`prior_ess()`), calibrates perceptual noise ratios across paired same-family studies, and computes finite and local isopower thresholds (`isopower_threshold()`, `asymptotic_isopower_limit()`). [Historical prior guide](https://aigorahub.github.io/sensBayes/guide/historical-priors/)
 - **Replicated panels (`hierarchical_discrim`):** Fits an identical non-centered hierarchical panelist model (with optional session, batch, and product-pair effects) using optional, lazily imported MCMC backends: PyMC 6 (`nutpie` or `numpyro`) and native NumPyro in Python, or Stan (`cmdstanr`) in R.
 - **Ordered-category ratings (`ratings_mle`, `ratings_bayes`, `hierarchical_ratings_bayes`):** Analyzes standard hedonic or intensity scales and Just-About-Right (JAR) or Relative-to-Reference scales with analytical gradients, observed Fisher information, separation diagnostics, weighted `soft_pmfs`, and hierarchical subject scale-usage intercepts. [Ordered-category ratings guide](https://aigorahub.github.io/sensBayes/guide/ratings/)
@@ -111,7 +111,7 @@ cmdstanr::install_cmdstan(cores = 2)
 
 ### Local dashboards
 
-Both local dashboards expose seven matched tabs: **Compare**, **A-not-A and similar**, **Priors and protocols**, **Sample size**, **Panel**, **Ratings**, and **Ranking**. Each tab includes presets, CSV import/export, and reproducible Python or R code under **Details**.
+Both local dashboards expose seven matched tabs: **Compare**, **A-not-A and similar**, **Priors and protocols**, **Sample size**, **Panel**, **Ratings**, and **Ranking**. Each tab provides CSV export and reproducible Python or R code under **Details**, and **Priors and protocols** (past tests), **Panel**, **Ratings**, and **Ranking** also accept CSV uploads.
 
 ```bash
 pip install "sensbayes[dashboard]"

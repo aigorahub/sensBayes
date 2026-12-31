@@ -6,20 +6,20 @@ For confidential studies or offline work, open sensBayes in a local browser to a
 
 ## Launch in Python
 
-From a repository checkout, install the dashboard extra and run its launcher.
+Install the dashboard extra from PyPI (or from a repository checkout with `pip install "./python[dashboard]"`) and run its launcher:
 
 ```bash
-pip install "./python[dashboard]"
+pip install "sensbayes[dashboard]"
 sensbayes-dashboard
 ```
 
-Once the release with dashboard support is available on PyPI, use `pip install "sensbayes[dashboard]"`. The extra includes Streamlit 1.51 or newer. The launcher disables Streamlit’s first-run email prompt and usage statistics. To choose a port or keep the launcher from opening a browser, run:
+The extra includes Streamlit 1.51 or newer. The launcher disables Streamlit’s first-run email prompt and usage statistics. To choose a port or keep the launcher from opening a browser, run:
 
 ```bash
 sensbayes-dashboard --host 127.0.0.1 --port 8501 --no-browser
 ```
 
-To run **Panel**, Bayesian **Ratings**, or a Tier 2 **Ranking** model, install a sampler. A checkout install with both Python backends is `pip install "./python[dashboard,bayes]"`.
+To run **Panel**, Bayesian **Ratings**, or a Tier 2 **Ranking** model, install a sampler (`pip install "sensbayes[dashboard,bayes]"` or `pip install "./python[dashboard,bayes]"` from a checkout).
 
 ## Launch in R
 
